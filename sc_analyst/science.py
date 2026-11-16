@@ -74,7 +74,8 @@ def read_counts(path: Path, layer: str | None) -> ad.AnnData:
             header = next(csv.reader(handle, delimiter=separator), [])
         if len(header) < 2 or len(set(header[1:])) != len(header[1:]) or any(not name.strip() for name in header[1:]):
             raise ValueError("CSV/TSV needs a cell-ID column and unique, non-empty gene columns.")
-        frame = pd.read_csv(path, sep=separator, index_col=0, dtype={header[0] or "Unnamed: 0": str}, keep_default_na=False)
+        frame = pd.read_csv(path, sep=separator, index_col=False, converters={0: str}, keep_default_na=False)
+        frame = frame.set_index(frame.columns[0])
         data = ad.AnnData(sparse.csr_matrix(frame.to_numpy(dtype=np.float64)), obs=pd.DataFrame(index=frame.index.astype(str)), var=pd.DataFrame(index=frame.columns.astype(str)))
     else:
         raise ValueError("Use a 10x MTX folder, 10x .h5, .h5ad, or cells-by-genes CSV/TSV.")

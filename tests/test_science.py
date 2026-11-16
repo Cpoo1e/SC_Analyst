@@ -54,7 +54,13 @@ class ScienceTests(unittest.TestCase):
             data = prepare_counts(path, None, None)
             self.assertEqual(list(data.obs_names), ["001", "002"])
             path.write_text(",G1,G2\n001,1,2\n002,3,0\n", encoding="utf-8")
-            self.assertEqual(list(prepare_counts(path, None, None).obs_names), ["001", "002"])
+            unnamed = prepare_counts(path, None, None)
+            self.assertEqual(list(unnamed.obs_names), ["001", "002"])
+            self.assertEqual(list(unnamed.var_names), ["G1", "G2"])
+            np.testing.assert_array_equal(unnamed.X.toarray(), [[1, 2], [3, 0]])
+            tsv = Path(directory) / "counts.tsv"
+            tsv.write_text("\tG1\tG2\n001\t1\t2\n002\t3\t0\n", encoding="utf-8")
+            self.assertEqual(list(prepare_counts(tsv, None, None).obs_names), ["001", "002"])
             path.write_text("cell_id,G1,G1\n001,1,2\n", encoding="utf-8")
             with self.assertRaises(ValueError):
                 prepare_counts(path, None, None)
