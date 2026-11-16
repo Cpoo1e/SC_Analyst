@@ -1,4 +1,4 @@
-# sc_ana
+# SC_Analyst
 
 Local scRNA-seq analysis software with a graphical interface and selectable local LLM assistance.
 
