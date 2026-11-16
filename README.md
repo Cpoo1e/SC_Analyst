@@ -2,13 +2,15 @@
 
 Local scRNA-seq quality control with a browser interface and selectable local LLM policy planning. Initial implementation; not yet scientifically validated.
 
+See [handover.md](handover.md) for the architecture, operating procedures, data contracts and maintenance notes.
+
 ## Start locally
 
 Requires Docker Compose. Put count matrices in a `data` folder beside `compose.yaml`; inputs are mounted read-only. Paths entered in the interface are relative to that folder.
 
 1. Build with `docker compose build` (requires internet for dependencies).
 2. Optionally download a model: set the `MODEL` environment variable to an Ollama model name, then run `docker compose --profile setup run --rm model-download`. Stop the normal Ollama service before updating its shared model volume.
-3. Run `docker compose up -d gateway` and open <http://localhost:8000>.
+3. Run `docker compose up -d gateway` and open **[SC_Analyst](http://127.0.0.1:8000/)** on the same computer. <http://localhost:8000/> is an alternative address.
 
 Analysis and Ollama use an internal Docker network, with cloud features disabled and no external browser assets or telemetry. A local nginx gateway publishes the interface at `127.0.0.1:8000` through a separate bridge network; its only configured upstream is the app. The model-download service uses a separate network for explicit downloads. Analysis works offline after images and models are installed. The initial Compose configuration uses CPU inference; GPU configuration is not included.
 
