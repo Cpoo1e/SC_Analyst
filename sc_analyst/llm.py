@@ -1,6 +1,5 @@
 """Local Ollama access and evidence-guided QC policy generation."""
 
-import hashlib
 import json
 import math
 import os
@@ -41,7 +40,8 @@ SYSTEM_PROMPT = (
     "Plan dataset-specific QC using the supplied species, tissue, cell/nucleus preparation, assay and local evidence. "
     "Whole cells and single nuclei may need different approaches; never guess missing context. Every threshold is optional. "
     "Percentiles describe distributions, not poor quality. High counts or gene numbers flag investigation, not doublets on their own. "
-    "Inspect metric relationships and preview the exact candidate values before finishing. Use only supplied or tool-verified numbers; "
+    "Inspect metric relationships and preview the exact candidate values before finishing. A preview is an investigation; preview revised choices before finish. "
+    "The final policy must keep the latest preview's values and cite its decision_evidence IDs for each slot. Use only supplied or tool-verified numbers; "
     "percentile claims require a verified percentile field and matching evidence. If evidence is insufficient, set that threshold's value to JSON null, "
     "explain what would help, and ask specific questions; never return a null policy. Keep reasons tied to the metric, units and cells versus genes being filtered. "
     "Preserve user settings. The application owns decision_slots IDs, samples, parameters and units, and binds your values into the QC template. "
@@ -59,6 +59,67 @@ def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
         if key in result:
             raise PolicyFormatError(f"Duplicate JSON key: {key}.")
         result[key] = value
+    return result
+
+
+def threshold_methods(parameter: str, value: float, facts: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """List admissible labels and citations, verifying quantile and MAD claims against measurements."""
+    percentiles = {"min": 0., "p01": 1., "p05": 5., "median": 50., "p95": 95., "p99": 99., "max": 100.}
+    methods: dict[tuple[str, float | None], list[str]] = {("direct", None): list(facts)}
+    direction = "min" if parameter.startswith("min_") else "max"
+    for identifier, fact in facts.items():
+        if not math.isclose(fact["value"], value, rel_tol=0., abs_tol=1e-9):
+            continue
+        percentile = fact.get("percentile", percentiles.get(fact["statistic"]))
+        if percentile is not None:
+            methods.setdefault(("quantile", percentile), []).append(identifier)
+        if fact["statistic"] == "mad_bound" and fact.get("direction") == direction:
+            methods.setdefault(("mad", None), []).append(identifier)
+    return [{"method": method, "percentile": percentile, "evidence": identifiers} for (method, percentile), identifiers in methods.items()]
+
+
+def policy_request(evidence: QCEvidence) -> dict[str, Any]:
+    """Bind final values and citation choices to the latest successfully previewed candidate."""
+    code = evidence.latest_preview_code
+    if code is None:
+        raise ValueError("Before finish, call preview_filters with values for every decision_slots ID. No policy has been previewed yet.")
+    plan = evidence.previews[code]["resolved"]
+    schema = QCProposal.model_json_schema()
+    definition = schema["$defs"].pop("QCDecision")
+    if not schema["$defs"]:
+        del schema["$defs"]
+    values = {}
+    choices = {}
+    catalog = {}
+    method_catalog = {}
+    for identifier, slot in evidence.slots.items():
+        value = plan["min_cells"] if slot["parameter"] == "min_cells_per_gene" else plan["samples"][slot["sample"]][slot["parameter"]]
+        facts = evidence.decision_facts(identifier, code)
+        if value is not None and not facts:
+            raise ValueError(f"{identifier} needs measured evidence before finish; inspect its metric and call preview_filters again.")
+        values[identifier] = value
+        catalog[identifier] = list(facts.values())
+        options = threshold_methods(slot["parameter"], value, facts) if value is not None else [{"method": None, "percentile": None, "evidence": list(facts)}]
+        if value is not None:
+            method_catalog[identifier] = options
+        variants = []
+        for option in options:
+            identifiers = option["evidence"]
+            citations = {"type": "array", "items": {"type": "string", "enum": identifiers} if identifiers else {"type": "string"}, "minItems": 1 if value is not None else 0}
+            if not identifiers:
+                citations["maxItems"] = 0
+            variants.append({**definition, "properties": {
+                **definition["properties"],
+                "value": {"const": value},
+                "method": {"const": option["method"]} if value is not None else {"type": "string", "enum": ["no_filter", "investigate", "insufficient_evidence"]},
+                "percentile": {"const": option["percentile"]},
+                "evidence": citations,
+            }})
+        choices[identifier] = variants[0] if len(variants) == 1 else {"anyOf": variants}
+    schema["properties"]["decisions"] = {"type": "object", "properties": choices, "required": list(evidence.slots), "additionalProperties": False}
+    result = {"instruction": "Return the complete QC policy now: explanation, methodology, decisions and information_requests. Keep candidate_values exactly; changes require another preview before finish. Cite IDs from each slot's decision_evidence, including the latest retained-cell population for genes. Numeric decisions need at least one citation. Null decisions still need reasons. Do not include code or slot metadata.", "decision_slots": evidence.slots, "candidate_values": values, "decision_evidence": catalog, "response_schema": schema}
+    if method_catalog:
+        result["decision_methods"] = method_catalog
     return result
 
 
@@ -83,8 +144,7 @@ def make_plan(request: RunRequest, summary: dict[str, Any], audit_path: Path, ru
     context = {**evidence.initial(), "locked_values": request.thresholds.model_dump(), "disabled": request.disabled, "limits": "Available methods: optional direct, verified-quantile or measured MAD bounds; investigate/no-filter decisions and requests for context. Doublet detection, ambient correction and empty-droplet calling are not implemented."}
     metrics = [metric for metric in evidence.cells if metric in {"n_genes", "total_counts", "pct_mt", "pct_ribo", "pct_hb"} and evidence.available.get(metric, True)]
     action_schema = tool_response_schema(samples, slots, metrics)
-    proposal_schema = QCProposal.model_json_schema()
-    proposal_schema["properties"]["decisions"] = {"type": "object", "properties": {identifier: {"$ref": "#/$defs/QCDecision"} for identifier in slots}, "required": list(slots), "additionalProperties": False}
+    proposal_schema: dict[str, Any] = {}
     context["response_schema"] = action_schema
     context["action_examples"] = [
         {"action": "inspect_metric", "arguments": {"sample": samples[0], "metric": "n_genes"}},
@@ -115,15 +175,18 @@ def make_plan(request: RunRequest, summary: dict[str, Any], audit_path: Path, ru
                 reply = AgentReply.model_validate(payload)
                 record.update(action=reply.action, arguments=reply.arguments)
                 if reply.action == "finish":
-                    if not evidence.previews:
-                        raise ValueError("Before finish, call preview_filters with values for every decision_slots ID. No policy has been previewed yet.")
+                    final_request = policy_request(evidence)
+                    proposal_schema = final_request["response_schema"]
                     final_policy = True
-                    messages.append({"role": "user", "content": json.dumps({"instruction": "Return the complete QC policy now: explanation, methodology, decisions and information_requests. Fill every decision_slots ID once using exactly the previewed values. A declined threshold still needs a decision with value null and a reason. Do not include code, sample, parameter, unit, action, arguments or proposal wrapper fields.", "decision_slots": slots, "response_schema": proposal_schema})})
+                    messages.append({"role": "user", "content": json.dumps(final_request)})
                 else:
                     write_json(run / "planner_progress.json", {"step": step + 1, "action": reply.action, "detail": f"Local evidence action: {reply.action}", "at": now()})
                     result = evidence.call(reply.action, reply.arguments)
                     record["tool_result"] = result
-                    messages.append({"role": "user", "content": json.dumps({"local_tool_result": reply.action, "result": result})})
+                    feedback = {"local_tool_result": reply.action, "result": result}
+                    if reply.action == "preview_filters":
+                        feedback["instruction"] = "Preview complete. If these are your final choices, return finish with empty arguments now. Otherwise inspect more evidence or preview different values. Repeating the same values reuses this result and provides no new evidence."
+                    messages.append({"role": "user", "content": json.dumps(feedback)})
                 write_json(audit_path, {"model": model, "system_prompt": SYSTEM_PROMPT, "context": context, "attempts": attempts, "evidence": evidence.facts})
                 continue
             write_json(run / "planner_progress.json", {"step": step + 1, "detail": "Validating the completed QC policy.", "at": now()})
@@ -143,7 +206,7 @@ def make_plan(request: RunRequest, summary: dict[str, Any], audit_path: Path, ru
             record["validation_error"] = problem
             final_policy = phase == "policy" and isinstance(error, (PolicyFormatError, ValidationError, json.JSONDecodeError))
             if final_policy:
-                repair = {"validation_error": problem, "instruction": "Return the complete corrected policy now, with decisions keyed by every decision_slots ID exactly once. Keep the previewed values and supported reasoning and citations. Include no code or slot metadata. Null decisions still need reasons; never invent evidence or fill missing decisions with defaults.", "decision_slots": slots, "response_schema": proposal_schema}
+                repair = {**policy_request(evidence), "validation_error": problem, "instruction": "Return the complete corrected policy now. Keep candidate_values exactly and fill every decision ID once. Repair citations using each slot's decision_evidence; gene facts must come from the latest preview. Preserve supported reasoning. Null decisions still need reasons; never invent evidence or fill missing decisions with defaults."}
             else:
                 repair = {"validation_error": problem, "instruction": "Return a corrected action/arguments object matching that action's schema. inspect_gene_prevalence and finish require empty arguments. preview_filters requires arguments.values containing every decision_slots ID. Request evidence or preview revised values, then finish. Never invent evidence.", "response_schema": action_schema, "action_examples": context["action_examples"]}
             messages.append({"role": "user", "content": json.dumps(repair)})
@@ -156,29 +219,24 @@ def make_plan(request: RunRequest, summary: dict[str, Any], audit_path: Path, ru
 def validate_decisions(proposal: QCProposal, evidence: QCEvidence) -> tuple[str, list[dict[str, Any]]]:
     """Bind fixed slots to previewed code and verify each decision's measured evidence."""
     code = render_qc_code(evidence.request, evidence.summary, {identifier: item.value for identifier, item in proposal.decisions.items()})
-    if code not in evidence.previews:
+    if evidence.latest_preview_code is None:
         raise ValueError("Call preview_filters with the exact final decision values before finishing.")
+    if code != evidence.latest_preview_code:
+        raise PolicyFormatError("Final values must match the latest preview_filters candidate_values. Preview revised choices before finish; do not change them in the final policy.")
     decisions = []
     for identifier, slot in evidence.slots.items():
         decision = proposal.decisions[identifier]
         metric = PARAMETERS[slot["parameter"]][0]
         if any(fact_id not in evidence.facts for fact_id in decision.evidence):
-            raise ValueError("A decision cited unknown evidence.")
-        cited = [evidence.facts[fact_id] for fact_id in decision.evidence]
-        own = [fact for fact in cited if fact["sample"] == slot["sample"] and fact["metric"] == metric]
-        if slot["parameter"] == "min_cells_per_gene":
-            population = "retained_cells_for_candidate:" + hashlib.sha256(code.encode()).hexdigest()
-            own = [fact for fact in own if fact.get("population") == population]
+            raise PolicyFormatError(f"{identifier} ({slot['parameter']}) cited unknown evidence; choose IDs from its decision_evidence.")
+        eligible = evidence.decision_facts(identifier, code)
+        own = [eligible[fact_id] for fact_id in decision.evidence if fact_id in eligible]
         if decision.value is not None and not own:
-            raise ValueError("A numeric threshold requires evidence for its own sample and metric.")
-        if decision.method == "quantile":
-            quantile_name = {0: "min", 1: "p01", 5: "p05", 50: "median", 95: "p95", 99: "p99", 100: "max"}.get(decision.percentile)
-            verified = [fact for fact in own if fact.get("percentile") == decision.percentile or fact["statistic"] == quantile_name]
-            if not any(math.isclose(fact["value"], decision.value, rel_tol=0., abs_tol=1e-9) for fact in verified):
-                raise ValueError("The claimed percentile and threshold must match supplied or tool-verified quantile evidence exactly.")
-        if decision.method == "mad":
-            direction = "min" if slot["parameter"].startswith("min_") else "max"
-            if not any(fact["statistic"] == "mad_bound" and fact.get("direction") == direction and math.isclose(fact["value"], decision.value, rel_tol=0., abs_tol=1e-9) for fact in own):
-                raise ValueError("MAD threshold must match a measured bound in the correct direction.")
+            raise PolicyFormatError(f"{identifier} ({slot['parameter']}, sample {slot['sample']!r}, metric {metric}): a numeric threshold requires evidence for its own sample and metric from the current population. Cited: {decision.evidence!r}; eligible IDs: {list(eligible)!r}. Use this slot's decision_evidence from the latest preview.")
+        if decision.value is not None and decision.method in {"quantile", "mad"}:
+            options = threshold_methods(slot["parameter"], decision.value, eligible)
+            verified = next((option["evidence"] for option in options if option["method"] == decision.method and option["percentile"] == decision.percentile), [])
+            if not any(fact_id in verified for fact_id in decision.evidence):
+                raise PolicyFormatError(f"{identifier}: the claimed {decision.method} method and percentile must match measured evidence exactly. Choose a verified combination from decision_methods.")
         decisions.append({"id": identifier, **slot, **decision.model_dump()})
     return code, decisions

@@ -200,9 +200,11 @@ Known sample labels, available cell metrics, exact preview IDs and threshold typ
 
 Each measured fact receives an identifier such as `fact_00001`, with sample, metric, statistic, numeric value, unit and population context. Quantile facts record their requested percentile. Post-filter gene evidence includes a population identifier derived from the exact canonical candidate code's SHA-256 hash.
 
+Repeated previews of identical canonical code reuse the measured result and fact IDs. They still update which candidate is latest. The app's response explicitly asks the model to finish if its choices are final, or investigate different evidence/values, rather than repeat an unchanged preview. It does not automatically approve or alter the candidate.
+
 ### Final policy and validation
 
-After at least one successful preview, `finish` switches generation to the policy schema. An abstaining single-slot example is:
+After at least one successful preview, `finish` switches generation to a policy schema built from the latest successful preview. `candidate_values` are fixed in that schema, and `decision_evidence` lists usable facts for each slot. Primary citation choices are constrained to that slot's sample/metric, with gene facts restricted to the exact candidate population. Numeric decisions require at least one citation; null values only permit abstaining methods. To change a threshold, the model must preview revised values before finishing. An abstaining single-slot example is:
 
 ```json
 {
@@ -224,15 +226,17 @@ After at least one successful preview, `finish` switches generation to the polic
 
 Allowed methods are `direct`, `quantile`, `mad`, `no_filter`, `investigate` and `insufficient_evidence`. The first three require a numeric value; the latter three require null. Insufficient evidence must include a nonblank information request. Only a quantile decision may contain a percentile.
 
+For numeric values, `decision_methods` supplies admissible method/percentile/citation combinations. Each generated schema branch pairs these fields: a quantile claim must use a measured matching value at its stated percentile, and a MAD claim must use a matching bound in the correct direction. The same combination logic validates the reply. Direct bounds still need their own sample/metric evidence; this does not independently validate the biological cutoff.
+
 The application renders Python from these values and fixed user settings. The only accepted calls are literal `qc.apply_sample(...)` operations for every known sample followed by `qc.filter_genes(min_cells=...)`. AST validation rejects imports, assignments, loops, arbitrary calls, expanded arguments, changed fixed settings, enabled disabled filters and invalid bounds. Saved code is validated again before execution. This remains a deliberately restricted executor, not a sandbox for arbitrary Python.
 
 Generated code has a 100,000-character budget. Together with response/context limits, this is an implementation constraint rather than a cell-count or dataset-size cap.
 
-Before accepting a policy, the app verifies exact slot coverage, that its canonical code was previewed, that cited evidence IDs exist and that numeric thresholds cite their own sample/metric. Claimed quantiles and MAD bounds must match measured facts. Gene-filter evidence must match the final candidate's retained-cell population. Integer and floating JSON representations are normalized so equivalent values produce identical code.
+Before accepting a policy, the app verifies exact slot coverage, that its canonical code matches the latest preview, that cited evidence IDs exist and that numeric thresholds cite their own sample/metric. Claimed quantiles and MAD bounds must match measured facts. Gene-filter evidence must match the final candidate's retained-cell population. Integer and floating JSON representations are normalized so equivalent values produce identical code. The latest preview is tracked explicitly, including when a previously cached candidate is revisited.
 
 Direct-bound citations establish a connection to the correct measured metric; they do not independently prove that the bound is scientifically justified. Free-text reasoning, biological assumptions and every numeric statement in narrative text are not mechanically verified.
 
-The planner allows at most 16 responses and stops after two validation failures. These limits protect the inference loop, not dataset size. Format errors request a corrected final policy directly; errors needing more evidence or a new preview return to the action phase. Repairs name the action and invalid fields and include schemas/examples. There is no silent standard-threshold fallback.
+The planner allows at most 16 responses and stops after two validation failures. These limits protect the inference loop, not dataset size. Format/citation errors request a corrected final policy directly with the current candidate values and evidence catalog; errors needing new measurements return to the action phase. Citation errors identify the decision, expected sample/metric and eligible IDs. Repairs never silently attach facts on the model's behalf. There is no standard-threshold fallback.
 
 Questions, investigative/insufficient-evidence decisions, or an empty candidate result force a review pause after planning. Users can revise context/settings or explicitly continue with unresolved bounds unset. An export with no retained cells or no retained genes is rejected.
 
@@ -344,7 +348,7 @@ The frontend uses same-origin JSON endpoints. Swagger and ReDoc UI are disabled.
 | File | Responsibility |
 | --- | --- |
 | `sc_analyst/contracts.py` | User requests, threshold constraints, decision models, typed action arguments, dynamic tool schema, decision IDs, code rendering and AST validation |
-| `sc_analyst/llm.py` | Local Ollama HTTP client/model listing, system prompt, two-phase evidence/policy loop, response repairs, evidence cross-checking and audit creation |
+| `sc_analyst/llm.py` | Local Ollama HTTP client/model listing, system prompt, two-phase evidence/policy loop, latest-preview policy schema/catalog, response repairs, evidence cross-checking and audit creation |
 | `sc_analyst/evidence.py` | Saved-metric queries, measured facts, distributions/associations, lazy count loading and candidate previews |
 | `sc_analyst/science.py` | Matrix readers, input preparation, hashing, QC calculations, filter context and restricted execution |
 | `sc_analyst/runs.py` | Single-job coordination, subprocess lifecycle, pause/cancel/retry, restart recovery and revision reuse |
@@ -366,15 +370,15 @@ The frontend uses same-origin JSON endpoints. Swagger and ReDoc UI are disabled.
 
 ## 12. Validation and known issues
 
-On 2026-11-16, **42 tests passed** using the existing `sc-analyst-app:latest` image with the current repository mounted at `/workspace`. An explicit one-off user authorization allowed these test runs; it does not lift the repository's execution restriction for future tasks.
+On 2026-11-16, verification covered **51 tests across suite and focused runs** using the existing `sc-analyst-app:latest` image with the repository mounted at `/workspace`: 48 non-model regressions passed, and three local-runtime integration tests passed. Explicit one-off user authorizations allowed these test runs; they do not lift the repository's execution restriction for future tasks.
 
 The first run exposed an existing blank-header CSV cell-ID failure. The approved fix reads identifiers before index construction and adds CSV/TSV/count-preservation assertions. Real local generation also exposed explicit versus omitted default-transform handling; argument normalization now handles both consistently.
 
-The final run included four real tool-call round trips with installed local `qwen2.5-coder:7b`, covering metric inspection, gene prevalence, preview and finish. This verifies schema acceptance, correctly shaped calls and evidence dispatch on a tiny fixture. It does not validate complete model-driven QC decisions on real biological datasets.
+Local-runtime coverage used installed `qwen2.5-coder:7b`: four tool-call round trips, complete planning with all six thresholds set to Auto, and a focused numeric-policy test after two different previews. The stale-gene regression reproduces an earlier candidate's citations being reused after filters changed. A further live-test failure prompted coupling method, percentile and citation choices so a current-population fact cannot be given an unsupported percentile label. Cached previews do not create new fact IDs; completion guidance asks the model to finish or investigate a different candidate. These checks use tiny synthetic count matrices; they do not validate complete model-driven QC decisions on real biological datasets.
 
 | Test file | Coverage |
 | --- | --- |
-| `test_agent.py` | Fixed policies, typed tool arguments, repairs, duplicate keys, abstention, citation/quantile/MAD checks, exact preview populations, trusted report metadata and optional live runtime calls |
+| `test_agent.py` | Fixed policies, typed tool arguments, repairs, duplicate keys, abstention, coupled citation/quantile/MAD checks, latest/cached preview populations, trusted report metadata and optional live planning/citation tests |
 | `test_contracts.py` | Restricted executable subset, locked/disabled parameters, sample coverage and threshold validity |
 | `test_science.py` | Hand-calculated metrics, cell/gene filtering dependency, input identifiers and invalid matrices, checkpoint corruption |
 | `test_runs.py` | Restart recovery, revision compatibility and forced context-review pauses |
@@ -382,7 +386,7 @@ The final run included four real tool-call round trips with installed local `qwe
 | `test_qc_api.py` | Pagination, literal searches and retention availability |
 | `test_workflow.py` | Complete manual stage/artifact workflow and retained raw counts |
 
-The full suite command is `python -B -m unittest discover -s tests -v` in an environment containing the app dependencies. Test temporary directories are created under `tests/`. The opt-in live test requires `SC_TEST_OLLAMA_MODEL` and the configured reachable local `SC_OLLAMA_URL`; otherwise it skips. The tests are excluded from the production image, so mount the repository when testing in that image. Obtain execution authorization before running tests; do not install dependencies or rebuild automatically under the default repository instructions.
+The full suite command is `python -B -m unittest discover -s tests -v` in an environment containing the app dependencies. Test temporary directories are created under `tests/`. The three opt-in live tests require `SC_TEST_OLLAMA_MODEL` and the configured reachable local `SC_OLLAMA_URL`; otherwise they skip. The tests are excluded from the production image, so mount the repository when testing in that image. Obtain execution authorization before running tests; do not install dependencies or rebuild automatically under the default repository instructions.
 
 The final authorized run used Docker's internal `sc-analyst_local` network for Ollama. Mocked tests do not contact a model; the live test uses synthetic fixture data. No full real-dataset/model analysis, fresh-image reproducibility validation, exhaustive browser interaction test or scientific benchmark was completed in that run.
 
@@ -404,6 +408,7 @@ Known issues and operational limits:
 | Model list empty/unavailable | Confirm Ollama is running, a local model is installed in the shared volume and the app uses the allowed local endpoint; use GUI refresh |
 | Old JSON/list/placeholder response errors | Rebuild the app and refresh; the current protocol uses action-specific schemas and fixed-ID final decisions, not model-supplied metadata or Python |
 | Tool arguments rejected | Inspect the action and field details; previews need `arguments.values` with every actual ID; gene prevalence/finish take `{}`; use exact sample labels |
+| Numeric decision cites the wrong evidence | Inspect its eligible IDs and the latest preview; gene-prevalence facts from an older candidate are invalid even if the sample/metric labels match. Rebuild to use the current candidate-bound schema and retry from checkpoint |
 | Planner policy fails validation | Inspect saved attempts/evidence; correct dataset context, revise choices or select another installed model; retry the failed stage; do not bypass validation or invent default filters |
 | Checkpoint environment/hash mismatch | Preserve artifacts; use the matching original image or start a fresh run; do not edit checkpoint hashes to force acceptance |
 | Mitochondrial metrics unavailable | Check species, symbols and prefix; an Ensembl-only matrix may need gene symbols; do not interpret placeholder zeros as valid mitochondrial evidence |
@@ -417,4 +422,4 @@ For a future maintainer, start with `AGENTS.md`, then the contracts, planner and
 
 Suggested follow-up work, not implemented commitments: fix the pagination reader lifecycle; benchmark biological QC against the reference datasets linked in the README; exercise complete real-model runs and UI workflows; pin validated images/dependencies; add resource forecasting, backed/chunked data handling and better progress; evaluate GPU configuration; then design explicit templates/evidence/checkpoints for downstream analysis. Fine-tuning should follow measured local-model failures and a suitable curated validation/training strategy; no training or fine-tuning workflow currently exists.
 
-Preserve the local-only design, optional thresholds, user locks, immutable checkpoints and reviewable provenance. Commit and push completed work at important checkpoints with clear messages. Keep datasets, generated runs, credentials and model weights out of source commits. The normal prohibition on execution remains in force after the one-off test permission used for the prior fix.
+Preserve the local-only design, optional thresholds, user locks, immutable checkpoints and reviewable provenance. Commit and push completed work at important checkpoints with clear messages. Keep datasets, generated runs, credentials and model weights out of source commits. The normal prohibition on execution remains in force after the one-off test permissions used for these fixes.

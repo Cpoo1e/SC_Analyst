@@ -9,7 +9,7 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 
-from sc_analyst.contracts import AgentReply, CELL_FIELDS, MetricArguments, RunRequest, decision_slots, render_qc_code, validate_code
+from sc_analyst.contracts import AgentReply, CELL_FIELDS, MetricArguments, PARAMETERS, RunRequest, decision_slots, render_qc_code, validate_code
 from sc_analyst.science import execute_filters
 from sc_analyst.reporting import gene_groups
 
@@ -33,6 +33,7 @@ class QCEvidence:
         self.available = {"pct_mt": bool(summary["mt_genes"]), "pct_ribo": bool((groups == "ribosomal").any()), "pct_hb": bool((groups == "haemoglobin").any())}
         self.facts: dict[str, dict[str, Any]] = {}
         self.previews: dict[str, dict[str, Any]] = {}
+        self.latest_preview_code: str | None = None
 
     def fact(self, sample: str, metric: str, statistic: str, value: float, **details: Any) -> dict[str, Any]:
         """Assign a stable audit identifier to a finite measured statistic."""
@@ -109,7 +110,10 @@ class QCEvidence:
         return {"n_genes": len(values), "zero_detection_genes": int((values == 0).sum()), "population": population, "facts": facts}
 
     def preview(self, code: str) -> dict[str, Any]:
-        """Measure exact proposed exclusions without publishing or modifying analysis results."""
+        """Preview exact exclusions, reusing immutable results for unchanged candidates."""
+        if code in self.previews:
+            self.latest_preview_code = code
+            return self.previews[code]
         plan = validate_code(code, self.samples, self.request.thresholds, self.summary["mt_genes"] > 0, self.request.disabled)
         if self.data is None:
             self.data = ad.read_h5ad(self.run / "import" / "counts.h5ad")
@@ -121,7 +125,15 @@ class QCEvidence:
         population = "retained_cells_for_candidate:" + hashlib.sha256(code.encode()).hexdigest()
         result = {"samples": samples, "genes_before": len(context.gene_mask), "genes_retained": int(context.gene_mask.sum()), "empty_result": not context.cell_mask.any() or not context.gene_mask.any(), "gene_prevalence": self.inspect_gene_prevalence(context.gene_prevalence, population), "resolved": plan}
         self.previews[code] = result
+        self.latest_preview_code = code
         return result
+
+    def decision_facts(self, identifier: str, code: str) -> dict[str, dict[str, Any]]:
+        """Select a slot's measured facts, using the exact candidate population for genes."""
+        slot = self.slots[identifier]
+        metric = PARAMETERS[slot["parameter"]][0]
+        population = "retained_cells_for_candidate:" + hashlib.sha256(code.encode()).hexdigest()
+        return {fact_id: fact for fact_id, fact in self.facts.items() if fact["sample"] == slot["sample"] and fact["metric"] == metric and (slot["parameter"] != "min_cells_per_gene" or fact.get("population") == population)}
 
     def call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Dispatch only named, read-only evidence tools with validated arguments."""
