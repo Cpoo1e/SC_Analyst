@@ -9,7 +9,7 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 
-from sc_analyst.contracts import CELL_FIELDS, RunRequest, decision_slots, render_qc_code, validate_code
+from sc_analyst.contracts import AgentReply, CELL_FIELDS, MetricArguments, RunRequest, decision_slots, render_qc_code, validate_code
 from sc_analyst.science import execute_filters
 from sc_analyst.reporting import gene_groups
 
@@ -60,12 +60,10 @@ class QCEvidence:
 
     def inspect_metric(self, arguments: dict[str, Any]) -> dict[str, Any]:
         """Measure a requested sample distribution and optionally verify a candidate method."""
-        permitted = {"sample", "metric", "percentile", "mad_multiplier", "direction", "transform"}
-        if set(arguments) - permitted:
-            raise ValueError("Unknown inspect_metric argument.")
-        sample, metric = arguments.get("sample"), arguments.get("metric")
-        if sample not in self.samples or metric not in METRIC_UNITS or metric == "n_cells" or metric not in self.cells:
-            raise ValueError("Choose a known sample and available cell metric.")
+        arguments = MetricArguments.model_validate(arguments).model_dump(exclude_none=True, exclude_defaults=True)
+        sample, metric = arguments["sample"], arguments["metric"]
+        if sample not in self.samples:
+            raise ValueError(f"inspect_metric requires a known sample; received {sample!r}, expected one of {self.samples!r}.")
         if not self.available.get(metric, True):
             return {"available": False, "reason": "No matching gene symbols; zero placeholders are not evidence."}
         frame = self.cells[self.cells["sample"].eq(sample)]
@@ -77,14 +75,10 @@ class QCEvidence:
         result: dict[str, Any] = {"available": True, "n_cells": len(values), "facts": facts, "histogram": {"counts": counts.tolist(), "edges": edges.tolist()}, "caution": "Distribution tails and outlier bounds are descriptive, not validated quality or doublet labels."}
         if "percentile" in arguments:
             percentile = arguments["percentile"]
-            if type(percentile) not in (int, float) or not math.isfinite(percentile) or not 0 <= percentile <= 100:
-                raise ValueError("Percentile must be a finite number between 0 and 100.")
             facts.append(self.fact(sample, metric, "verified_quantile", float(np.percentile(values, percentile)), percentile=percentile, population="input_cells"))
         if "mad_multiplier" in arguments:
             multiplier = arguments["mad_multiplier"]
             direction, transform = arguments.get("direction"), arguments.get("transform", "identity")
-            if type(multiplier) not in (int, float) or not math.isfinite(multiplier) or multiplier <= 0 or direction not in {"min", "max"} or transform not in {"identity", "log1p"}:
-                raise ValueError("MAD bounds need a positive multiplier, min/max direction, and identity/log1p transform.")
             transformed = np.log1p(values) if transform == "log1p" else values
             centre = float(np.median(transformed))
             deviation = float(np.median(np.abs(transformed - centre)))
@@ -131,10 +125,11 @@ class QCEvidence:
 
     def call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Dispatch only named, read-only evidence tools with validated arguments."""
-        if name == "inspect_metric":
-            return self.inspect_metric(arguments)
-        if name == "inspect_gene_prevalence" and not arguments:
+        reply = AgentReply.model_validate({"action": name, "arguments": arguments})
+        if reply.action == "inspect_metric":
+            return self.inspect_metric(reply.arguments)
+        if reply.action == "inspect_gene_prevalence":
             return self.inspect_gene_prevalence()
-        if name == "preview_filters" and set(arguments) == {"values"} and isinstance(arguments["values"], dict):
-            return self.preview(render_qc_code(self.request, self.summary, arguments["values"]))
-        raise ValueError("Unknown tool or invalid tool arguments.")
+        if reply.action == "preview_filters":
+            return self.preview(render_qc_code(self.request, self.summary, reply.arguments["values"]))
+        raise ValueError("finish is a planner control action and cannot be executed as an evidence tool.")

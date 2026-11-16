@@ -69,6 +69,48 @@ class QCProposal(BaseModel):
         return self
 
 
+class MetricArguments(BaseModel):
+    """Describe a measured cell metric and optional quantile or MAD query."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, strict=True)
+    sample: str = Field(min_length=1)
+    metric: Literal["n_genes", "total_counts", "pct_mt", "pct_ribo", "pct_hb"]
+    percentile: float | None = Field(default=None, ge=0, le=100)
+    mad_multiplier: float | None = Field(default=None, gt=0)
+    direction: Literal["min", "max"] | None = None
+    transform: Literal["identity", "log1p"] = "identity"
+
+    @model_validator(mode="after")
+    def check_mad(self) -> "MetricArguments":
+        """Require an explicit direction for MAD bounds without guessing missing choices."""
+        if self.mad_multiplier is not None and self.direction is None:
+            raise ValueError("MAD queries require direction 'min' or 'max'.")
+        if self.mad_multiplier is None and (self.direction is not None or self.transform != "identity"):
+            raise ValueError("direction and log1p transform require mad_multiplier.")
+        return self
+
+
+class PreviewArguments(BaseModel):
+    """Supply candidate values keyed by application-owned decision identifiers."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, strict=True)
+    values: dict[str, float | None]
+
+
+class EmptyArguments(BaseModel):
+    """Require an empty object for actions that do not accept arguments."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+TOOL_ARGUMENTS: dict[str, type[BaseModel]] = {
+    "inspect_metric": MetricArguments,
+    "inspect_gene_prevalence": EmptyArguments,
+    "preview_filters": PreviewArguments,
+    "finish": EmptyArguments,
+}
+
+
 class AgentReply(BaseModel):
     """Select a local evidence action or request the separate final-policy response."""
 
@@ -78,9 +120,8 @@ class AgentReply(BaseModel):
 
     @model_validator(mode="after")
     def check_action(self) -> "AgentReply":
-        """Keep finish as a control action without tool arguments or a policy payload."""
-        if self.action == "finish" and self.arguments:
-            raise ValueError("finish takes an empty arguments object; the complete policy is requested separately.")
+        """Validate and normalize arguments using the selected action's typed contract."""
+        self.arguments = TOOL_ARGUMENTS[self.action].model_validate(self.arguments).model_dump(exclude_none=True, exclude_defaults=True)
         return self
 
 
@@ -129,6 +170,21 @@ class RunRequest(BaseModel):
 
 class PolicyFormatError(ValueError):
     """Mark malformed policy objects for correction without repeating evidence actions."""
+
+
+def tool_response_schema(samples: list[str], slots: dict[str, dict[str, str]], metrics: list[str]) -> dict[str, Any]:
+    """Constrain each action to its own arguments, measured metrics and exact decision IDs."""
+    choices = []
+    thresholds = Thresholds.model_json_schema()["properties"]
+    for action, model in TOOL_ARGUMENTS.items():
+        arguments = model.model_json_schema()
+        if action == "inspect_metric":
+            arguments["properties"]["sample"]["enum"] = samples
+            arguments["properties"]["metric"]["enum"] = metrics
+        elif action == "preview_filters":
+            arguments["properties"]["values"] = {"type": "object", "properties": {identifier: thresholds[slot["parameter"]] for identifier, slot in slots.items()}, "required": list(slots), "additionalProperties": False}
+        choices.append({"type": "object", "properties": {"action": {"type": "string", "enum": [action]}, "arguments": arguments}, "required": ["action", "arguments"], "additionalProperties": False})
+    return {"anyOf": choices}
 
 
 def decision_slots(request: RunRequest, summary: dict[str, Any]) -> dict[str, dict[str, str]]:

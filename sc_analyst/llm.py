@@ -11,7 +11,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 from pydantic import ValidationError
 
-from sc_analyst.contracts import AgentReply, PARAMETERS, PolicyFormatError, QCProposal, RunRequest, decision_slots, render_qc_code
+from sc_analyst.contracts import AgentReply, PARAMETERS, PolicyFormatError, QCProposal, RunRequest, decision_slots, render_qc_code, tool_response_schema
 from sc_analyst.evidence import QCEvidence
 from sc_analyst.storage import now, write_json
 
@@ -81,12 +81,17 @@ def make_plan(request: RunRequest, summary: dict[str, Any], audit_path: Path, ru
     model = {**model, "requested_inference_options": options}
     evidence = QCEvidence(run, request, summary)
     context = {**evidence.initial(), "locked_values": request.thresholds.model_dump(), "disabled": request.disabled, "limits": "Available methods: optional direct, verified-quantile or measured MAD bounds; investigate/no-filter decisions and requests for context. Doublet detection, ambient correction and empty-droplet calling are not implemented."}
-    action_schema = AgentReply.model_json_schema()
+    metrics = [metric for metric in evidence.cells if metric in {"n_genes", "total_counts", "pct_mt", "pct_ribo", "pct_hb"} and evidence.available.get(metric, True)]
+    action_schema = tool_response_schema(samples, slots, metrics)
     proposal_schema = QCProposal.model_json_schema()
     proposal_schema["properties"]["decisions"] = {"type": "object", "properties": {identifier: {"$ref": "#/$defs/QCDecision"} for identifier in slots}, "required": list(slots), "additionalProperties": False}
     context["response_schema"] = action_schema
-    context["action_example"] = {"action": "inspect_metric", "arguments": {"sample": samples[0], "metric": "n_genes"}}
-    context["finish_example"] = {"action": "finish", "arguments": {}}
+    context["action_examples"] = [
+        {"action": "inspect_metric", "arguments": {"sample": samples[0], "metric": "n_genes"}},
+        {"action": "inspect_gene_prevalence", "arguments": {}},
+        {"action": "preview_filters", "arguments": {"values": {identifier: None for identifier in slots}}},
+        {"action": "finish", "arguments": {}},
+    ]
     messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": json.dumps(context)}]
     attempts: list[dict[str, Any]] = []
     repairs = 0
@@ -105,6 +110,8 @@ def make_plan(request: RunRequest, summary: dict[str, Any], audit_path: Path, ru
         try:
             payload = json.loads(content, object_pairs_hook=unique_object)
             if not final_policy:
+                if isinstance(payload, dict):
+                    record.update(action=payload.get("action"), arguments=payload.get("arguments"))
                 reply = AgentReply.model_validate(payload)
                 record.update(action=reply.action, arguments=reply.arguments)
                 if reply.action == "finish":
@@ -130,13 +137,15 @@ def make_plan(request: RunRequest, summary: dict[str, Any], audit_path: Path, ru
             return code, audit
         except (ValueError, TypeError, AttributeError, OverflowError) as error:
             repairs += 1
-            problem = "; ".join(".".join(str(part) for part in item["loc"]) + ": " + item["msg"] for item in error.errors(include_url=False, include_context=False, include_input=False)) if isinstance(error, ValidationError) else str(error)
+            problem = error.title + ": " + "; ".join(".".join(str(part) for part in item["loc"]) + ": " + item["msg"] for item in error.errors(include_url=False, include_context=False, include_input=False)) if isinstance(error, ValidationError) else str(error)
+            if phase == "action" and record.get("action"):
+                problem = f"{record['action']}: {problem}"
             record["validation_error"] = problem
             final_policy = phase == "policy" and isinstance(error, (PolicyFormatError, ValidationError, json.JSONDecodeError))
             if final_policy:
                 repair = {"validation_error": problem, "instruction": "Return the complete corrected policy now, with decisions keyed by every decision_slots ID exactly once. Keep the previewed values and supported reasoning and citations. Include no code or slot metadata. Null decisions still need reasons; never invent evidence or fill missing decisions with defaults.", "decision_slots": slots, "response_schema": proposal_schema}
             else:
-                repair = {"validation_error": problem, "instruction": "Return a corrected action/arguments object. Request evidence or call preview_filters with revised values for every decision_slots ID, then use finish with empty arguments to request a separate complete policy. Use null only for nullable decision fields, not for the policy object; never invent evidence.", "response_schema": action_schema, "action_example": context["action_example"], "finish_example": context["finish_example"]}
+                repair = {"validation_error": problem, "instruction": "Return a corrected action/arguments object matching that action's schema. inspect_gene_prevalence and finish require empty arguments. preview_filters requires arguments.values containing every decision_slots ID. Request evidence or preview revised values, then finish. Never invent evidence.", "response_schema": action_schema, "action_examples": context["action_examples"]}
             messages.append({"role": "user", "content": json.dumps(repair)})
             write_json(audit_path, {"model": model, "system_prompt": SYSTEM_PROMPT, "context": context, "attempts": attempts, "evidence": evidence.facts})
             if repairs >= 2:

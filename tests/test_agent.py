@@ -1,6 +1,7 @@
 """Checks for fixed-slot QC policies, measured evidence and model-response repair."""
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,9 +12,9 @@ import anndata as ad
 import pandas as pd
 from scipy import sparse
 
-from sc_analyst.contracts import AgentReply, DatasetContext, PolicyFormatError, QCDecision, QCProposal, RunRequest, decision_slots, render_qc_code, validate_code
+from sc_analyst.contracts import AgentReply, DatasetContext, PolicyFormatError, QCDecision, QCProposal, RunRequest, decision_slots, render_qc_code, tool_response_schema, validate_code
 from sc_analyst.evidence import QCEvidence
-from sc_analyst.llm import SYSTEM_PROMPT, TEMPLATE, make_plan, unique_object, validate_decisions
+from sc_analyst.llm import SYSTEM_PROMPT, TEMPLATE, local_models, make_plan, ollama, unique_object, validate_decisions
 from sc_analyst.reporting import threshold_rows
 from sc_analyst.science import calculate_metrics
 from sc_analyst.storage import read_json
@@ -168,6 +169,71 @@ class AgentTests(unittest.TestCase):
             with self.subTest(content=content), self.assertRaises(PolicyFormatError):
                 json.loads(content, object_pairs_hook=unique_object)
 
+    def test_arguments_are_specific_to_the_selected_tool(self) -> None:
+        """Reject cross-tool fields, legacy code and wrapped decisions before dispatch."""
+        cases = [
+            ("inspect_gene_prevalence", {"sample": "a"}),
+            ("inspect_gene_prevalence", {"values": {}}),
+            ("preview_filters", {"code": candidate()}),
+            ("preview_filters", {"decision_001": None}),
+            ("preview_filters", {"values": {"decision_001": {"value": None}}}),
+            ("inspect_metric", {"sample": "a", "metric": "n_genes", "percentile": True}),
+            ("inspect_metric", {"sample": "a", "metric": "n_genes", "mad_multiplier": 2}),
+            ("finish", {"values": {"decision_001": None}}),
+        ]
+        for name, arguments in cases:
+            with self.subTest(name=name, arguments=arguments), self.assertRaises(ValueError) as raised:
+                self.evidence.call(name, arguments)
+            self.assertNotIn("Unknown tool or invalid tool arguments", str(raised.exception))
+        with self.assertRaisesRegex(ValueError, "known sample.*unknown"):
+            self.evidence.call("inspect_metric", {"sample": "unknown", "metric": "n_genes"})
+
+    def test_optional_metric_arguments_are_normalized(self) -> None:
+        """Accept omitted or null optional statistics without treating null as a bound."""
+        reply = AgentReply.model_validate({"action": "inspect_metric", "arguments": {"sample": "a", "metric": "n_genes", "percentile": None, "mad_multiplier": None, "direction": None, "transform": "identity"}})
+        self.assertEqual(reply.arguments, {"sample": "a", "metric": "n_genes"})
+        self.assertTrue(self.evidence.call(reply.action, reply.arguments)["available"])
+        self.assertIn("facts", self.evidence.call("inspect_gene_prevalence", {}))
+        result = self.evidence.call("inspect_metric", {"sample": "a", "metric": "n_genes", "percentile": 50, "mad_multiplier": 1, "direction": "min"})
+        self.assertTrue(any(item["statistic"] == "verified_quantile" for item in result["facts"]))
+        self.assertTrue(any(item["statistic"] == "mad_bound" for item in result["facts"]))
+
+    def test_invalid_tool_arguments_recover_with_specific_feedback(self) -> None:
+        """Repair the reported tool failure and retain the failing call in the audit."""
+        proposal = policy({"decision_001": decision(None, "no_filter", [])})
+        cases = [{"action": "inspect_gene_prevalence", "arguments": {"sample": "a"}}, {"action": "preview_filters", "arguments": {"decision_001": None}}]
+        for invalid in cases:
+            with self.subTest(invalid=invalid):
+                responses = [invalid, {"action": "preview_filters", "arguments": {"values": {"decision_001": None}}}, {"action": "finish", "arguments": {}}, proposal.model_dump()]
+                encoded = [{"message": {"content": json.dumps(value)}} for value in responses]
+                with patch("sc_analyst.llm.local_models", return_value=[{"name": "local"}]), patch("sc_analyst.llm.ollama", side_effect=encoded) as runtime:
+                    code, audit = make_plan(self.request, self.summary, self.run / "plan" / "attempts.json", self.run)
+                self.assertEqual(code, candidate(None))
+                failed = audit["attempts"][0]
+                self.assertEqual(failed["action"], invalid["action"])
+                self.assertEqual(failed["arguments"], invalid["arguments"])
+                self.assertIn(invalid["action"], failed["validation_error"])
+                self.assertNotIn("Unknown tool or invalid tool arguments", failed["validation_error"])
+                messages = runtime.call_args_list[1].args[1]["messages"]
+                repair = next(json.loads(item["content"]) for item in messages if item["role"] == "user" and "validation_error" in json.loads(item["content"]))
+                self.assertEqual(repair["action_examples"][2], {"action": "preview_filters", "arguments": {"values": {"decision_001": None}}})
+                schema = runtime.call_args_list[0].args[1]["format"]
+                choices = {item["properties"]["action"]["enum"][0]: item for item in schema["anyOf"]}
+                self.assertEqual(set(choices), {"inspect_metric", "inspect_gene_prevalence", "preview_filters", "finish"})
+                for action, choice in choices.items():
+                    self.assertFalse(choice["additionalProperties"])
+                    arguments = choice["properties"]["arguments"]
+                    self.assertFalse(arguments["additionalProperties"])
+                    if action in {"finish", "inspect_gene_prevalence"}:
+                        self.assertEqual(arguments["properties"], {})
+                values = choices["preview_filters"]["properties"]["arguments"]["properties"]["values"]
+                self.assertEqual(values["required"], ["decision_001"])
+                self.assertFalse(values["additionalProperties"])
+                self.assertEqual(values["properties"]["decision_001"]["anyOf"][0]["type"], "integer")
+                metrics = choices["inspect_metric"]["properties"]["arguments"]["properties"]
+                self.assertEqual(metrics["sample"]["enum"], ["a"])
+                self.assertNotIn("pct_ribo", metrics["metric"]["enum"])
+
     def test_agent_inspects_previews_and_requests_context(self) -> None:
         """Persist evidence, trusted report metadata and pause-worthy context questions."""
         question = "Which biological populations are expected to have low detected-gene counts?"
@@ -283,3 +349,23 @@ class AgentTests(unittest.TestCase):
         result = self.evidence.inspect_metric({"sample": "a", "metric": "n_genes", "mad_multiplier": 3, "direction": "max"})
         self.assertIn("mad_bound_unavailable", result)
         self.assertFalse(any(fact["statistic"] == "mad_bound" for fact in result["facts"]))
+
+    @unittest.skipUnless(os.environ.get("SC_TEST_OLLAMA_MODEL"), "Set SC_TEST_OLLAMA_MODEL to test an installed local runtime.")
+    def test_local_runtime_obeys_tool_schema(self) -> None:
+        """Verify real local generation accepts the schema and respects each tool's arguments."""
+        model = os.environ["SC_TEST_OLLAMA_MODEL"]
+        self.assertIn(model, [item["name"] for item in local_models()])
+        schema = tool_response_schema(self.evidence.samples, self.evidence.slots, ["n_genes", "total_counts", "pct_mt"])
+        examples = [
+            {"action": "inspect_metric", "arguments": {"sample": "a", "metric": "n_genes"}},
+            {"action": "inspect_gene_prevalence", "arguments": {}},
+            {"action": "preview_filters", "arguments": {"values": {"decision_001": None}}},
+            {"action": "finish", "arguments": {}},
+        ]
+        for expected in examples:
+            with self.subTest(action=expected["action"]):
+                response = ollama("/api/chat", {"model": model, "stream": False, "format": schema, "options": {"temperature": 0, "seed": 0, "num_ctx": 4096, "num_predict": 256}, "messages": [{"role": "system", "content": "Return the requested tool call as JSON, obeying the supplied schema."}, {"role": "user", "content": json.dumps({"requested_call": expected, "response_schema": schema})}]})
+                reply = AgentReply.model_validate(json.loads(response["message"]["content"], object_pairs_hook=unique_object))
+                self.assertEqual(reply.model_dump(), expected)
+                if reply.action != "finish":
+                    self.assertIsInstance(self.evidence.call(reply.action, reply.arguments), dict)
