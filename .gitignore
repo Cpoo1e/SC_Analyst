@@ -1,0 +1,27 @@
+# Local datasets, analysis artifacts, and model files
+/data/
+/results/
+/checkpoints/
+/models/
+*.fastq
+*.fastq.gz
+*.fq
+*.fq.gz
+*.bam
+*.cram
+*.h5
+*.h5ad
+*.loom
+*.mtx
+*.mtx.gz
+*.gguf
+*.safetensors
+
+# Local credentials and Python environment
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.py[cod]
