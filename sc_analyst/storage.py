@@ -1,0 +1,57 @@
+"""Durable JSON manifests and checkpoint verification."""
+
+import json
+import os
+import platform
+from datetime import datetime, timezone
+from importlib.metadata import version
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from sc_analyst import __version__
+from sc_analyst.science import sha256
+
+STAGES = ("import", "metrics", "plan", "preview", "export")
+
+
+def now() -> str:
+    """Return a portable UTC timestamp for provenance."""
+    return datetime.now(timezone.utc).isoformat()
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    """Read a manifest or stage summary."""
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_json(path: Path, value: dict[str, Any]) -> None:
+    """Atomically replace a JSON document after flushing its contents."""
+    temporary = path.with_name(path.name + "." + uuid4().hex + ".tmp")
+    with temporary.open("w", encoding="utf-8") as handle:
+        json.dump(value, handle, indent=2, allow_nan=False)
+        handle.flush()
+        os.fsync(handle.fileno())
+    temporary.replace(path)
+
+
+def environment() -> dict[str, str]:
+    """Capture actual scientific package versions for each run."""
+    return {"sc_analyst": __version__, "python": platform.python_version(), **{name: version(name) for name in ("anndata", "numpy", "pandas", "scipy", "h5py", "fastapi")}}
+
+
+def seal_checkpoint(directory: Path, stage: str, env: dict[str, str]) -> None:
+    """Write hashes only after every stage artifact has been produced."""
+    files = {file.name: sha256(file) for file in directory.iterdir() if file.is_file()}
+    write_json(directory / "checkpoint.json", {"stage": stage, "created_at": now(), "environment": env, "files": files})
+
+
+def verify_checkpoint(directory: Path) -> None:
+    """Reject corrupted or incomplete checkpoints before reuse."""
+    checkpoint = read_json(directory / "checkpoint.json")
+    if checkpoint["environment"] != environment():
+        raise ValueError("Checkpoint package versions differ from this environment. Use the original image or start a new run.")
+    for name, expected in checkpoint["files"].items():
+        path = directory / name
+        if path.parent != directory or not path.is_file() or sha256(path) != expected:
+            raise ValueError(f"Checkpoint verification failed: {name}.")

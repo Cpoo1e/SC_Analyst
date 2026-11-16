@@ -7,6 +7,10 @@
 * Keep changes focused on the requested task. Do not modify unrelated files or code.
 * Always notify the human that you have read this file and understand the requests before working.
 
+## Version control
+
+* Commit and push completed work at important checkpoints, using clear commit messages.
+
 ## Token savings
 
 * Your job is to minimise cost to the human.

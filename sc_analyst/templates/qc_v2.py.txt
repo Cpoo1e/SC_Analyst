@@ -1,0 +1,6 @@
+# SC_Analyst QC template v2: literal calls only, one per exact sample ID.
+# None means no filter. No threshold is required; these are not numeric defaults.
+# Cell rules act on input per-cell metrics, before gene filtering.
+qc.apply_sample("SAMPLE", min_genes=None, max_genes=None, min_counts=None, max_counts=None, max_pct_mt=None)
+# This optional gene rule acts across retained cells, in units of cells/gene.
+qc.filter_genes(min_cells=None)

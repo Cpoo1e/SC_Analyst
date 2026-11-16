@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SC_Analyst · Analysis workspace</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/qc.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="/">SC<span>_</span>Analyst</a>
+    <p class="eyebrow">YOUR LOCAL ANALYSIS WORKSPACE</p>
+    <button id="new-run" class="primary">＋ New QC analysis</button>
+    <h2>Saved analyses</h2>
+    <nav id="history" aria-label="Saved analyses"></nav>
+    <p class="local-note">Runs on your computer.<br>No cloud inference. No telemetry.</p>
+  </aside>
+  <main>
+    <header>
+      <div><p class="eyebrow">SINGLE-CELL RNA · LOCAL WORKSPACE</p><h1>Analysis workspace</h1><p class="subtitle">Configure a run, then explore its dedicated QC report.</p></div>
+      <span class="badge">● Local workspace</span>
+    </header>
+    <div id="message" role="alert" hidden></div>
+    <section class="panel" aria-labelledby="setup-title">
+      <div class="section-heading"><h2 id="setup-title">Analysis setup</h2><span id="run-id" class="muted">New analysis</span></div>
+      <form id="setup">
+        <div class="fields">
+          <label>Count matrix or 10x folder<div class="input-group"><input id="input-path" required placeholder="pbmc3k/filtered_gene_bc_matrices/hg19"><button type="button" id="browse">Browse</button></div></label>
+          <label>Cell metadata <span class="muted">optional</span><input id="metadata-path" placeholder="metadata.csv — cell_id and sample columns"></label>
+          <label>AnnData counts layer <span class="muted">optional</span><input id="counts-layer" placeholder="Leave blank to use X"></label>
+          <label>Mitochondrial gene prefix<input id="mt-prefix" value="MT-" placeholder="MT- (case insensitive)"></label>
+        </div>
+        <p class="hint">Paths are relative to the mounted data folder. CSV/TSV matrices must have cells in rows and genes in columns. Use raw integer counts.</p>
+        <h3>Dataset context</h3>
+        <p class="hint">These details guide method choice, not fixed presets. Leave unknown details blank; the planner can ask for clarification and leave unsupported thresholds unset.</p>
+        <div class="fields">
+          <label>Species<input id="context-species" maxlength="120" placeholder="For example, human or mouse"></label>
+          <label>Tissue / biological material<input id="context-tissue" maxlength="200" placeholder="For example, PBMC or brain cortex"></label>
+          <label>Preparation<select id="context-preparation"><option value="unknown">Unknown</option><option value="whole_cell">Whole cells</option><option value="single_nucleus">Single nuclei</option><option value="mixed">Mixed — describe in notes</option></select></label>
+          <label>Assay / chemistry<input id="context-assay" maxlength="200" placeholder="Known platform and chemistry, if available"></label>
+        </div>
+        <label class="context-notes">Biological context and sample differences<textarea id="context-notes" rows="3" maxlength="4000" placeholder="Expected populations, treatment, dissociation, known technical issues, or which samples differ. Do not guess unknown details."></textarea></label>
+        <div class="model-row"><label>Local LLM<select id="model"><option value="">Manual settings only</option></select></label><button type="button" id="refresh-models">Refresh models</button><span id="model-status" class="muted" role="status"></span></div>
+        <h3>Filtering thresholds</h3>
+        <p class="hint">Auto lets the model inspect evidence and choose a threshold or no filter. Value locks your choice. Off disables the filter. All cells are used for QC and filtering.</p>
+        <div id="thresholds" class="thresholds"></div>
+        <div class="checkpoints"><label><input type="checkbox" id="pause-metrics" checked> Pause after QC metrics</label><label><input type="checkbox" id="pause-preview" checked> Pause before exporting filtered counts</label></div>
+        <div class="actions"><button type="submit" class="primary" id="run-button">Run QC</button><span class="hint">Changing a saved analysis creates a revision and preserves its original results.</span></div>
+      </form>
+    </section>
+    <section id="workspace" hidden>
+      <section class="panel" aria-labelledby="progress-title">
+        <div class="section-heading"><h2 id="progress-title">Run progress</h2><span id="status" class="badge"></span></div>
+        <div id="stages" class="stages"></div>
+        <p id="progress-detail" role="status"></p>
+        <div class="actions"><button id="pause">Pause</button><button id="resume" class="primary">Resume saved settings</button><button id="cancel" class="danger">Cancel</button></div>
+        <p class="hint">Pause finishes the current stage and saves a checkpoint. Cancel stops the worker; incomplete stages are recomputed in a revision. Resume uses the saved settings, not unsaved edits above.</p>
+      </section>
+      <section class="panel report-entry"><div><h2>Detailed quality control</h2><p id="qc-summary" class="hint">Open the QC page for diagnostics, threshold explanations, removed cells and genes, and downloadable results.</p></div><a id="qc-link" class="button-link primary" href="/">Open QC report →</a></section>
+    </section>
+  </main>
+  <dialog id="file-dialog"><div class="section-heading"><h2>Local data</h2><button id="close-browser" aria-label="Close browser">Close</button></div><p id="browser-path"></p><div class="actions"><button id="browser-up">Parent folder</button><button id="use-folder" class="primary">Use this 10x folder</button></div><div id="browser-entries" class="file-list"></div><p class="hint">Only the data folder mounted into Docker is accessible.</p></dialog>
+</body>
+</html>

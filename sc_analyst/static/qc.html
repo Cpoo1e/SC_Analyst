@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SC_Analyst · QC report</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/qc.css">
+  <script src="/static/qc.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="/">SC<span>_</span>Analyst</a>
+    <p class="eyebrow">QUALITY CONTROL REPORT</p>
+    <a id="edit-run" class="button-link sidebar-back" href="/">← Analysis settings</a>
+    <nav class="report-nav" aria-label="QC report sections">
+      <a href="#overview">Overview & retention</a><a href="#decisions">Threshold decisions</a>
+      <a href="#distributions">Before & after</a><a href="#removals">Cell exclusions</a>
+      <a href="#genes">Gene composition</a><a href="#annotations">Supplied cell types</a>
+      <a href="#records">Cell & gene explorer</a><a href="#scope">Coverage & limitations</a>
+      <a href="#provenance">Code & downloads</a>
+    </nav>
+    <p class="local-note">Computed on your PC.<br>Model explanations are labelled separately from measured results.</p>
+  </aside>
+  <main class="report-main">
+    <header><div><p class="eyebrow">SINGLE-CELL RNA · QUALITY CONTROL</p><h1>Your QC, explained</h1><p id="run-title" class="subtitle">Loading saved analysis…</p></div><span id="status" class="badge">Loading</span></header>
+    <div id="message" role="alert" hidden></div>
+    <section class="panel run-checkpoint"><div id="stages" class="stages"></div><p id="progress-detail" role="status"></p><div class="actions"><button id="resume" class="primary">Continue analysis</button><button id="pause">Pause at checkpoint</button><button id="cancel" class="danger">Cancel</button><a id="revise-run" class="button-link" href="/">Edit thresholds / create revision</a></div><p class="hint">Metrics → review → threshold decisions and filtering → review → export. Resume uses saved settings; edits create a revision.</p></section>
+    <section id="overview" class="panel"><div class="section-heading"><h2>Overview & retention</h2><span id="report-phase" class="muted"></span></div><div id="warnings"></div><div id="stats" class="stats"></div><div id="retention"></div><div id="sample-summary"></div></section>
+    <section id="decisions" class="panel"><h2>QC method & decisions</h2><p id="methodology" class="explanation"></p><div id="information-requests"></div><details><summary>Dataset context supplied to the planner</summary><pre id="dataset-context"></pre></details><p class="hint">A threshold is optional. Distribution tails are descriptive; high counts or gene numbers alone do not establish doublets. Recorded model reasoning is not independent scientific validation.</p><div id="thresholds-report"></div><details><summary>Original model explanation</summary><p id="explanation" class="explanation"></p></details><details><summary>Local evidence requests and measured responses</summary><pre id="evidence-trace"></pre></details></section>
+    <section id="distributions" class="panel"><div class="section-heading"><h2>Before & after filtering</h2><label>Sample<select id="sample-select"></select></label></div><p id="after-basis" class="hint"></p><div class="plot-key"><span>Grey: all input cells</span><span>Green: retained cells</span><span>Amber dashed: filtering thresholds</span></div><div id="metric-charts" class="diagnostic-charts"></div><div id="metric-summary"></div><div class="diagnostic-charts"><div class="chart"><h3>Counts versus detected genes</h3><div id="complexity"></div><p class="hint">Log10(counts + 1) × log10(genes + 1). Every input cell contributes to a density bin; colour is log-scaled by bin population. This does not classify doublets.</p></div><div class="chart"><h3>Ranked input cell counts</h3><div id="ranked-counts"></div><p class="hint">Logarithmic ranks and counts. Up to 256 rank positions are displayed from the full ranking. This is descriptive; empty-droplet calling is not performed.</p></div></div></section>
+    <section id="removals" class="panel"><h2>Which cells were removed?</h2><p class="hint">QC descriptions refer to failed criteria, not confirmed biological identities. Rule totals can overlap; exact combinations below count each removed cell once.</p><div id="reason-summary"></div><h3>Exact combinations of failed rules</h3><div id="reason-combinations"></div></section>
+    <section id="genes" class="panel"><h2>Gene composition & removal</h2><p class="hint">Groups use transparent human/mouse gene-symbol patterns. They are descriptive categories, not enrichment tests or complete biotype annotations. Category membership does not itself trigger removal.</p><div id="gene-groups"></div><h3>Gene detection prevalence</h3><div id="gene-prevalence"></div><h3>Highest-count removed genes</h3><p class="hint">Top 25 by input counts; the explorer and downloads contain every gene.</p><div id="removed-genes"></div><h3>Most abundant input genes</h3><div id="abundant-genes"></div></section>
+    <section id="annotations" class="panel"><h2>Supplied cell-type annotations</h2><p class="hint">Retention by existing metadata labels. SC_Analyst does not assign cell types at this stage.</p><div id="annotation-summary"></div></section>
+    <section id="records" class="panel"><h2>Explore individual cells & genes</h2><form id="record-filters" class="record-filters"><label>Records<select id="record-kind"><option value="cells">Cells</option><option value="genes">Genes</option></select></label><label>Retention<select id="record-state"><option value="all">All</option><option value="removed">Removed</option><option value="retained">Retained</option></select></label><label>Sample<select id="record-sample"><option value="">All samples</option></select></label><label>Failed criterion<select id="record-reason"><option value="">Any</option><option value="min_genes">Low genes</option><option value="max_genes">High genes</option><option value="min_counts">Low counts</option><option value="max_counts">High counts</option><option value="max_pct_mt">High mitochondrial %</option><option value="min_cells_per_gene">Low gene prevalence</option></select></label><label>Search identifiers<input id="record-query" placeholder="Cell ID, gene ID or symbol"></label><button type="submit">Apply filters</button></form><p class="hint">50 records per page; pagination limits only display, never analysis. Gene tables use original and post-cell-filter prevalence. Final cell metrics are populated only for retained cells.</p><div id="record-table"></div><div class="actions"><button id="previous-records">Previous</button><span id="record-position" class="muted"></span><button id="next-records">Next</button></div></section>
+    <section id="scope" class="panel"><h2>Coverage & interpretation</h2><div id="coverage"></div><details><summary>Exact gene-symbol matching rules</summary><pre id="gene-rules"></pre></details><ul id="report-notes" class="report-notes"></ul></section>
+    <section id="provenance" class="panel"><h2>Code, downloads & provenance</h2><p id="model-details" class="hint"></p><details><summary>Executed filtering code</summary><pre><code id="script"></code></pre></details><div id="files" class="file-list"></div><details><summary>Saved run manifest</summary><pre id="manifest"></pre></details></section>
+  </main>
+</body>
+</html>

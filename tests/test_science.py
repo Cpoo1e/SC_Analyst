@@ -1,0 +1,75 @@
+"""Numerical checks against a hand-calculated count matrix."""
+
+import tempfile
+import unittest
+from pathlib import Path
+
+import anndata as ad
+import numpy as np
+import pandas as pd
+from scipy import sparse
+
+from sc_analyst.contracts import Thresholds, validate_code
+from sc_analyst.science import calculate_metrics, execute_filters, prepare_counts
+from sc_analyst.storage import environment, seal_checkpoint, verify_checkpoint
+
+
+def dataset() -> ad.AnnData:
+    """Return three cells with known gene counts and mitochondrial fractions."""
+    return ad.AnnData(sparse.csr_matrix([[2., 8., 0.], [0., 5., 5.], [0., 0., 0.]]), obs=pd.DataFrame({"sample": ["a", "a", "b"]}, index=["001", "002", "003"]), var=pd.DataFrame(index=["MT-A", "B", "C"]))
+
+
+class ScienceTests(unittest.TestCase):
+    """Check raw-count preservation and exclusion semantics."""
+
+    def test_metrics_match_manual_calculation(self) -> None:
+        """Confirm totals, detections and zero-count mitochondrial handling."""
+        data = dataset()
+        before = data.X.copy()
+        cells, genes, summary = calculate_metrics(data, "mt-")
+        np.testing.assert_array_equal(cells["total_counts"], [10, 10, 0])
+        np.testing.assert_array_equal(cells["n_genes"], [2, 2, 0])
+        np.testing.assert_array_equal(cells["pct_mt"], [20, 0, 0])
+        np.testing.assert_array_equal(genes["n_cells"], [1, 2, 1])
+        self.assertEqual(summary["mt_genes"], 1)
+        self.assertEqual((before != data.X).nnz, 0)
+
+    def test_gene_filter_uses_retained_cells(self) -> None:
+        """Check inclusive cell thresholds and post-cell-filter gene prevalence."""
+        data = dataset()
+        cells, _, _ = calculate_metrics(data, "MT-")
+        code = "qc.apply_sample('a', min_genes=1, max_genes=None, min_counts=None, max_counts=None, max_pct_mt=10)\nqc.apply_sample('b', min_genes=1, max_genes=None, min_counts=None, max_counts=None, max_pct_mt=10)\nqc.filter_genes(min_cells=1)\n"
+        validate_code(code, ["a", "b"], Thresholds(), True)
+        context = execute_filters(code, data, cells)
+        np.testing.assert_array_equal(context.cell_mask, [False, True, False])
+        np.testing.assert_array_equal(context.gene_mask, [False, True, True])
+        self.assertIn("max_pct_mt", context.cells.loc["001", "exclusion_reason"])
+        self.assertIn("min_genes", context.cells.loc["003", "exclusion_reason"])
+
+    def test_csv_identifiers_and_invalid_inputs(self) -> None:
+        """Preserve zero-prefixed identifiers and reject duplicate or normalised data."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            path = Path(directory) / "counts.csv"
+            path.write_text("cell_id,G1,G2\n001,1,2\n002,3,0\n", encoding="utf-8")
+            data = prepare_counts(path, None, None)
+            self.assertEqual(list(data.obs_names), ["001", "002"])
+            path.write_text(",G1,G2\n001,1,2\n002,3,0\n", encoding="utf-8")
+            self.assertEqual(list(prepare_counts(path, None, None).obs_names), ["001", "002"])
+            path.write_text("cell_id,G1,G1\n001,1,2\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                prepare_counts(path, None, None)
+            path.write_text("cell_id,G1\n001,0.5\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                prepare_counts(path, None, None)
+
+    def test_checkpoint_detects_corruption(self) -> None:
+        """Refuse reuse after saved artifact contents change."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            root = Path(directory)
+            artifact = root / "result.txt"
+            artifact.write_text("original", encoding="utf-8")
+            seal_checkpoint(root, "metrics", environment())
+            verify_checkpoint(root)
+            artifact.write_text("changed", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                verify_checkpoint(root)

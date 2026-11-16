@@ -1,0 +1,54 @@
+name: sc-analyst
+services:
+  gateway:
+    image: nginx:stable-alpine
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./docker/nginx.conf:/etc/nginx/nginx.conf:ro
+    networks: [browser, local]
+    depends_on: [app]
+    restart: unless-stopped
+  app:
+    build: .
+    environment:
+      SC_LLM_CONTEXT: ${SC_LLM_CONTEXT:-16384}
+    volumes:
+      - ./data:/data:ro
+      - runs:/runs
+    networks: [local]
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on: [ollama]
+    restart: unless-stopped
+  ollama:
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_HOST: "0.0.0.0:11434"
+    volumes:
+      - models:/root/.ollama
+    networks: [local]
+    restart: unless-stopped
+  model-download:
+    image: ollama/ollama:latest
+    profiles: [setup]
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      MODEL: ${MODEL:-}
+    volumes:
+      - models:/root/.ollama
+      - ./docker/download-model.sh:/download-model.sh:ro
+    entrypoint: ["/bin/sh", "/download-model.sh"]
+    networks: [download]
+networks:
+  browser: {}
+  local:
+    internal: true
+  download: {}
+volumes:
+  runs:
+  models:

@@ -1,0 +1,229 @@
+"""Serve the local browser interface and durable QC project API."""
+
+import os
+import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from sc_analyst.contracts import RunRequest, validate_code
+from sc_analyst.llm import local_models
+from sc_analyst.runs import RunManager
+from sc_analyst.reporting import build_report, threshold_rows
+from sc_analyst.storage import STAGES, read_json
+from sc_analyst.worker import input_path, read_cells
+
+STATIC = Path(__file__).parent / "static"
+manager: RunManager | None = None
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Recover local run manifests and stop workers on server shutdown."""
+    global manager
+    manager = RunManager(Path(os.environ.get("SC_RUN_ROOT", "results")))
+    yield
+    manager.shutdown()
+
+
+app = FastAPI(title="SC_Analyst", lifespan=lifespan, docs_url=None, redoc_url=None)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
+
+
+@app.middleware("http")
+async def local_requests(request: Request, call_next: Any) -> Any:
+    """Reject cross-origin mutations and prevent loading remote browser resources."""
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        origin = request.headers.get("origin")
+        if origin and origin != f"{request.url.scheme}://{request.headers.get('host')}":
+            return JSONResponse({"detail": "Cross-origin writes are not allowed."}, status_code=403)
+        if request.headers.get("sec-fetch-site") == "cross-site":
+            return JSONResponse({"detail": "Cross-site writes are not allowed."}, status_code=403)
+    response = await call_next(request)
+    response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.exception_handler(ValueError)
+async def invalid_value(request: Request, error: ValueError) -> JSONResponse:
+    """Return concise user-correctable errors without stack traces."""
+    return JSONResponse({"detail": str(error)}, status_code=400)
+
+
+def jobs() -> RunManager:
+    """Return the application-owned coordinator after startup."""
+    if manager is None:
+        raise HTTPException(503, "The local coordinator is not ready.")
+    return manager
+
+
+@app.get("/api/files")
+def files(path: str = "") -> dict[str, Any]:
+    """Browse only mounted local inputs without uploading large matrices."""
+    directory = input_path(path)
+    if not directory.is_dir():
+        raise ValueError("Select a directory to browse.")
+    root = Path(os.environ.get("SC_DATA_ROOT", "data")).resolve()
+    entries = [{"name": entry.name, "path": entry.relative_to(root).as_posix(), "directory": entry.is_dir()} for entry in directory.iterdir() if not entry.name.startswith(".") and entry.resolve().is_relative_to(root)]
+    return {"path": directory.relative_to(root).as_posix(), "entries": sorted(entries, key=lambda item: (not item["directory"], item["name"].lower()))}
+
+
+@app.get("/api/models")
+def models() -> dict[str, Any]:
+    """Expose installed local model choices and useful connection failures."""
+    try:
+        return {"models": local_models(), "error": None}
+    except Exception as error:
+        return {"models": [], "error": f"Local Ollama is unavailable: {error}"}
+
+
+@app.get("/api/runs")
+def list_runs() -> list[dict[str, Any]]:
+    """List projects saved on this computer."""
+    return jobs().list_runs()
+
+
+@app.post("/api/runs", status_code=201)
+def create_run(request: RunRequest) -> dict[str, Any]:
+    """Validate input paths before creating a background QC run."""
+    input_path(request.input_path)
+    if request.metadata_path:
+        input_path(request.metadata_path)
+    return jobs().create(request)
+
+
+@app.get("/api/runs/{run_id}")
+def get_run(run_id: str) -> dict[str, Any]:
+    """Return progress and saved scientific summaries for one run."""
+    manifest = jobs().get(run_id)
+    path = jobs().path(run_id)
+    if manifest["stage"] == "plan" and (path / "planner_progress.json").exists():
+        manifest["planner_progress"] = read_json(path / "planner_progress.json")
+    for stage in ("metrics", "preview"):
+        if stage in manifest["completed"]:
+            manifest[stage] = read_json(path / stage / "summary.json")
+    if "plan" in manifest["completed"]:
+        manifest["decision"] = read_json(path / "plan" / "decision.json")
+        code = (path / "plan" / "generated_qc.py").read_text(encoding="utf-8")
+        manifest["code"] = code
+        manifest["resolved_thresholds"] = validate_code(code, list(manifest["metrics"]["samples"]), RunRequest.model_validate(manifest["request"]).thresholds, manifest["metrics"]["mt_genes"] > 0, manifest["request"]["disabled"])
+    manifest["artifacts"] = [f"{stage}/{file.name}" for stage in STAGES if stage in manifest["completed"] for file in (path / stage).iterdir() if file.is_file()]
+    return manifest
+
+
+@app.post("/api/runs/{run_id}/revise", status_code=201)
+def revise_run(run_id: str, request: RunRequest) -> dict[str, Any]:
+    """Branch an analysis while preserving its parent and compatible checkpoints."""
+    input_path(request.input_path)
+    if request.metadata_path:
+        input_path(request.metadata_path)
+    return jobs().create(request, parent_id=run_id)
+
+
+@app.post("/api/runs/{run_id}/{action}")
+def control_run(run_id: str, action: str) -> dict[str, Any]:
+    """Pause, resume or cancel a local QC analysis."""
+    return jobs().control(run_id, action)
+
+
+@app.get("/api/runs/{run_id}/artifacts/{stage}/{name}")
+def artifact(run_id: str, stage: str, name: str) -> FileResponse:
+    """Download a completed stage artifact without exposing arbitrary files."""
+    manifest = jobs().get(run_id)
+    if stage not in STAGES or stage not in manifest["completed"] or Path(name).name != name or name.startswith("."):
+        raise HTTPException(404, "Artifact not found.")
+    path = jobs().path(run_id) / stage / name
+    if not path.is_file() or path.is_symlink():
+        raise HTTPException(404, "Artifact not found.")
+    return FileResponse(path, filename=name, media_type="application/octet-stream")
+
+
+@app.get("/api/runs/{run_id}/qc")
+def qc_report(run_id: str) -> dict[str, Any]:
+    """Load saved diagnostics or reconstruct a read-only report for legacy checkpoints."""
+    manifest = get_run(run_id)
+    if "metrics" not in manifest["completed"]:
+        return {"report": None, "run": manifest}
+    path = jobs().path(run_id)
+    stage = "preview" if "preview" in manifest["completed"] else "metrics"
+    report_path = path / stage / "report.json"
+    if report_path.exists():
+        report = read_json(report_path)
+    else:
+        cells = read_cells(path / stage / "cells.tsv")
+        genes = pd.read_csv(path / stage / "genes.tsv", sep="\t", index_col="gene_id", dtype={"gene_id": str, "gene_symbols": str}, keep_default_na=False)
+        report = build_report(cells, genes, manifest["metrics"]["mt_genes"] > 0)
+        report["notes"].append("This report was reconstructed from an older checkpoint. Create a revision for expanded metrics and saved final-matrix diagnostics.")
+        if "resolved_thresholds" in manifest:
+            report["thresholds"] = threshold_rows(manifest["resolved_thresholds"], manifest["request"], manifest["decision"], cells, manifest["metrics"]["mt_genes"] > 0)
+            if "retained" in genes:
+                report["thresholds"][-1]["failed_genes"] = int((~genes["retained"].to_numpy(dtype=bool)).sum())
+    if "thresholds" not in report and "resolved_thresholds" in manifest:
+        report["thresholds"] = threshold_rows(manifest["resolved_thresholds"], manifest["request"], manifest["decision"], mt_available=manifest["metrics"]["mt_genes"] > 0)
+    return {"report": report, "run": manifest}
+
+
+@app.get("/api/runs/{run_id}/qc/table")
+def qc_table(run_id: str, kind: str = "cells", state: str = "all", sample: str = "", reason: str = "", query: str = "", offset: int = Query(default=0, ge=0), limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:
+    """Page through exact QC records with literal filtering and bounded response sizes."""
+    manifest = jobs().get(run_id)
+    if kind not in {"cells", "genes"} or state not in {"all", "retained", "removed"}:
+        raise ValueError("Choose cells or genes and a valid retention filter.")
+    stage = "preview" if "preview" in manifest["completed"] else "metrics"
+    if stage not in manifest["completed"]:
+        raise ValueError("QC metrics are not ready yet.")
+    if state != "all" and stage != "preview":
+        raise ValueError("Retention filters are available after the filtering preview.")
+    path = jobs().path(run_id) / stage / (kind + ".tsv")
+    records: list[dict[str, str]] = []
+    skipped = 0
+    columns: list[str] = []
+    for frame in pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False, chunksize=10000):
+        columns = list(frame.columns)
+        if state != "all":
+            frame = frame[frame["retained"].eq("True" if state == "retained" else "False")]
+        if sample and "sample" in frame:
+            frame = frame[frame["sample"].eq(sample)]
+        if reason and "exclusion_reason" in frame:
+            frame = frame[frame["exclusion_reason"].str.contains(r"(?:^|;)" + re.escape(reason) + r"(?:;|$)", regex=True)]
+        if query:
+            match = pd.Series(False, index=frame.index)
+            for column in ("cell_id", "gene_id", "gene_symbols", "sample", "gene_group"):
+                if column in frame:
+                    match |= frame[column].str.contains(query, case=False, regex=False)
+            frame = frame[match]
+        if skipped + len(frame) <= offset:
+            skipped += len(frame)
+            continue
+        start = max(0, offset - skipped)
+        records.extend(frame.iloc[start:start + limit + 1 - len(records)].to_dict(orient="records"))
+        skipped += len(frame)
+        if len(records) > limit:
+            break
+    return {"columns": columns, "rows": records[:limit], "offset": offset, "has_more": len(records) > limit, "stage": stage}
+
+
+@app.get("/")
+def index() -> FileResponse:
+    """Open the local QC workbench."""
+    return FileResponse(STATIC / "index.html")
+
+
+@app.get("/qc/{run_id}")
+def qc_page(run_id: str) -> FileResponse:
+    """Open a dedicated, directly addressable QC report for a saved run."""
+    jobs().path(run_id)
+    return FileResponse(STATIC / "qc.html")
+
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")

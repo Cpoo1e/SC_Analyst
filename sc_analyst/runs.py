@@ -1,0 +1,200 @@
+"""Coordinate scientific subprocesses with durable stage-boundary pause and resume."""
+
+import os
+import shutil
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from sc_analyst.contracts import RunRequest, TEMPLATE_VERSION
+from sc_analyst.storage import STAGES, environment, now, read_json, verify_checkpoint, write_json
+
+
+class RunManager:
+    """Own local run manifests and a single scientific job at a time."""
+
+    def __init__(self, root: Path) -> None:
+        """Recover interrupted jobs without restarting analysis automatically."""
+        self.root = root.resolve()
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.lock = threading.RLock()
+        self.active: str | None = None
+        self.process: subprocess.Popen[bytes] | None = None
+        self.stopping = False
+        for path in self.root.glob("*/run.json"):
+            manifest = read_json(path)
+            if manifest["status"] in {"running", "pause_requested", "cancelling"}:
+                manifest.update(status="paused", stage=None, pause_reason="Application restarted; resume from the last verified checkpoint.")
+                self.save(path.parent, manifest)
+
+    def path(self, run_id: str) -> Path:
+        """Resolve only application-created run identifiers."""
+        if len(run_id) != 32 or any(character not in "0123456789abcdef" for character in run_id):
+            raise ValueError("Invalid run identifier.")
+        path = self.root / run_id
+        if not (path / "run.json").is_file():
+            raise ValueError("Run not found.")
+        return path
+
+    def save(self, path: Path, manifest: dict[str, Any]) -> None:
+        """Persist a run state transition with its update time."""
+        manifest["updated_at"] = now()
+        write_json(path / "run.json", manifest)
+
+    def get(self, run_id: str) -> dict[str, Any]:
+        """Read a consistent run snapshot."""
+        with self.lock:
+            return read_json(self.path(run_id) / "run.json")
+
+    def list_runs(self) -> list[dict[str, Any]]:
+        """List saved runs newest first without exposing large result tables."""
+        with self.lock:
+            return sorted((read_json(path) for path in self.root.glob("*/run.json")), key=lambda item: item["created_at"], reverse=True)
+
+    def create(self, request: RunRequest, parent_id: str | None = None) -> dict[str, Any]:
+        """Create a revision, reusing compatible immutable import and metric artifacts."""
+        with self.lock:
+            if self.active is not None:
+                raise ValueError("Pause or finish the active analysis before starting another run.")
+            if parent_id:
+                self.path(parent_id)
+            run_id = uuid4().hex
+            path = self.root / run_id
+            path.mkdir()
+            manifest: dict[str, Any] = {"id": run_id, "parent_id": parent_id, "created_at": now(), "request": request.model_dump(), "template_version": TEMPLATE_VERSION, "environment": environment(), "status": "paused", "stage": None, "completed": [], "error": None, "pause_reason": None, "events": []}
+            if parent_id:
+                parent = self.path(parent_id)
+                original = read_json(parent / "run.json")
+                compatible = all(original["request"][key] == manifest["request"][key] for key in ("input_path", "metadata_path", "counts_layer", "mt_prefix"))
+                if compatible:
+                    for stage in ("import", "metrics"):
+                        if stage not in original["completed"]:
+                            break
+                        verify_checkpoint(parent / stage)
+                        target = path / stage
+                        target.mkdir()
+                        for file in (parent / stage).iterdir():
+                            try:
+                                os.link(file, target / file.name)
+                            except OSError:
+                                shutil.copy2(file, target / file.name)
+                        manifest["completed"].append(stage)
+            self.save(path, manifest)
+            self.start(run_id)
+            return self.get(run_id)
+
+    def start(self, run_id: str) -> None:
+        """Resume a paused or failed run without changing its original parameters."""
+        with self.lock:
+            if self.active is not None or self.stopping:
+                raise ValueError("Another job is active or the application is stopping.")
+            path = self.path(run_id)
+            manifest = read_json(path / "run.json")
+            if manifest["status"] not in {"paused", "failed"}:
+                raise ValueError("Only paused or failed jobs can resume; revise completed jobs.")
+            manifest.update(status="running", error=None, pause_reason=None)
+            self.save(path, manifest)
+            self.active = run_id
+            threading.Thread(target=self.drive, args=(run_id,), daemon=True).start()
+
+    def control(self, run_id: str, action: str) -> dict[str, Any]:
+        """Request a safe pause or terminate the active scientific process."""
+        with self.lock:
+            if action == "resume":
+                self.start(run_id)
+                return self.get(run_id)
+            path = self.path(run_id)
+            manifest = read_json(path / "run.json")
+            if run_id != self.active or manifest["status"] not in {"running", "pause_requested"}:
+                raise ValueError("This job is not active.")
+            if action == "pause":
+                manifest["status"] = "pause_requested"
+            elif action == "cancel":
+                manifest["status"] = "cancelling"
+                if self.process:
+                    self.process.terminate()
+            else:
+                raise ValueError("Unknown run action.")
+            self.save(path, manifest)
+            return manifest
+
+    def drive(self, run_id: str) -> None:
+        """Advance verified stages, preserving every successful checkpoint."""
+        path = self.path(run_id)
+        try:
+            for stage in STAGES:
+                if (path / stage).exists():
+                    verify_checkpoint(path / stage)
+                    with self.lock:
+                        manifest = read_json(path / "run.json")
+                        if stage not in manifest["completed"]:
+                            manifest["completed"].append(stage)
+                            self.save(path, manifest)
+                    continue
+                with self.lock:
+                    manifest = read_json(path / "run.json")
+                    if self.stopping or manifest["status"] == "pause_requested":
+                        manifest.update(status="paused", stage=None, pause_reason="Paused at a saved stage boundary.")
+                        self.save(path, manifest)
+                        return
+                    if manifest["status"] == "cancelling":
+                        manifest.update(status="cancelled", stage=None)
+                        self.save(path, manifest)
+                        return
+                    manifest["stage"] = stage
+                    manifest["events"].append({"stage": stage, "event": "started", "at": now()})
+                    self.save(path, manifest)
+                    write_json(path / "failure.json", {})
+                    self.process = subprocess.Popen([sys.executable, "-m", "sc_analyst.worker", str(path), stage], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    process = self.process
+                return_code = process.wait()
+                with self.lock:
+                    self.process = None
+                    manifest = read_json(path / "run.json")
+                    if manifest["status"] == "cancelling":
+                        manifest.update(status="cancelled", stage=None)
+                        self.save(path, manifest)
+                        return
+                    if self.stopping:
+                        manifest.update(status="paused", stage=None, pause_reason="Application stopped; completed checkpoints are preserved.")
+                        self.save(path, manifest)
+                        return
+                    if return_code:
+                        failure = read_json(path / "failure.json")
+                        raise ValueError(failure.get("message", "Scientific worker stopped unexpectedly; check available memory and disk space."))
+                verify_checkpoint(path / stage)
+                with self.lock:
+                    manifest = read_json(path / "run.json")
+                    manifest["completed"].append(stage)
+                    manifest["events"].append({"stage": stage, "event": "checkpoint_saved", "at": now()})
+                    request = manifest["request"]
+                    decision_review = stage == "plan" and read_json(path / "plan" / "decision.json").get("requires_review", False)
+                    pause = decision_review or manifest["status"] == "pause_requested" or (stage == "metrics" and request["pause_after_metrics"]) or (stage == "preview" and request["pause_after_preview"])
+                    if pause and stage != "export":
+                        reason = "The QC planner requested context or investigation. Review its questions; provide context in a revision or explicitly continue with unresolved filters disabled." if decision_review else f"Checkpoint saved after {stage}."
+                        manifest.update(status="paused", stage=None, pause_reason=reason)
+                    self.save(path, manifest)
+                    if pause and stage != "export":
+                        return
+            with self.lock:
+                manifest = read_json(path / "run.json")
+                manifest.update(status="completed", stage=None)
+                self.save(path, manifest)
+        except Exception as error:
+            with self.lock:
+                manifest = read_json(path / "run.json")
+                manifest.update(status="failed", error=str(error))
+                self.save(path, manifest)
+        finally:
+            with self.lock:
+                self.active = None
+
+    def shutdown(self) -> None:
+        """Stop the worker during application shutdown without discarding checkpoints."""
+        with self.lock:
+            self.stopping = True
+            if self.process:
+                self.process.terminate()
