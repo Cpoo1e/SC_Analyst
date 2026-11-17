@@ -45,32 +45,34 @@ class RunTests(unittest.TestCase):
                 self.assertEqual(changed["completed"], [])
 
     def test_context_requests_pause_before_filtering(self) -> None:
-        """Pause on planner questions even when ordinary automatic pauses are disabled."""
-        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
-            manager = RunManager(Path(directory))
-            request = RunRequest(input_path="counts.csv", pause_after_metrics=False, pause_after_preview=False)
-            with patch.object(manager, "start"):
-                manifest = manager.create(request)
-            run = manager.path(manifest["id"])
-            manifest["status"] = "running"
-            manager.save(run, manifest)
-            manager.active = manifest["id"]
+        """Pause unresolved and no-filter policies with explicit reasons before filtering."""
+        for no_filters in (False, True):
+            with self.subTest(no_filters=no_filters), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+                manager = RunManager(Path(directory))
+                request = RunRequest(input_path="counts.csv", pause_after_metrics=False, pause_after_preview=False)
+                with patch.object(manager, "start"):
+                    manifest = manager.create(request)
+                run = manager.path(manifest["id"])
+                manifest["status"] = "running"
+                manager.save(run, manifest)
+                manager.active = manifest["id"]
 
-            def complete_stage(arguments: list[str], stdout: int, stderr: int) -> Mock:
-                """Publish a fake completed checkpoint without launching scientific code."""
-                stage = arguments[-1]
-                target = run / stage
-                target.mkdir()
-                if stage == "plan":
-                    write_json(target / "decision.json", {"requires_review": True})
-                else:
-                    (target / "result.txt").write_text(stage, encoding="utf-8")
-                seal_checkpoint(target, stage, environment())
-                return Mock(wait=Mock(return_value=0))
+                def complete_stage(arguments: list[str], stdout: int, stderr: int) -> Mock:
+                    """Publish a fake completed checkpoint without launching scientific code."""
+                    stage = arguments[-1]
+                    target = run / stage
+                    target.mkdir()
+                    if stage == "plan":
+                        write_json(target / "decision.json", {"requires_review": True, "no_filters_selected": no_filters})
+                    else:
+                        (target / "result.txt").write_text(stage, encoding="utf-8")
+                    seal_checkpoint(target, stage, environment())
+                    return Mock(wait=Mock(return_value=0))
 
-            with patch("sc_analyst.runs.subprocess.Popen", side_effect=complete_stage):
-                manager.drive(manifest["id"])
-            saved = manager.get(manifest["id"])
-            self.assertEqual(saved["status"], "paused")
-            self.assertEqual(saved["completed"], ["import", "metrics", "plan"])
-            self.assertFalse((run / "preview").exists())
+                with patch("sc_analyst.runs.subprocess.Popen", side_effect=complete_stage):
+                    manager.drive(manifest["id"])
+                saved = manager.get(manifest["id"])
+                self.assertEqual(saved["status"], "paused")
+                self.assertEqual(saved["completed"], ["import", "metrics", "plan"])
+                self.assertFalse((run / "preview").exists())
+                self.assertIn("No QC filters were selected" if no_filters else "specific unresolved decisions", saved["pause_reason"])

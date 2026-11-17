@@ -15,6 +15,15 @@ PARAMETERS = {
 }
 
 
+def validate_information_requests(requests: list[str]) -> None:
+    """Reject blank requests and bare field names that provide no actionable next step."""
+    placeholders = {key.replace("_", " ") for key in PARAMETERS} | {"species", "tissue", "preparation", "assay", "notes", "context", "more data", "more information", "unknown", "n/a"}
+    for request in requests:
+        normalized = request.strip().casefold().replace("_", " ").rstrip("?.! ")
+        if not normalized or normalized in placeholders:
+            raise ValueError("Information requests must be specific questions or next steps, not parameter names or placeholders.")
+
+
 class DatasetContext(BaseModel):
     """Capture user-supplied biological context without inferring missing details."""
 
@@ -43,8 +52,9 @@ class QCDecision(BaseModel):
         abstaining = self.method in {"no_filter", "investigate", "insufficient_evidence"}
         if abstaining != (self.value is None):
             raise ValueError("Abstentions require null; threshold methods require a numeric value.")
-        if self.method == "insufficient_evidence" and not any(item.strip() for item in self.missing_information):
-            raise ValueError("Insufficient evidence must identify information that would help.")
+        if self.method in {"insufficient_evidence", "investigate"} and not self.missing_information:
+            raise ValueError("Insufficient evidence or investigation must identify a specific question or next step.")
+        validate_information_requests(self.missing_information)
         if (self.method == "quantile") != (self.percentile is not None):
             raise ValueError("Only a verified quantile decision may specify a percentile.")
         if not self.rationale.strip() or any(not item.strip() for item in self.evidence + self.missing_information):
@@ -66,6 +76,7 @@ class QCProposal(BaseModel):
         """Reject blank policy explanations and information requests."""
         if not self.explanation.strip() or not self.methodology.strip() or any(not item.strip() for item in self.information_requests):
             raise ValueError("Methodology, explanation and information requests must be non-empty text.")
+        validate_information_requests(self.information_requests)
         return self
 
 

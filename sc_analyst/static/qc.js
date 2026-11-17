@@ -58,11 +58,12 @@ function renderRun() {
   $("edit-run").href = $("revise-run").href = `/?run=${run.id}`;
   $("stages").innerHTML = Object.entries(stages).map(([key, label]) => `<div class="stage ${run.completed.includes(key) ? "done" : run.stage === key ? "running" : ""}">${run.completed.includes(key) ? "✓ " : ""}${label}</div>`).join("");
   const review = run.decision?.requires_review && run.completed.includes("plan") && !run.completed.includes("preview");
-  const checkpoint = review ? "The planner requests information or investigation. Review its questions below; edit dataset context in a revision, or explicitly continue with the saved policy and unresolved filters disabled." : run.completed.includes("preview") ? "Filtering preview is ready. Review the retained cells and genes, then export." : run.completed.includes("metrics") ? "Metrics are ready. Continue to generate threshold decisions and preview filtering." : "Import and metric calculations must complete before QC diagnostics are available.";
+  const noFilters = run.resolved_thresholds && run.resolved_thresholds.min_cells === null && Object.values(run.resolved_thresholds.samples).every((bounds) => Object.values(bounds).every((value) => value === null));
+  const checkpoint = noFilters ? "No QC filters were selected. Continuing retains every input cell and gene. Review the decisions below or create a revision to replan; Continue does not ask the model to reconsider." : review ? "The QC policy needs review. Check the specific unresolved decisions and next steps below. Revise to replan, or continue using the saved policy." : run.completed.includes("preview") ? "Filtering preview is ready. Review the retained cells and genes, then export." : run.completed.includes("metrics") ? "Metrics are ready. Continue to generate threshold decisions and preview filtering." : "Import and metric calculations must complete before QC diagnostics are available.";
   const started = run.events.filter((event) => event.event === "started" && event.stage === run.stage).at(-1);
   const elapsed = (started ? ` · ${Math.floor((Date.now() - Date.parse(started.at)) / 1000)} seconds` : "") + (run.planner_progress ? ` · step ${run.planner_progress.step}: ${run.planner_progress.detail}` : "");
-  $("progress-detail").textContent = run.error || (run.status === "paused" ? checkpoint : run.status === "pause_requested" ? "Pause requested: finishing the current stage and saving a checkpoint." : run.status === "completed" ? "QC complete. Filtered counts and reports are available below." : run.stage ? `${stages[run.stage]}${elapsed}` : run.status);
-  $("resume").textContent = run.status === "failed" ? "Retry from checkpoint" : review ? "Continue with saved policy" : run.completed.includes("preview") ? "Export filtered counts" : run.completed.includes("metrics") ? "Continue to threshold decisions" : "Resume saved settings";
+  $("progress-detail").textContent = run.error || (run.status === "paused" ? checkpoint : run.status === "pause_requested" ? "Pause requested: finishing the current stage and saving a checkpoint." : run.status === "completed" ? noFilters ? "QC assessment complete. No filters were applied; the exported counts are unchanged." : "QC complete. Filtered counts and reports are available below." : run.stage ? `${stages[run.stage]}${elapsed}` : run.status);
+  $("resume").textContent = run.status === "failed" ? "Retry from checkpoint" : noFilters ? run.completed.includes("preview") ? "Export unchanged counts" : "Continue without filtering" : review ? "Continue with saved policy" : run.completed.includes("preview") ? "Export filtered counts" : run.completed.includes("metrics") ? "Continue to threshold decisions" : "Resume saved settings";
   $("resume").disabled = !["paused", "failed"].includes(run.status);
   $("pause").disabled = run.status !== "running";
   $("cancel").disabled = !["running", "pause_requested"].includes(run.status);
@@ -70,10 +71,13 @@ function renderRun() {
   $("explanation").textContent = run.decision?.explanation || "The local model has not made threshold decisions yet. If paused after metrics, continue using the button above.";
   $("methodology").textContent = run.decision?.methodology || "Method assessment will appear after the local planner has inspected the available evidence.";
   $("dataset-context").textContent = JSON.stringify(run.request.dataset_context || {}, null, 2);
-  $("evidence-trace").textContent = JSON.stringify((run.decision?.attempts || []).filter((attempt) => attempt.tool_result).map(({action, arguments: args, tool_result}) => ({action, arguments: args, result: tool_result})), null, 2);
+  $("evidence-trace").textContent = JSON.stringify((run.decision?.attempts || []).filter((attempt) => attempt.tool_result || attempt.candidate_preview).map(({action, arguments: args, tool_result, candidate_preview}) => ({action: action || "preview_candidate_policy", arguments: args || {}, result: tool_result || candidate_preview})), null, 2);
   $("information-requests").replaceChildren();
   for (const question of run.decision?.information_requests || []) {
     const item = document.createElement("p"); item.className = "warning"; item.textContent = question; $("information-requests").append(item);
+  }
+  if (review && (run.decision.rationales || []).some((item) => ["investigate", "insufficient_evidence"].includes(item.method) && !(item.missing_information || []).length)) {
+    const item = document.createElement("p"); item.className = "warning"; item.textContent = "This saved policy requested investigation without a specific next step. Create a revision to replan; continuing will not resolve that investigation."; $("information-requests").append(item);
   }
   $("script").textContent = run.code || "Filtering code has not been generated yet.";
   $("model-details").textContent = run.decision?.model ? `Local model: ${run.decision.model.name} · digest: ${run.decision.model.digest || "not provided"} · template: ${run.decision.template_version}` : run.decision ? "Manual thresholds; no model inference was required." : "Model decisions are pending.";

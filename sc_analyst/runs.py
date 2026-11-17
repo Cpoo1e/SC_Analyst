@@ -171,10 +171,11 @@ class RunManager:
                     manifest["completed"].append(stage)
                     manifest["events"].append({"stage": stage, "event": "checkpoint_saved", "at": now()})
                     request = manifest["request"]
-                    decision_review = stage == "plan" and read_json(path / "plan" / "decision.json").get("requires_review", False)
+                    decision = read_json(path / "plan" / "decision.json") if stage == "plan" else {}
+                    decision_review = decision.get("requires_review", False)
                     pause = decision_review or manifest["status"] == "pause_requested" or (stage == "metrics" and request["pause_after_metrics"]) or (stage == "preview" and request["pause_after_preview"])
                     if pause and stage != "export":
-                        reason = "The QC planner requested context or investigation. Review its questions; provide context in a revision or explicitly continue with unresolved filters disabled." if decision_review else f"Checkpoint saved after {stage}."
+                        reason = "No QC filters were selected. Continuing retains all cells and genes; create a revision to change the policy." if decision.get("no_filters_selected") else "The QC policy needs review. Check its specific unresolved decisions and next steps; resume uses the saved policy, while revisions replan." if decision_review else f"Checkpoint saved after {stage}."
                         manifest.update(status="paused", stage=None, pause_reason=reason)
                     self.save(path, manifest)
                     if pause and stage != "export":

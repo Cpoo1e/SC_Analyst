@@ -16,7 +16,7 @@ from sc_analyst.contracts import AgentReply, DatasetContext, PolicyFormatError, 
 from sc_analyst.evidence import QCEvidence
 from sc_analyst.llm import SYSTEM_PROMPT, TEMPLATE, local_models, make_plan, ollama, policy_request, unique_object, validate_decisions
 from sc_analyst.reporting import threshold_rows
-from sc_analyst.science import calculate_metrics
+from sc_analyst.science import calculate_metrics, execute_filters
 from sc_analyst.storage import read_json
 
 
@@ -216,7 +216,7 @@ class AgentTests(unittest.TestCase):
                 self.assertNotIn("Unknown tool or invalid tool arguments", failed["validation_error"])
                 messages = runtime.call_args_list[1].args[1]["messages"]
                 repair = next(json.loads(item["content"]) for item in messages if item["role"] == "user" and "validation_error" in json.loads(item["content"]))
-                self.assertEqual(repair["action_examples"][2], {"action": "preview_filters", "arguments": {"values": {"decision_001": None}}})
+                self.assertFalse(any(item["action"] == "preview_filters" for item in repair["action_examples"]))
                 schema = runtime.call_args_list[0].args[1]["format"]
                 choices = {item["properties"]["action"]["enum"][0]: item for item in schema["anyOf"]}
                 self.assertEqual(set(choices), {"inspect_metric", "inspect_gene_prevalence", "preview_filters", "finish"})
@@ -287,9 +287,17 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(set(schema["properties"]["decisions"]["properties"]), set(expected))
         self.assertFalse(schema["properties"]["decisions"]["additionalProperties"])
         for identifier, definition in schema["properties"]["decisions"]["properties"].items():
-            self.assertFalse(definition["additionalProperties"])
-            self.assertFalse({"sample", "parameter", "unit"} & definition["properties"].keys())
-            self.assertEqual(definition["properties"]["value"], {"const": values[identifier]})
+            for variant in definition.get("anyOf", [definition]):
+                self.assertFalse(variant["additionalProperties"])
+                self.assertFalse({"sample", "parameter", "unit"} & variant["properties"].keys())
+                fields = variant["properties"]
+                self.assertNotIn("default", fields["value"])
+                if "direct" in fields["method"]["enum"]:
+                    self.assertNotIn("const", fields["value"])
+                    self.assertEqual(fields["value"]["type"], "integer")
+                    self.assertEqual(fields["evidence"]["minItems"], 1)
+                elif "no_filter" in fields["method"]["enum"]:
+                    self.assertEqual(fields["value"], {"const": None})
 
     def test_policy_request_binds_values_and_metric_specific_citations(self) -> None:
         """Exclude wrong-sample and wrong-metric facts while requiring numeric citations."""
@@ -385,7 +393,8 @@ class AgentTests(unittest.TestCase):
                 permitted = [item["id"] for item in prompt["decision_evidence"]["decision_002"]]
                 self.assertIn(current_gene, permitted)
                 self.assertNotIn(old_gene, permitted)
-                self.assertEqual(prompt["candidate_values"], {"decision_001": 2, "decision_002": 1})
+                if calls == 5:
+                    self.assertEqual(prompt["candidate_values"], {"decision_001": 2, "decision_002": 1})
                 citation = old_gene if calls == 4 else current_gene
                 result = policy({"decision_001": decision(2., "direct", [cell_fact]), "decision_002": decision(1., "direct", [citation])}).model_dump()
             return {"message": {"content": json.dumps(result)}}
@@ -445,15 +454,80 @@ class AgentTests(unittest.TestCase):
                 self.assertEqual(saved["attempts"][-1]["phase"], "policy")
                 self.assertIn("validation_error", saved["attempts"][-1])
 
-    def test_action_schema_and_premature_finish_still_require_evidence(self) -> None:
-        """Keep readiness separate from policies and reject finish before previewing."""
+    def test_finish_requests_a_proposal_before_automatic_preview(self) -> None:
+        """Allow a reasoned proposal before previewing and require explicit no-filter review."""
         for response in ({"action": "finish", "arguments": {}, "proposal": None}, {"action": "finish", "arguments": None}):
             with self.subTest(response=response), self.assertRaises(ValueError):
                 AgentReply.model_validate(response)
         self.assertEqual(AgentReply.model_validate({"action": "finish", "arguments": {}}).action, "finish")
-        response = {"message": {"content": json.dumps({"action": "finish", "arguments": {}})}}
-        with patch("sc_analyst.llm.local_models", return_value=[{"name": "local"}]), patch("sc_analyst.llm.ollama", return_value=response), self.assertRaisesRegex(ValueError, "preview_filters"):
-            make_plan(self.request, self.summary, self.run / "plan" / "attempts.json", self.run)
+        proposal = policy({"decision_001": decision(None, "no_filter", [])})
+        responses = [{"action": "finish", "arguments": {}}, proposal.model_dump(), proposal.model_dump()]
+        encoded = [{"message": {"content": json.dumps(value)}} for value in responses]
+        with patch("sc_analyst.llm.local_models", return_value=[{"name": "local"}]), patch("sc_analyst.llm.ollama", side_effect=encoded):
+            code, audit = make_plan(self.request, self.summary, self.run / "plan" / "attempts.json", self.run)
+        self.assertEqual(code, candidate(None))
+        self.assertTrue(audit["no_filters_selected"])
+        self.assertTrue(audit["requires_review"])
+        self.assertEqual(audit["information_requests"], [])
+        self.assertIn("candidate_preview", audit["attempts"][1])
+        self.assertEqual(audit["attempts"][1]["policy_mode"], "proposal")
+        self.assertEqual(audit["attempts"][2]["policy_mode"], "review")
+
+    def test_proposal_can_replace_an_all_null_exploratory_preview(self) -> None:
+        """Revise ineffective bounds after a baseline and reconcile each preview's gene citations."""
+        request = self.request.model_copy(update={"disabled": ["max_genes", "min_counts", "max_counts", "max_pct_mt"]})
+        cell_fact = next(item["id"] for item in self.context["samples"]["a"]["metrics"]["n_genes"] if item["statistic"] == "median")
+        calls = 0
+        baseline_gene = ""
+
+        def reply(endpoint: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+            """Propose filters freely, then use automatically previewed gene facts."""
+            nonlocal calls, baseline_gene
+            calls += 1
+            if calls == 1:
+                result = {"action": "preview_filters", "arguments": {"values": {"decision_001": None, "decision_002": None}}}
+            elif calls == 2:
+                baseline_gene = json.loads(payload["messages"][-1]["content"])["result"]["gene_prevalence"]["facts"][0]["id"]
+                result = {"action": "finish", "arguments": {}}
+            else:
+                prompt = json.loads(payload["messages"][-1]["content"])
+                self.assertEqual(prompt["dataset_context"]["species"], "human")
+                self.assertEqual(len(payload["messages"]), 2)
+                if calls == 3:
+                    self.assertNotIn("candidate_values", prompt)
+                    self.assertIsNone(prompt["candidate_preview"]["resolved"]["samples"]["a"]["min_genes"])
+                    self.assertNotIn("response_schema", prompt)
+                    variants = payload["format"]["properties"]["decisions"]["properties"]["decision_001"]["anyOf"]
+                    self.assertNotIn("const", variants[0]["properties"]["value"])
+                    citation = baseline_gene
+                else:
+                    self.assertNotIn("candidate_values", prompt)
+                    self.assertEqual(prompt["candidate_preview"]["resolved"]["samples"]["a"]["min_genes"], 1 if calls == 4 else 2)
+                    self.assertEqual(prompt["candidate_preview"]["samples"]["a"]["retained"], 3 if calls == 4 else 2)
+                    self.assertIn("Bounds are inclusive", prompt["instruction"])
+                    current = [item["id"] for item in prompt["decision_evidence"]["decision_002"]]
+                    self.assertNotIn(baseline_gene, current)
+                    citation = current[0]
+                result = policy({"decision_001": decision(1. if calls == 3 else 2., "direct", [cell_fact]), "decision_002": decision(1., "direct", [citation])}).model_dump()
+            return {"message": {"content": json.dumps(result)}}
+
+        with patch("sc_analyst.llm.local_models", return_value=[{"name": "local"}]), patch("sc_analyst.llm.ollama", side_effect=reply):
+            code, audit = make_plan(request, self.summary, self.run / "plan" / "attempts.json", self.run)
+        self.assertEqual(code, candidate(2, 1))
+        self.assertEqual(calls, 5)
+        self.assertEqual(audit["candidate_preview"]["samples"]["a"]["retained"], 2)
+        self.assertFalse(audit["no_filters_selected"])
+        self.assertIn("candidate_preview", audit["attempts"][2])
+        self.assertIn("candidate_preview", audit["attempts"][3])
+
+    def test_investigation_requires_actionable_information(self) -> None:
+        """Reject unexplained investigations and bare parameter names in both request lists."""
+        for missing in ([], ["min_genes"], ["more data"]):
+            with self.subTest(missing=missing), self.assertRaises(ValueError):
+                decision(None, "investigate", [], missing_information=missing)
+        self.assertEqual(decision(None, "investigate", [], missing_information=["Inspect gene prevalence after cell filtering."]).method, "investigate")
+        with self.assertRaises(ValueError):
+            QCProposal.model_validate({**policy({}).model_dump(), "information_requests": ["max_pct_mt"]})
 
     def test_manual_policy_uses_the_same_binding_without_a_model(self) -> None:
         """Preserve fixed user thresholds without requesting automatic decisions."""
@@ -494,14 +568,26 @@ class AgentTests(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("SC_TEST_OLLAMA_MODEL"), "Set SC_TEST_OLLAMA_MODEL to test an installed local runtime.")
     def test_local_runtime_completes_an_all_automatic_policy(self) -> None:
-        """Exercise real planning, evidence actions, preview and final citations on synthetic counts."""
-        request = self.request.model_copy(update={"model": os.environ["SC_TEST_OLLAMA_MODEL"], "disabled": []})
-        code, audit = make_plan(request, self.summary, self.run / "plan" / "attempts.json", self.run)
+        """Use supplied context to flag a deliberately damaged synthetic control without preset cutoffs."""
+        data = ad.AnnData(sparse.csr_matrix([[1., 20., 25., 22., 24.], [1., 25., 23., 24., 22.], [1., 22., 24., 25., 21.], [2., 23., 25., 22., 24.], [1., 24., 22., 23., 25.], [40., 0., 0., 0., 0.]]), obs=pd.DataFrame({"sample": ["a"] * 6}, index=[f"{index:03d}" for index in range(1, 7)]), var=pd.DataFrame(index=["MT-A", "B", "C", "D", "E"]))
+        data.write_h5ad(self.run / "import" / "counts.h5ad")
+        cells, genes, summary = calculate_metrics(data, "MT-")
+        cells.to_csv(self.run / "metrics" / "cells.tsv", sep="\t")
+        genes.to_csv(self.run / "metrics" / "genes.tsv", sep="\t")
+        context = self.request.dataset_context.model_copy(update={"assay": "Synthetic UMI count matrix; no chemistry-dependent effects simulated.", "notes": "Synthetic validation fixture: the final cell is a deliberately inserted damaged-cell control with only mitochondrial counts and no nuclear gene detection. The other five cells are valid controls. Propose measured QC that flags the damaged control. No numeric cutoffs are prescribed; cell types are not needed to recognize the known technical failure."})
+        request = self.request.model_copy(update={"model": os.environ["SC_TEST_OLLAMA_MODEL"], "disabled": [], "dataset_context": context})
+        code, audit = make_plan(request, summary, self.run / "plan" / "attempts.json", self.run)
         self.assertEqual(len(audit["rationales"]), 6)
         self.assertEqual(audit["attempts"][-1]["phase"], "policy")
-        self.assertTrue(any(item.get("action") == "preview_filters" for item in audit["attempts"]))
+        self.assertTrue(any(item.get("action") == "preview_filters" or item.get("candidate_preview") for item in audit["attempts"]))
         resolved = validate_code(code, ["a"], request.thresholds, True, [])
         self.assertEqual(resolved, audit["candidate_preview"]["resolved"])
+        self.assertFalse(audit["no_filters_selected"])
+        self.assertGreater(audit["candidate_preview"]["samples"]["a"]["retained"], 0)
+        self.assertLess(audit["candidate_preview"]["samples"]["a"]["retained"], 6)
+        applied = execute_filters(code, data, cells)
+        self.assertFalse(applied.cell_mask[-1])
+        self.assertTrue(applied.cell_mask[:-1].any())
 
     @unittest.skipUnless(os.environ.get("SC_TEST_OLLAMA_MODEL"), "Set SC_TEST_OLLAMA_MODEL to test an installed local runtime.")
     def test_local_runtime_obeys_tool_schema(self) -> None:

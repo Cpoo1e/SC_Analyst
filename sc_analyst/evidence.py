@@ -57,7 +57,7 @@ class QCEvidence:
                     continue
                 metrics[metric] = [self.fact(sample, metric, key, float(number), population="input_cells") for key, number in value["quantiles"].items()]
             samples[sample] = {"n_input_cells": statistics["n_cells"], "metrics": metrics}
-        return {"dataset_context": self.request.dataset_context.model_dump(), "samples": samples, "decision_slots": self.slots, "n_input_genes": len(self.genes), "mt_genes": self.summary["mt_genes"], "warnings": self.summary.get("warnings", []), "metric_units": METRIC_UNITS, "tools": {"inspect_metric": "sample + metric; optional percentile (0-100), or mad_multiplier + direction (min/max) + transform (identity/log1p). Returns measured distributions, associations and optional bounds; none prove poor quality.", "inspect_gene_prevalence": "No arguments. Describes detection across input cells; use preview_filters for actual prevalence after candidate cell removal.", "preview_filters": "values: object mapping EVERY decision_slots ID to a candidate number or null. The application binds values into the QC template and returns exact exclusion impact and post-cell-filter gene prevalence without writing results."}}
+        return {"dataset_context": self.request.dataset_context.model_dump(), "samples": samples, "decision_slots": self.slots, "gene_prevalence": self.inspect_gene_prevalence(), "n_input_genes": len(self.genes), "mt_genes": self.summary["mt_genes"], "warnings": self.summary.get("warnings", []), "metric_units": METRIC_UNITS, "tools": {"inspect_metric": "sample + metric; optional percentile (0-100), or mad_multiplier + direction (min/max) + transform (identity/log1p). Returns measured distributions, associations and optional bounds; none prove poor quality.", "inspect_gene_prevalence": "No arguments. Describes detection across input cells; use preview_filters for actual prevalence after candidate cell removal.", "preview_filters": "values: object mapping EVERY decision_slots ID to a candidate number or null. Exploratory preview only; the application also previews your reasoned proposal before final validation."}}
 
     def inspect_metric(self, arguments: dict[str, Any]) -> dict[str, Any]:
         """Measure a requested sample distribution and optionally verify a candidate method."""
@@ -128,11 +128,11 @@ class QCEvidence:
         self.latest_preview_code = code
         return result
 
-    def decision_facts(self, identifier: str, code: str) -> dict[str, dict[str, Any]]:
+    def decision_facts(self, identifier: str, code: str | None) -> dict[str, dict[str, Any]]:
         """Select a slot's measured facts, using the exact candidate population for genes."""
         slot = self.slots[identifier]
         metric = PARAMETERS[slot["parameter"]][0]
-        population = "retained_cells_for_candidate:" + hashlib.sha256(code.encode()).hexdigest()
+        population = "retained_cells_for_candidate:" + hashlib.sha256(code.encode()).hexdigest() if code is not None else "input_cells"
         return {fact_id: fact for fact_id, fact in self.facts.items() if fact["sample"] == slot["sample"] and fact["metric"] == metric and (slot["parameter"] != "min_cells_per_gene" or fact.get("population") == population)}
 
     def call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:

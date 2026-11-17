@@ -120,13 +120,15 @@ function renderRun(run) {
   $("stages").innerHTML = Object.entries(stages).map(([key, label]) => `<div class="stage ${run.completed.includes(key) ? "done" : run.stage === key ? "running" : ""}">${run.completed.includes(key) ? "✓ " : ""}${label}</div>`).join("");
   const started = run.events.filter((event) => event.event === "started" && event.stage === run.stage).at(-1);
   const elapsed = (started ? ` · ${Math.max(0, Math.floor((Date.now() - Date.parse(started.at)) / 1000))} seconds elapsed` : "") + (run.planner_progress ? ` · step ${run.planner_progress.step}: ${run.planner_progress.detail}` : "");
-  $("progress-detail").textContent = run.error || run.pause_reason || (run.status === "pause_requested" ? "Pause requested; finishing the current stage before checkpointing." : run.status === "completed" ? "QC complete. Filtered counts and reports are ready to download." : run.stage ? `${stages[run.stage]}${elapsed}. No runtime limit is imposed.` : run.status);
+  const noFilters = run.resolved_thresholds && run.resolved_thresholds.min_cells === null && Object.values(run.resolved_thresholds.samples).every((bounds) => Object.values(bounds).every((value) => value === null));
+  $("progress-detail").textContent = run.error || (noFilters && ["paused", "completed"].includes(run.status) ? "No QC filters were selected. Every input cell and gene is retained. Create a revision to replan; continuing uses the unchanged saved policy." : run.pause_reason || (run.status === "pause_requested" ? "Pause requested; finishing the current stage before checkpointing." : run.status === "completed" ? "QC complete. Filtered counts and reports are ready to download." : run.stage ? `${stages[run.stage]}${elapsed}. No runtime limit is imposed.` : run.status));
+  $("resume").textContent = run.status === "failed" ? "Retry from checkpoint" : noFilters ? "Continue without filtering" : "Resume saved settings";
   $("pause").disabled = run.status !== "running";
   $("resume").disabled = !["paused", "failed"].includes(run.status);
   $("cancel").disabled = !["running", "pause_requested"].includes(run.status);
   $("run-button").disabled = ["running", "pause_requested", "cancelling"].includes(run.status) || submitting;
   $("qc-link").href = `/qc/${run.id}`;
-  $("qc-summary").textContent = run.preview ? `${number(run.preview.cells_retained)} / ${number(run.preview.cells_before)} cells and ${number(run.preview.genes_retained)} / ${number(run.preview.genes_before)} genes retained. Explore decisions, exclusions and before/after diagnostics.` : run.metrics ? `${number(run.metrics.n_cells)} cells · ${number(run.metrics.n_genes)} genes. Open the report to inspect metrics and continue from the checkpoint.` : "The report is available now; diagnostics appear as each stage completes.";
+  $("qc-summary").textContent = noFilters ? "No filtering thresholds selected. Open the QC report to review the reasons or revise the analysis." : run.preview ? `${number(run.preview.cells_retained)} / ${number(run.preview.cells_before)} cells and ${number(run.preview.genes_retained)} / ${number(run.preview.genes_before)} genes retained. Explore decisions, exclusions and before/after diagnostics.` : run.metrics ? `${number(run.metrics.n_cells)} cells · ${number(run.metrics.n_genes)} genes. Open the report to inspect metrics and continue from the checkpoint.` : "The report is available now; diagnostics appear as each stage completes.";
 }
 
 async function loadRun(id, populate = false) {
