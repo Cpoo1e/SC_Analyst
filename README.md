@@ -45,6 +45,14 @@ Pause takes effect at a stage boundary. Continue uses saved settings; changes cr
 
 **Legacy runs:** reports and completed policies remain readable. An unfinished run from the compulsory LLM planner requires a revision. Review all rules: old unset Auto choices appear as Off and are never silently resumed as a new QC policy.
 
+## Interactive plots and genes
+
+Browser QC plots have **Expand**, zoom, reset and **SVG download** controls. Zoom with the buttons, or focus a plot and scroll; Ctrl/⌘ + scroll also zooms. After zooming, drag to pan. Keyboard controls are +/−, arrow keys and 0 to reset; Escape closes an expanded chart. Click histogram legends to hide/show series. These interactions change the view, not filtering settings. SVG exports include the visible view and legend; downloaded HTML reports remain static.
+
+In **Gene inspector**, search an ID or symbol, choose an abundant-gene suggestion, or click a gene ID in the tables. Pin up to 12 genes for quick switching; pins are stored in this browser for the current run. Symbols matching multiple feature IDs stay separate. After preview, compare all, retained or removed cells and colour tiles by mean raw counts, detection percentage or cell density.
+
+Gene plots use original raw expression and input QC coordinates, including zero expression. Every selected cell contributes to a tile or histogram; this is not a UMAP or cell-type annotation. A gene excluded from export can still be inspected, with its status shown explicitly. Existing saved metrics and counts support these views; no analysis rerun is needed solely for the new GUI.
+
 ## Optional local advice
 
 With an installed model, start Ollama explicitly:
@@ -71,4 +79,4 @@ There is no artificial cell-count cap or runtime limit. Import/filtering current
 
 Use the [10x PBMC3K filtered matrix](https://cf.10xgenomics.com/samples/cell/pbmc3k/pbmc3k_filtered_gene_bc_matrices.tar.gz) from the [10x dataset page](https://www.10xgenomics.com/datasets/3-k-pbm-cs-from-a-healthy-donor-1-standard-1-1-0). Extract it under `data` and select its `hg19` folder. It contains already cell-called barcodes.
 
-Tests have been updated for the deterministic QC engine, optional advice, legacy compatibility and UI controls. **They have not been run for this architecture change, as instructed.** No builds, linters, applications or browser checks were run. Earlier planner test results do not validate this replacement. The existing pagination-reader warning, in-memory scaling limits and floating dependency/image versions remain follow-up work; scientific validation is still required.
+Tests have been updated for the deterministic QC engine, optional advice, legacy compatibility, interactive viewport bounds, gene-data alignment and stale-request handling. **They have not been run for the architecture or GUI changes, as instructed.** No builds, linters, applications or browser checks were run. Earlier planner test results do not validate this replacement. The existing pagination-reader warning, in-memory scaling limits and floating dependency/image versions remain follow-up work; scientific validation is still required.

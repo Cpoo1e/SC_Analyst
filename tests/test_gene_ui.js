@@ -57,3 +57,17 @@ test("clickable gene labels escape HTML and attribute text", () => {
   assert.ok(!output.includes("<script>"));
   assert.ok(!output.includes('data-gene-id="g" onclick='));
 });
+
+test("gene plots retain the exact feature ID when symbols are ambiguous", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "sc_analyst", "static", "qc.js"), "utf8");
+  const start = source.indexOf("function renderGeneProfile(");
+  const end = source.indexOf("\nfunction syncGeneExplorer(", start);
+  const fields = {}, titles = [];
+  const profile = {gene: {id: "g001", symbol: "DUP", retained_in_export: false}, sample: "a", state: "all", stage: "preview", summary: {view_cells: 2, sample_input_cells: 2, detected_cells: 1, mean_raw_counts: .5, total_raw_counts: 1}, density: {counts: [[2]], mean_counts: [[.5]], detection_percent: [[50]], xedges: [0, 1], yedges: [0, 1]}, distribution: {}, basis: "Original counts"};
+  const context = vm.createContext({currentGeneProfile: profile, $: (id) => fields[id] ||= {value: "mean_counts"}, number: (value) => String(value), percent: () => "50%", escapeHtml: String, QCPlots: {mount: (_, spec) => titles.push(spec.title)}, mountHistogram: (_, __, title) => titles.push(title)});
+  new vm.Script(source.slice(start, end)).runInContext(context);
+  context.renderGeneProfile();
+  assert.equal(titles.length, 2);
+  assert.ok(titles.every((title) => title.includes("g001") && title.includes("DUP")));
+  assert.equal(fields["gene-warning"].hidden, false);
+});

@@ -77,7 +77,7 @@ const QCPlots = (() => {
     surface.append(svg, tooltip);
     const legend = document.createElement("div"); legend.className = "plot-legend";
     const caption = document.createElement("p"); caption.className = "chart-caption"; caption.textContent = spec.caption || "";
-    const help = document.createElement("p"); help.className = "plot-help"; help.textContent = "Drag to pan · focus + scroll or Ctrl/⌘ + scroll to zoom · double-click to reset";
+    const help = document.createElement("p"); help.className = "plot-help"; help.textContent = "Zoom, then drag to pan · focus + scroll or Ctrl/⌘ + scroll to zoom · double-click to reset";
     card.append(heading, legend, surface, caption, help);
     container.replaceChildren(card);
     const id = "qc-plot-" + nextId++;
@@ -161,7 +161,8 @@ const QCPlots = (() => {
     function zoom(factor, anchor) { view = zoomView(view, domain, factor, anchor); schedule(); }
     function position(event) {
       const point = svg.createSVGPoint(); point.x = event.clientX; point.y = event.clientY;
-      return point.matrixTransform(svg.getScreenCTM().inverse());
+      const matrix = svg.getScreenCTM();
+      return matrix ? point.matrixTransform(matrix.inverse()) : {x: pad.left + plotWidth / 2, y: pad.top + plotHeight / 2};
     }
 
     button("Zoom in", "+", () => zoom(1.6));
@@ -235,6 +236,7 @@ const QCPlots = (() => {
     svg.addEventListener("dblclick", reset);
     card.addEventListener("fullscreenchange", schedule);
     svg.addEventListener("keydown", (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.key === "+" || event.key === "=") zoom(1.6);
       else if (event.key === "-") zoom(1 / 1.6);
       else if (event.key === "0" || event.key === "Home") reset();

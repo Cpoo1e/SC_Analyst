@@ -92,6 +92,16 @@ Exports preserve input `qc_*` metrics and include recalculated `qc_final_*` metr
 
 Setup at `/` selects inputs, records context and configures rules/checkpoints. The dedicated page `/qc/<run-id>` has rule editors, per-rule provenance, retention, distributions, exact failure combinations, gene categories, supplied annotations, paginated records and downloads.
 
+The GUI uses local system fonts, shared responsive styles and a section navigator. Input/context/filter options are grouped in expandable panels; “Adjust filtering rules” opens report-page editing. Revisions link to their parent report for comparison in another tab.
+
+`static/plots.js` renders interactive SVG histograms, density tiles and ranked curves. Each plot supports fullscreen (with a dialog fallback), bounded zoom/pan, reset, hover values, histogram-series toggles and current-view SVG download with a legend. Keyboard shortcuts and resize redraws are supported. Zoom and colour controls never change scientific settings. Static HTML report artifacts are unchanged.
+
+Gene inspector searches literal feature IDs/symbols and displays up to 12 suggestions ranked by global input counts. Duplicate symbols are not combined. Up to 12 user-selected genes are pinned in browser localStorage per run; this differs from the adviser’s unsaved chat history. Gene IDs in composition and record tables open the inspector.
+
+`exploration.py` reads one selected feature from the imported count matrix in read-only, bounded row blocks. Cell IDs are aligned explicitly with saved metrics, including reordered preview rows. All cells in the selected sample/population contribute to 32×32 QC tiles and shared-bin expression histograms; those are display aggregates. Colour options are mean raw counts including zeros, detection percentage (fixed 0–100 scale), or cell counts. Axes show input count/gene metrics, not an embedding. Excluded genes retain their original expression in this view and are labelled as excluded from export. Reads may still scan sparse row blocks and load metric tables into RAM.
+
+Retained/removed views require a preview. Gene-colour changes reuse the loaded data and preserve the map viewport; sample/gene/population changes refresh the profile. Obsolete asynchronous responses and failures are discarded. No new runtime package, external chart asset, model call or checkpoint mutation is involved.
+
 “Preview these filters in a revision” reuses compatible metrics, creates a child analysis and pauses before export. Polling never overwrites pending edits. Metrics and model summaries include all cells; bounded plots/tables limit display only.
 
 Saved legacy reports and completed filtering policies remain readable, with model explanations labelled as legacy. The old planner, action/proposal contracts, evidence-tool executor and planner tests have been removed. The report reader retains only compatibility handling for saved evidence/rationales.
@@ -120,6 +130,8 @@ The page displays replies as text, never executable HTML. Chat history is kept o
 | POST /api/runs/{id}/{pause,resume,cancel} | Run controls |
 | GET /api/runs/{id}/qc | Saved or reconstructed detailed report |
 | GET /api/runs/{id}/qc/table | Literal searches and paginated cells/genes |
+| GET /api/runs/{id}/qc/genes | Literal gene search; query and limit (default 12, maximum 50) |
+| GET /api/runs/{id}/qc/gene | Exact gene_id, sample and all/retained/removed state; read-only profile |
 | POST /api/runs/{id}/qc/advice | Optional read-only chat |
 | GET /api/runs/{id}/artifacts/{stage}/{name} | Download a completed artifact |
 
@@ -133,14 +145,18 @@ Hosts are restricted to localhost, 127.0.0.1 and testserver. Cross-origin mutati
 | qc.py | Deterministic per-sample rules and measured provenance |
 | science.py | Import, metrics, immutable counts and filtering |
 | reporting.py | Diagnostics, threshold sources and portable HTML |
+| exploration.py | Read-only gene lookup, aligned raw expression and binned profiles |
 | worker.py; runs.py; storage.py | Stages, coordination, revisions and sealed persistence |
 | api.py | Local UI, reports, controls and optional advice endpoint |
 | llm.py | Local runtime client, model discovery and bounded advice only |
 | static/controls.js | Shared explicit/adaptive/Off controls |
+| static/plots.js | Local SVG charts, viewport controls, hover, fullscreen and export |
 | static/app.js; static/qc.js | Setup and dedicated QC/advice UI |
 | compose.yaml; Dockerfile; docker/ | Deployment, local gateway and optional model setup |
 
 Tests were added/updated for the replacement QC rules, model-free workflows, count preservation, legacy guards, optional-advice isolation and browser controls. **The user authorised writing tests but prohibited running them for this change.** No tests, builds, applications, linters, formatters or type checkers were executed. Earlier successful tests of the removed planner are not validation of this architecture.
+
+The GUI change adds unrun coverage for literal/ambiguous gene search, cell-ID alignment, storage-block boundaries, raw-count preservation, retained/removed/zero-expression views, viewport math, safe gene-label rendering and stale-request handling. Fullscreen, responsive layout, mouse/touch interaction and SVG output remain unverified in a browser. The implementation checkpoint is `40635c3`; later documentation records these controls and limits.
 
 Python tests use unittest; browser-unit tests use Node's built-in test runner and DOM stubs. Run only with explicit future execution permission. Full browser interaction, Docker deployment, advice inference and biological QC benchmarks remain unverified for this change.
 

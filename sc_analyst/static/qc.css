@@ -15,7 +15,7 @@
 .plot-key .key-threshold::before { height: 2px; border-radius: 0; background: #d97706; vertical-align: middle; }
 .interactive-plot { border: 1px solid #e3e9f2; border-radius: 10px; background: white; padding: 15px 14px 10px; min-width: 0; overflow: hidden; }
 .plot-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.plot-heading h3 { margin: 4px 0; font-size: 12px; color: #42546e; font-weight: 600; }
+.plot-heading h3 { margin: 4px 0; font-size: 12px; color: #42546e; font-weight: 600; overflow-wrap: anywhere; }
 .plot-toolbar { display: flex; gap: 3px; margin-left: auto; }
 .plot-toolbar button { padding: 5px 7px; font-size: 10px; min-width: 30px; min-height: 30px; border-color: #e6ebf3; border-radius: 5px; color: #72829b; background: #fcfdff; }
 .plot-toolbar button:hover { color: #335cff; border-color: #b8c8ff; }
