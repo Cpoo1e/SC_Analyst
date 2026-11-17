@@ -38,14 +38,14 @@ class RunTests(unittest.TestCase):
                     seal_checkpoint(target, stage, environment())
                 parent["completed"] = ["import", "metrics"]
                 manager.save(parent_path, parent)
-                child = manager.create(request.model_copy(update={"model": "local-model"}), parent["id"])
+                child = manager.create(request.model_copy(update={"adaptive": ["min_genes"]}), parent["id"])
                 self.assertEqual(child["completed"], ["import", "metrics"])
                 self.assertFalse((manager.path(child["id"]) / "plan").exists())
                 changed = manager.create(request.model_copy(update={"mt_prefix": "OTHER-"}), parent["id"])
                 self.assertEqual(changed["completed"], [])
 
     def test_context_requests_pause_before_filtering(self) -> None:
-        """Pause unresolved and no-filter policies with explicit reasons before filtering."""
+        """Pause unsupported adaptive rules and legacy review policies before filtering."""
         for no_filters in (False, True):
             with self.subTest(no_filters=no_filters), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
                 manager = RunManager(Path(directory))
@@ -75,4 +75,58 @@ class RunTests(unittest.TestCase):
                 self.assertEqual(saved["status"], "paused")
                 self.assertEqual(saved["completed"], ["import", "metrics", "plan"])
                 self.assertFalse((run / "preview").exists())
-                self.assertIn("No QC filters were selected" if no_filters else "specific unresolved decisions", saved["pause_reason"])
+                self.assertIn("No QC filters will be applied" if no_filters else "recorded warnings", saved["pause_reason"])
+
+    def test_unplanned_legacy_runs_require_explicit_revision(self) -> None:
+        """Do not silently reinterpret saved Auto thresholds as disabled filters."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            manager = RunManager(Path(directory))
+            with patch.object(manager, "start"):
+                manifest = manager.create(RunRequest(input_path="counts.csv"))
+            manifest.pop("qc_engine_version")
+            manager.save(manager.path(manifest["id"]), manifest)
+            with self.assertRaisesRegex(ValueError, "Create a revision"), patch("sc_analyst.runs.threading.Thread") as thread:
+                manager.start(manifest["id"])
+            thread.assert_not_called()
+
+    def test_stale_model_based_requests_cannot_create_new_runs(self) -> None:
+        """Reject old cached Auto forms before creating a new analysis directory."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            manager = RunManager(Path(directory))
+            with self.assertRaisesRegex(ValueError, "Refresh the page"):
+                manager.create(RunRequest(input_path="counts.csv", model="legacy-model"))
+            self.assertEqual(manager.list_runs(), [])
+
+    def test_empty_preview_pauses_even_when_checkpoints_are_disabled(self) -> None:
+        """Prevent empty results from advancing to export without a revised policy."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            manager = RunManager(Path(directory))
+            with patch.object(manager, "start"):
+                manifest = manager.create(RunRequest(input_path="counts.csv", pause_after_metrics=False, pause_after_preview=False))
+            run = manager.path(manifest["id"])
+            manifest["status"] = "running"
+            manager.save(run, manifest)
+            manager.active = manifest["id"]
+
+            def complete_stage(arguments: list[str], stdout: int, stderr: int) -> Mock:
+                """Publish small fake checkpoints without executing project stages."""
+                stage = arguments[-1]
+                target = run / stage
+                target.mkdir()
+                if stage == "plan":
+                    write_json(target / "decision.json", {"requires_review": False})
+                elif stage == "preview":
+                    write_json(target / "summary.json", {"empty_result": True})
+                else:
+                    (target / "result.txt").write_text(stage, encoding="utf-8")
+                seal_checkpoint(target, stage, environment())
+                return Mock(wait=Mock(return_value=0))
+
+            with patch("sc_analyst.runs.subprocess.Popen", side_effect=complete_stage):
+                manager.drive(manifest["id"])
+            saved = manager.get(manifest["id"])
+            self.assertEqual(saved["status"], "paused")
+            self.assertEqual(saved["completed"], ["import", "metrics", "plan", "preview"])
+            self.assertFalse((run / "export").exists())
+            with self.assertRaisesRegex(ValueError, "no cells or genes"):
+                manager.start(manifest["id"])

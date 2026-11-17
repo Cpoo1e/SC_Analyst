@@ -9,7 +9,7 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 
-from sc_analyst.contracts import RunRequest, Thresholds
+from sc_analyst.contracts import QC_ENGINE_VERSION, RunRequest, Thresholds
 from sc_analyst.storage import STAGES, read_json, verify_checkpoint, write_json
 from sc_analyst.worker import run_stage
 
@@ -25,7 +25,7 @@ class WorkflowTests(unittest.TestCase):
             run = root / "run"
             run.mkdir()
             request = RunRequest(input_path="counts.csv", thresholds=Thresholds(min_genes=1, max_pct_mt=10, min_cells_per_gene=1), disabled=["max_genes", "min_counts", "max_counts"])
-            write_json(run / "run.json", {"request": request.model_dump()})
+            write_json(run / "run.json", {"request": request.model_dump(), "qc_engine_version": QC_ENGINE_VERSION})
             with patch.dict("os.environ", {"SC_DATA_ROOT": str(root)}):
                 for stage in STAGES:
                     run_stage(run, stage)
@@ -43,3 +43,41 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(report["totals"]["final_counts"], 10)
             self.assertEqual(report["samples"]["sample_1"]["metrics"]["n_genes"]["after"]["quantiles"]["median"], 2)
             self.assertTrue((run / "preview" / "report.html").exists())
+
+    def test_metrics_only_workflow_exports_unchanged_counts_without_a_model(self) -> None:
+        """Keep zero-count cells and unexpressed genes unless an explicit rule removes them."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            root = Path(directory)
+            (root / "counts.csv").write_text("cell_id,MT-A,B,C\n001,1,0,0\n002,0,0,0\n", encoding="utf-8")
+            run = root / "run"
+            run.mkdir()
+            request = RunRequest(input_path="counts.csv")
+            write_json(run / "run.json", {"request": request.model_dump(), "qc_engine_version": QC_ENGINE_VERSION})
+            with patch.dict("os.environ", {"SC_DATA_ROOT": str(root)}), patch("sc_analyst.llm.ollama", side_effect=AssertionError("QC must not use Ollama")):
+                for stage in STAGES:
+                    run_stage(run, stage)
+            output = ad.read_h5ad(run / "export" / "filtered_counts.h5ad")
+            np.testing.assert_array_equal(output.X.toarray(), [[1, 0, 0], [0, 0, 0]])
+            self.assertEqual(list(output.obs_names), ["001", "002"])
+            self.assertTrue(read_json(run / "plan" / "decision.json")["no_filters_selected"])
+            self.assertFalse((run / "plan" / "attempts.json").exists())
+
+    def test_adaptive_workflow_filters_known_control_without_inference(self) -> None:
+        """Apply the selected mitochondrial MAD rule and preserve the five valid count rows."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            root = Path(directory)
+            (root / "counts.csv").write_text("cell_id,MT-A,B,C\n001,1,49,50\n002,2,48,50\n003,1,59,40\n004,2,58,40\n005,1,39,60\n006,40,0,0\n", encoding="utf-8")
+            run = root / "run"
+            run.mkdir()
+            request = RunRequest(input_path="counts.csv", adaptive=["max_pct_mt"], thresholds=Thresholds(min_cells_per_gene=1))
+            write_json(run / "run.json", {"request": request.model_dump(), "qc_engine_version": QC_ENGINE_VERSION})
+            with patch.dict("os.environ", {"SC_DATA_ROOT": str(root)}), patch("sc_analyst.llm.ollama", side_effect=AssertionError("QC must not use Ollama")):
+                for stage in STAGES:
+                    run_stage(run, stage)
+            output = ad.read_h5ad(run / "export" / "filtered_counts.h5ad")
+            self.assertEqual(list(output.obs_names), ["001", "002", "003", "004", "005"])
+            report = read_json(run / "preview" / "report.json")
+            rule = next(row for row in report["thresholds"] if row["parameter"] == "max_pct_mt")
+            self.assertEqual(rule["value"], 4.0)
+            self.assertEqual(rule["failed_cells"], 1)
+            self.assertEqual(rule["source"], "Adaptive MAD")

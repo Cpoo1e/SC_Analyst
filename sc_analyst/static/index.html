@@ -6,6 +6,7 @@
   <title>SC_Analyst · Analysis workspace</title>
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/qc.css">
+  <script src="/static/controls.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
 <body>
@@ -25,6 +26,7 @@
     <div id="message" role="alert" hidden></div>
     <section class="panel" aria-labelledby="setup-title">
       <div class="section-heading"><h2 id="setup-title">Analysis setup</h2><span id="run-id" class="muted">New analysis</span></div>
+      <p id="legacy-settings-note" class="warning" hidden>This is a legacy QC run. Unset automatic choices are not carried forward. Review every QC rule before creating a revision.</p>
       <form id="setup">
         <div class="fields">
           <label>Count matrix or 10x folder<div class="input-group"><input id="input-path" required placeholder="pbmc3k/filtered_gene_bc_matrices/hg19"><button type="button" id="browse">Browse</button></div></label>
@@ -34,7 +36,7 @@
         </div>
         <p class="hint">Paths are relative to the mounted data folder. CSV/TSV matrices must have cells in rows and genes in columns. Use raw integer counts.</p>
         <h3>Dataset context</h3>
-        <p class="hint">These details guide method choice, not fixed presets. Leave unknown details blank; the planner can ask for clarification and leave unsupported thresholds unset.</p>
+        <p class="hint">Record biological context for the report and optional local advice. QC uses the rules you select below; unknown details may remain blank.</p>
         <div class="fields">
           <label>Species<input id="context-species" maxlength="120" placeholder="For example, human or mouse"></label>
           <label>Tissue / biological material<input id="context-tissue" maxlength="200" placeholder="For example, PBMC or brain cortex"></label>
@@ -42,10 +44,10 @@
           <label>Assay / chemistry<input id="context-assay" maxlength="200" placeholder="Known platform and chemistry, if available"></label>
         </div>
         <label class="context-notes">Biological context and sample differences<textarea id="context-notes" rows="3" maxlength="4000" placeholder="Expected populations, treatment, dissociation, known technical issues, or which samples differ. Do not guess unknown details."></textarea></label>
-        <div class="model-row"><label>Local LLM<select id="model"><option value="">Manual settings only</option></select></label><button type="button" id="refresh-models">Refresh models</button><span id="model-status" class="muted" role="status"></span></div>
         <h3>Filtering thresholds</h3>
-        <p class="hint">Auto lets the model inspect evidence and choose a threshold or no filter. Value locks your choice. Off disables the filter. All cells are used for QC and filtering.</p>
+        <p class="hint">Start with metrics only, set explicit values, or select a per-sample adaptive MAD rule. No model is needed. Off applies no filter. Statistical outliers are flags for review, not confirmed poor-quality cells.</p>
         <div id="thresholds" class="thresholds"></div>
+        <details><summary>Adaptive rule settings</summary><div class="fields"><label>MAD multiplier<input id="mad-multiplier" type="number" value="5" min="0" step="any" required></label><label>Counts / genes transformation<select id="mad-transform"><option value="log1p">log1p</option><option value="identity">Untransformed</option></select></label></div><p class="hint">Selected adaptive rules use each sample’s median ± multiplier × unscaled MAD. Mitochondrial percentage stays untransformed. Zero-MAD or unavailable metrics remain unfiltered and require review. These settings do nothing to rules set to Off or Value.</p></details>
         <div class="checkpoints"><label><input type="checkbox" id="pause-metrics" checked> Pause after QC metrics</label><label><input type="checkbox" id="pause-preview" checked> Pause before exporting filtered counts</label></div>
         <div class="actions"><button type="submit" class="primary" id="run-button">Run QC</button><span class="hint">Changing a saved analysis creates a revision and preserves its original results.</span></div>
       </form>

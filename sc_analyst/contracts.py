@@ -1,4 +1,4 @@
-"""Validate user parameters and the executable subset of generated QC Python."""
+"""Validate explicit QC settings, local advice requests and restricted filtering code."""
 
 import ast
 import math
@@ -8,36 +8,16 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 CELL_FIELDS = ("min_genes", "max_genes", "min_counts", "max_counts", "max_pct_mt")
 TEMPLATE_VERSION = "qc_v2"
+QC_ENGINE_VERSION = "qc_rules_v1"
 PARAMETERS = {
     "min_genes": ("n_genes", "genes/cell"), "max_genes": ("n_genes", "genes/cell"),
     "min_counts": ("total_counts", "counts/cell"), "max_counts": ("total_counts", "counts/cell"),
     "max_pct_mt": ("pct_mt", "percent"), "min_cells_per_gene": ("n_cells", "cells/gene"),
 }
-CONTEXT_QUESTIONS = {
-    "species": "What is the species of the sample?",
-    "tissue": "What is the tissue type of the sample?",
-    "preparation": "What is the preparation method of the sample?",
-    "assay": "What is the assay used for the experiment?",
-}
-
-
-def normalize_information_requests(requests: list[str]) -> list[str]:
-    """Expand known context labels and reject blank or placeholder requests."""
-    placeholders = {key.replace("_", " ") for key in PARAMETERS} | {"notes", "context", "more data", "more information", "unknown", "n/a"}
-    result = []
-    for request in requests:
-        normalized = request.strip().casefold().replace("_", " ").rstrip("?.! ")
-        question = CONTEXT_QUESTIONS.get(normalized)
-        if question is None and (not normalized or normalized in placeholders):
-            raise ValueError("Information requests must be specific questions or next steps, not parameter names or placeholders.")
-        question = question or request.strip()
-        if question not in result:
-            result.append(question)
-    return result
 
 
 class DatasetContext(BaseModel):
-    """Capture user-supplied biological context without inferring missing details."""
+    """Record biological context for reports and optional advice."""
 
     model_config = ConfigDict(extra="forbid")
     species: str | None = Field(default=None, max_length=120)
@@ -47,121 +27,20 @@ class DatasetContext(BaseModel):
     notes: str | None = Field(default=None, max_length=4000)
 
 
-class QCDecision(BaseModel):
-    """Hold model reasoning and a value for an application-owned decision slot."""
-
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
-    value: float | None = Field(ge=0, strict=True)
-    method: Literal["direct", "quantile", "mad", "no_filter", "investigate", "insufficient_evidence"]
-    rationale: str = Field(min_length=1)
-    evidence: list[str]
-    missing_information: list[str] = Field(description="Specific questions or investigation steps; use [] when none. Never use bare field names or repeat the rationale.")
-    percentile: float | None = Field(ge=0, le=100, strict=True)
-
-    @model_validator(mode="after")
-    def check_abstention(self) -> "QCDecision":
-        """Keep uncertain or investigative decisions from silently applying a bound."""
-        abstaining = self.method in {"no_filter", "investigate", "insufficient_evidence"}
-        if abstaining != (self.value is None):
-            raise ValueError("Abstentions require null; threshold methods require a numeric value.")
-        if self.method in {"insufficient_evidence", "investigate"} and not self.missing_information:
-            raise ValueError("Insufficient evidence or investigation must identify a specific question or next step.")
-        self.missing_information = normalize_information_requests(self.missing_information)
-        if (self.method == "quantile") != (self.percentile is not None):
-            raise ValueError("Only a verified quantile decision may specify a percentile.")
-        if not self.rationale.strip() or any(not item.strip() for item in self.evidence + self.missing_information):
-            raise ValueError("Decision explanations and references cannot be blank.")
-        return self
-
-
-class QCProposal(BaseModel):
-    """Describe a method and decisions keyed by application-provided identifiers."""
-
-    model_config = ConfigDict(extra="forbid")
-    explanation: str = Field(min_length=1)
-    methodology: str = Field(min_length=1)
-    decisions: dict[str, QCDecision]
-    information_requests: list[str] = Field(description="Specific unanswered questions or next steps; use [] when none, not field names or placeholders.")
-
-    @model_validator(mode="after")
-    def check_text(self) -> "QCProposal":
-        """Reject blank policy explanations and information requests."""
-        if not self.explanation.strip() or not self.methodology.strip() or any(not item.strip() for item in self.information_requests):
-            raise ValueError("Methodology, explanation and information requests must be non-empty text.")
-        self.information_requests = normalize_information_requests(self.information_requests)
-        return self
-
-
-class MetricArguments(BaseModel):
-    """Describe a measured cell metric and optional quantile or MAD query."""
-
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, strict=True)
-    sample: str = Field(min_length=1)
-    metric: Literal["n_genes", "total_counts", "pct_mt", "pct_ribo", "pct_hb"]
-    percentile: float | None = Field(default=None, ge=0, le=100)
-    mad_multiplier: float | None = Field(default=None, gt=0)
-    direction: Literal["min", "max"] | None = None
-    transform: Literal["identity", "log1p"] = "identity"
-
-    @model_validator(mode="after")
-    def check_mad(self) -> "MetricArguments":
-        """Require an explicit direction for MAD bounds without guessing missing choices."""
-        if self.mad_multiplier is not None and self.direction is None:
-            raise ValueError("MAD queries require direction 'min' or 'max'.")
-        if self.mad_multiplier is None and (self.direction is not None or self.transform != "identity"):
-            raise ValueError("direction and log1p transform require mad_multiplier.")
-        return self
-
-
-class PreviewArguments(BaseModel):
-    """Supply candidate values keyed by application-owned decision identifiers."""
-
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, strict=True)
-    values: dict[str, float | None]
-
-
-class EmptyArguments(BaseModel):
-    """Require an empty object for actions that do not accept arguments."""
-
-    model_config = ConfigDict(extra="forbid")
-
-
-TOOL_ARGUMENTS: dict[str, type[BaseModel]] = {
-    "inspect_metric": MetricArguments,
-    "inspect_gene_prevalence": EmptyArguments,
-    "preview_filters": PreviewArguments,
-    "finish": EmptyArguments,
-}
-
-
-class AgentReply(BaseModel):
-    """Select a local evidence action or request the separate final-policy response."""
-
-    model_config = ConfigDict(extra="forbid")
-    action: Literal["inspect_metric", "inspect_gene_prevalence", "preview_filters", "finish"]
-    arguments: dict[str, Any]
-
-    @model_validator(mode="after")
-    def check_action(self) -> "AgentReply":
-        """Validate and normalize arguments using the selected action's typed contract."""
-        self.arguments = TOOL_ARGUMENTS[self.action].model_validate(self.arguments).model_dump(exclude_none=True, exclude_defaults=True)
-        return self
-
-
 class Thresholds(BaseModel):
-    """Represent fixed user thresholds; omitted values request model decisions."""
+    """Specify explicit filtering bounds; null means no fixed bound."""
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     min_genes: int | None = Field(default=None, ge=0, strict=True)
     max_genes: int | None = Field(default=None, ge=0, strict=True)
-    min_counts: float | None = Field(default=None, ge=0)
-    max_counts: float | None = Field(default=None, ge=0)
-    max_pct_mt: float | None = Field(default=None, ge=0, le=100)
+    min_counts: float | None = Field(default=None, ge=0, strict=True)
+    max_counts: float | None = Field(default=None, ge=0, strict=True)
+    max_pct_mt: float | None = Field(default=None, ge=0, le=100, strict=True)
     min_cells_per_gene: int | None = Field(default=None, ge=1, strict=True)
 
     @model_validator(mode="after")
     def check_ranges(self) -> "Thresholds":
-        """Reject inverted threshold ranges before starting analysis."""
+        """Reject inverted bounds before starting analysis."""
         for lower, upper in ((self.min_genes, self.max_genes), (self.min_counts, self.max_counts)):
             if lower is not None and upper is not None and lower > upper:
                 raise ValueError("Minimum threshold cannot exceed maximum threshold.")
@@ -169,86 +48,68 @@ class Thresholds(BaseModel):
 
 
 class RunRequest(BaseModel):
-    """Describe a local input and a checkpointed QC run."""
+    """Configure local QC independently of any language model."""
 
     model_config = ConfigDict(extra="forbid")
     input_path: str = Field(min_length=1)
     metadata_path: str | None = None
     counts_layer: str | None = None
     mt_prefix: str = "MT-"
-    model: str | None = None
+    model: str | None = None  # Retained only for reading legacy manifests.
     dataset_context: DatasetContext = Field(default_factory=DatasetContext)
     thresholds: Thresholds = Field(default_factory=Thresholds)
     disabled: list[Literal["min_genes", "max_genes", "min_counts", "max_counts", "max_pct_mt", "min_cells_per_gene"]] = Field(default_factory=list)
+    adaptive: list[Literal["min_genes", "max_genes", "min_counts", "max_counts", "max_pct_mt"]] = Field(default_factory=list)
+    mad_multiplier: float = Field(default=5.0, gt=0, strict=True)
+    mad_transform: Literal["identity", "log1p"] = "log1p"
     pause_after_metrics: bool = True
     pause_after_preview: bool = True
 
     @model_validator(mode="after")
-    def check_disabled(self) -> "RunRequest":
-        """Reject contradictory fixed and disabled parameter settings."""
+    def check_modes(self) -> "RunRequest":
+        """Require one explicit mode per rule and finite adaptive settings."""
         if any(getattr(self.thresholds, name) is not None for name in self.disabled):
             raise ValueError("A threshold cannot be both fixed and disabled.")
+        if any(name in self.disabled or getattr(self.thresholds, name) is not None for name in self.adaptive):
+            raise ValueError("Adaptive rules cannot also have a fixed value or be disabled.")
+        if len(set(self.adaptive)) != len(self.adaptive) or not math.isfinite(self.mad_multiplier):
+            raise ValueError("Adaptive rules must be unique and the MAD multiplier finite.")
         return self
 
 
-class PolicyFormatError(ValueError):
-    """Mark malformed policy objects for correction without repeating evidence actions."""
+class ChatMessage(BaseModel):
+    """Keep optional advice history separate from analysis settings."""
+
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=6000)
 
 
-def tool_response_schema(samples: list[str], slots: dict[str, dict[str, str]], metrics: list[str]) -> dict[str, Any]:
-    """Constrain each action to its own arguments, measured metrics and exact decision IDs."""
-    choices = []
-    thresholds = Thresholds.model_json_schema()["properties"]
-    for action, model in TOOL_ARGUMENTS.items():
-        arguments = model.model_json_schema()
-        if action == "inspect_metric":
-            arguments["properties"]["sample"]["enum"] = samples
-            arguments["properties"]["metric"]["enum"] = metrics
-        elif action == "preview_filters":
-            arguments["properties"]["values"] = {"type": "object", "properties": {identifier: thresholds[slot["parameter"]] for identifier, slot in slots.items()}, "required": list(slots), "additionalProperties": False}
-        choices.append({"type": "object", "properties": {"action": {"type": "string", "enum": [action]}, "arguments": arguments}, "required": ["action", "arguments"], "additionalProperties": False})
-    return {"anyOf": choices}
+class AdviceRequest(BaseModel):
+    """Ask a bounded question about a selected sample and saved QC checkpoint."""
+
+    model_config = ConfigDict(extra="forbid")
+    model: str = Field(min_length=1, max_length=160)
+    question: str = Field(min_length=1, max_length=2000)
+    sample: str = Field(min_length=1, max_length=500)
+    history: list[ChatMessage] = Field(default_factory=list, max_length=6)
+
+    @model_validator(mode="after")
+    def check_text(self) -> "AdviceRequest":
+        """Reject empty model names, questions and history messages."""
+        if not self.model.strip() or not self.question.strip() or any(not item.content.strip() for item in self.history):
+            raise ValueError("Choose a local model and enter a nonblank question.")
+        return self
 
 
-def decision_slots(request: RunRequest, summary: dict[str, Any]) -> dict[str, dict[str, str]]:
-    """Assign deterministic identifiers to available automatic sample and gene decisions."""
-    slots = {}
-    for parameter, value in request.thresholds.model_dump().items():
-        if value is not None or parameter in request.disabled or (parameter == "max_pct_mt" and not summary["mt_genes"]):
-            continue
-        for sample in (["*"] if parameter == "min_cells_per_gene" else sorted(summary["samples"])):
-            slots[f"decision_{len(slots) + 1:03d}"] = {"sample": sample, "parameter": parameter, "unit": PARAMETERS[parameter][1]}
-    return slots
-
-
-def render_qc_code(request: RunRequest, summary: dict[str, Any], values: dict[str, float | None]) -> str:
-    """Bind exact decision-slot values and user settings into validated literal QC calls."""
-    slots = decision_slots(request, summary)
-    missing, unexpected = slots.keys() - values.keys(), values.keys() - slots.keys()
-    if missing or unexpected:
-        raise PolicyFormatError(f"Decision IDs must match decision_slots exactly; missing: {sorted(missing)}, unexpected: {sorted(unexpected)}.")
-    samples = sorted(summary["samples"])
-    cell_values = {sample: {key: getattr(request.thresholds, key) for key in CELL_FIELDS} for sample in samples}
-    min_cells = request.thresholds.min_cells_per_gene
-    for identifier, slot in slots.items():
-        value = values[identifier]
-        if value is not None:
-            if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
-                raise ValueError(f"{identifier} requires a finite non-negative number or null.")
-            if slot["parameter"] in {"min_genes", "max_genes", "min_cells_per_gene"}:
-                if value != int(value):
-                    raise ValueError(f"{identifier} requires a whole-number threshold or null.")
-                value = int(value)
-            else:
-                value = float(value) if value else 0.0
-        if slot["parameter"] == "min_cells_per_gene":
-            min_cells = value
-        else:
-            cell_values[slot["sample"]][slot["parameter"]] = value
-    lines = [f"qc.apply_sample({sample!r}, " + ", ".join(f"{key}={value!r}" for key, value in parameters.items()) + ")" for sample, parameters in cell_values.items()]
-    lines.append(f"qc.filter_genes(min_cells={min_cells!r})")
+def render_qc_code(request: RunRequest, summary: dict[str, Any], sample_values: dict[str, dict[str, int | float | None]]) -> str:
+    """Render curated calls with exact sample coverage and fixed settings preserved."""
+    if set(sample_values) != set(summary["samples"]):
+        raise ValueError("Filtering settings must cover every sample exactly once.")
+    lines = [f"qc.apply_sample({sample!r}, " + ", ".join(f"{key}={values[key]!r}" for key in CELL_FIELDS) + ")" for sample, values in sorted(sample_values.items())]
+    lines.append(f"qc.filter_genes(min_cells={request.thresholds.min_cells_per_gene!r})")
     code = "\n".join(lines) + "\n"
-    validate_code(code, samples, request.thresholds, summary["mt_genes"] > 0, request.disabled)
+    validate_code(code, list(summary["samples"]), request.thresholds, summary["mt_genes"] > 0, request.disabled)
     return code
 
 
@@ -290,9 +151,9 @@ def validate_code(code: str, samples: list[str], fixed: Thresholds, mt_available
                     raise ValueError("Gene-count thresholds must be integers.")
                 locked = getattr(fixed, key)
                 if locked is not None and locked != value:
-                    raise ValueError(f"The model changed the user-specified {key}.")
+                    raise ValueError(f"The filtering code changed the user-specified {key}.")
                 if key in disabled and value is not None:
-                    raise ValueError(f"The model enabled the disabled {key}.")
+                    raise ValueError(f"The filtering code enabled the disabled {key}.")
             Thresholds(**values)
             if not mt_available and values["max_pct_mt"] is not None:
                 raise ValueError("No mitochondrial genes matched; disable mitochondrial filtering or correct the prefix.")
@@ -304,9 +165,9 @@ def validate_code(code: str, samples: list[str], fixed: Thresholds, mt_available
             if value is not None and (type(value) is not int or value < 1):
                 raise ValueError("Gene prevalence must be a positive integer or None.")
             if fixed.min_cells_per_gene is not None and fixed.min_cells_per_gene != value:
-                raise ValueError("The model changed the user-specified gene filter.")
+                raise ValueError("The filtering code changed the user-specified gene filter.")
             if "min_cells_per_gene" in disabled and value is not None:
-                raise ValueError("The model enabled the disabled gene filter.")
+                raise ValueError("The filtering code enabled the disabled gene filter.")
             plan["min_cells"] = value
         else:
             raise ValueError("Unknown QC template operation.")

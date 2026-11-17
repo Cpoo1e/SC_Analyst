@@ -1,4 +1,4 @@
-"""Checks for the deliberately restricted generated-code contract."""
+"""Checks for the deliberately restricted saved filtering-code contract."""
 
 import unittest
 
@@ -21,7 +21,7 @@ class CodeContractTests(unittest.TestCase):
                 validate_code(code, ["a"], Thresholds(), True)
 
     def test_locked_and_disabled_values(self) -> None:
-        """Prevent the model from changing fixed values or enabling disabled filters."""
+        """Prevent saved code from changing fixed values or enabling disabled filters."""
         with self.assertRaises(ValueError):
             validate_code(script(), ["a"], Thresholds(min_genes=2), True)
         with self.assertRaises(ValueError):

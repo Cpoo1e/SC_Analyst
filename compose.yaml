@@ -12,7 +12,7 @@ services:
   app:
     build: .
     environment:
-      SC_LLM_CONTEXT: ${SC_LLM_CONTEXT:-16384}
+      SC_LLM_CONTEXT: ${SC_LLM_CONTEXT:-8192}
     volumes:
       - ./data:/data:ro
       - runs:/runs
@@ -22,10 +22,10 @@ services:
       - /tmp:mode=1777
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    depends_on: [ollama]
     restart: unless-stopped
   ollama:
     image: ollama/ollama:latest
+    profiles: [assistant]
     environment:
       OLLAMA_NO_CLOUD: "1"
       OLLAMA_HOST: "0.0.0.0:11434"

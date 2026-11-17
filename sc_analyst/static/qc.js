@@ -7,7 +7,7 @@ const percent = (part, whole) => part === null || part === undefined || !whole ?
 const empty = (text) => `<p class="empty-state">${escapeHtml(text)}</p>`;
 const names = {n_genes: "Detected genes / cell", total_counts: "Counts / cell", pct_mt: "Mitochondrial %", pct_ribo: "Ribosomal %", pct_hb: "Haemoglobin %"};
 const ruleNames = {min_genes: "Low detected-gene count", max_genes: "High detected-gene count", min_counts: "Low total count", max_counts: "High total count", max_pct_mt: "High mitochondrial fraction", min_cells_per_gene: "Low gene prevalence"};
-const stages = {import: "Import counts", metrics: "QC metrics", plan: "Threshold decisions", preview: "Filtering preview", export: "Export results"};
+const stages = {import: "Import counts", metrics: "QC metrics", plan: "Build QC rules", preview: "Filtering preview", export: "Export results"};
 const runId = location.pathname.split("/").filter(Boolean).at(-1);
 let run = null;
 let report = null;
@@ -16,6 +16,11 @@ let offset = 0;
 let hasMore = false;
 let busy = false;
 let tableRequest = 0;
+let settingsLoaded = false;
+let revising = false;
+let adviceBusy = false;
+let adviceVersion = 0;
+let adviceHistory = [];
 
 function message(text = "") {
   $("message").textContent = text;
@@ -59,28 +64,45 @@ function renderRun() {
   $("stages").innerHTML = Object.entries(stages).map(([key, label]) => `<div class="stage ${run.completed.includes(key) ? "done" : run.stage === key ? "running" : ""}">${run.completed.includes(key) ? "✓ " : ""}${label}</div>`).join("");
   const review = run.decision?.requires_review && run.completed.includes("plan") && !run.completed.includes("preview");
   const noFilters = run.resolved_thresholds && run.resolved_thresholds.min_cells === null && Object.values(run.resolved_thresholds.samples).every((bounds) => Object.values(bounds).every((value) => value === null));
-  const checkpoint = noFilters ? "No QC filters were selected. Continuing retains every input cell and gene. Review the decisions below or create a revision to replan; Continue does not ask the model to reconsider." : review ? "The QC policy needs review. Check the specific unresolved decisions and next steps below. Revise to replan, or continue using the saved policy." : run.completed.includes("preview") ? "Filtering preview is ready. Review the retained cells and genes, then export." : run.completed.includes("metrics") ? "Metrics are ready. Continue to generate threshold decisions and preview filtering." : "Import and metric calculations must complete before QC diagnostics are available.";
+  const checkpoint = noFilters ? "No QC filters will be applied. Continuing retains every input cell and gene. Set rules below and preview a revision to change the policy." : review ? "The QC policy needs review. Check its recorded warnings or legacy questions below. A revision uses your selected rules." : run.completed.includes("preview") ? "Filtering preview is ready. Review the retained cells and genes, then export." : run.completed.includes("metrics") ? "Metrics are ready. Set filtering rules below and preview a revision, or continue with the saved settings." : "Import and metric calculations must complete before QC diagnostics are available.";
   const started = run.events.filter((event) => event.event === "started" && event.stage === run.stage).at(-1);
-  const elapsed = (started ? ` · ${Math.floor((Date.now() - Date.parse(started.at)) / 1000)} seconds` : "") + (run.planner_progress ? ` · step ${run.planner_progress.step}: ${run.planner_progress.detail}` : "");
+  const elapsed = started ? ` · ${Math.floor((Date.now() - Date.parse(started.at)) / 1000)} seconds` : "";
   $("progress-detail").textContent = run.error || (run.status === "paused" ? checkpoint : run.status === "pause_requested" ? "Pause requested: finishing the current stage and saving a checkpoint." : run.status === "completed" ? noFilters ? "QC assessment complete. No filters were applied; the exported counts are unchanged." : "QC complete. Filtered counts and reports are available below." : run.stage ? `${stages[run.stage]}${elapsed}` : run.status);
   $("resume").textContent = run.status === "failed" ? "Retry from checkpoint" : noFilters ? run.completed.includes("preview") ? "Export unchanged counts" : "Continue without filtering" : review ? "Continue with saved policy" : run.completed.includes("preview") ? "Export filtered counts" : run.completed.includes("metrics") ? "Continue to threshold decisions" : "Resume saved settings";
-  $("resume").disabled = !["paused", "failed"].includes(run.status);
+  const needsRevision = !run.qc_engine_version && !run.completed.includes("plan");
+  $("resume").disabled = needsRevision || !["paused", "failed"].includes(run.status);
+  if (needsRevision) {
+    $("resume").textContent = "Create revision to choose filters";
+    $("progress-detail").textContent = "This legacy run predates the current QC engine. Review the explicit rules below and preview a revision; old Auto settings are not carried forward.";
+  }
+  if (run.preview?.empty_result) {
+    $("resume").disabled = true;
+    $("resume").textContent = "Revise filters before exporting";
+    $("progress-detail").textContent = "These filters leave no cells or genes. Adjust the rules below and preview a revision.";
+  }
+  if (!settingsLoaded) { fillThresholdSettings(run.request); settingsLoaded = true; }
+  $("preview-settings").disabled = revising || !run.completed.includes("metrics") || ["running", "pause_requested", "cancelling"].includes(run.status);
+  $("ask-advice").disabled = adviceBusy || !run.completed.includes("metrics") || !$("advice-model").value;
+  $("load-advice-models").disabled = adviceBusy;
+  $("advice-model").disabled = adviceBusy;
+  $("clear-advice").disabled = adviceBusy;
   $("pause").disabled = run.status !== "running";
   $("cancel").disabled = !["running", "pause_requested"].includes(run.status);
   updateRecordControls();
-  $("explanation").textContent = run.decision?.explanation || "The local model has not made threshold decisions yet. If paused after metrics, continue using the button above.";
-  $("methodology").textContent = run.decision?.methodology || "Method assessment will appear after the local planner has inspected the available evidence.";
+  $("explanation").textContent = run.decision?.explanation || "Choose explicit values, adaptive per-sample rules or no filtering. QC does not require a model.";
+  $("methodology").textContent = run.decision?.methodology || "Cell rules use input metrics, followed by the optional gene-prevalence filter across retained cells. Preview the measured effect before exporting.";
   $("dataset-context").textContent = JSON.stringify(run.request.dataset_context || {}, null, 2);
   $("evidence-trace").textContent = JSON.stringify((run.decision?.attempts || []).filter((attempt) => attempt.tool_result || attempt.candidate_preview).map(({action, arguments: args, tool_result, candidate_preview}) => ({action: action || "preview_candidate_policy", arguments: args || {}, result: tool_result || candidate_preview})), null, 2);
+  $("legacy-evidence").hidden = !run.decision?.attempts?.length;
   $("information-requests").replaceChildren();
-  for (const question of run.decision?.information_requests || []) {
+  for (const question of [...(run.decision?.warnings || []), ...(run.decision?.information_requests || [])]) {
     const item = document.createElement("p"); item.className = "warning"; item.textContent = question; $("information-requests").append(item);
   }
   if (review && (run.decision.rationales || []).some((item) => ["investigate", "insufficient_evidence"].includes(item.method) && !(item.missing_information || []).length)) {
     const item = document.createElement("p"); item.className = "warning"; item.textContent = "This saved policy requested investigation without a specific next step. Create a revision to replan; continuing will not resolve that investigation."; $("information-requests").append(item);
   }
   $("script").textContent = run.code || "Filtering code has not been generated yet.";
-  $("model-details").textContent = run.decision?.model ? `Local model: ${run.decision.model.name} · digest: ${run.decision.model.digest || "not provided"} · template: ${run.decision.template_version}` : run.decision ? "Manual thresholds; no model inference was required." : "Model decisions are pending.";
+  $("model-details").textContent = run.decision?.engine ? `QC engine: ${run.decision.engine} · template: ${run.decision.template_version} · no model inference` : run.decision?.model ? `Legacy local-model policy: ${run.decision.model.name} · template: ${run.decision.template_version}` : "Curated QC rules; optional advice is separate from analysis.";
   $("files").replaceChildren();
   for (const artifact of run.artifacts) {
     const link = document.createElement("a");
@@ -140,6 +162,7 @@ function renderDecisions() {
 
 function renderReport() {
   $("warnings").innerHTML = (run.metrics?.warnings || []).map((warning) => `<p class="warning">${escapeHtml(warning)}</p>`).join("");
+  if (!run.qc_engine_version) $("warnings").innerHTML += '<p class="warning">Legacy run: any recorded model explanations are unverified. Review all filtering modes when creating a revision; unset Auto choices become Off.</p>';
   if (!report) {
     $("stats").innerHTML = empty("No metrics checkpoint yet. This page will update as the analysis progresses.");
     for (const id of ["thresholds-report", "metric-charts", "reason-summary", "gene-groups", "annotation-summary", "coverage"]) $(id).innerHTML = empty("Available after the corresponding QC checkpoint.");
@@ -170,7 +193,7 @@ function renderReport() {
   $("removed-genes").innerHTML = report.filtered ? table(["Gene ID", "Symbol", "Input counts", "Detecting cells before", "After cell filtering"], report.top_removed_genes.map((gene) => [gene.gene_id, gene.symbol, number(gene.input_counts), number(gene.cells_before), number(gene.cells_after_cell_filter)])) : empty("Removed genes will be listed after the filtering preview.");
   $("abundant-genes").innerHTML = table(["Gene ID", "Symbol", "Input counts", "% of all input counts"], report.top_expressed_genes.map((gene) => [gene.gene_id, gene.symbol, number(gene.counts), number(gene.fraction_pct) + "%"]));
   $("annotation-summary").innerHTML = report.annotations.length ? table(["Metadata column", "Sample", "Supplied label", "Input cells", "Retained", "Removed", "% retained"], report.annotations.map((item) => [item.column, item.sample, item.label, number(item.before), number(item.retained), number(item.removed), percent(item.retained, item.before)])) : empty("No supported cell-type annotations were supplied. Supply a cell_type, celltype, cell_type_annotation or annotation column in cell metadata to inspect removal by existing labels. No identities are inferred.");
-  $("coverage").innerHTML = table(["Assessment", "Status"], [["Raw-count and identifier validation", "Performed at import; integer-like values cannot prove biological rawness"], ["Zero-count input cells", number(totals.zero_count_cells)], ["Unexpressed input genes", number(totals.unexpressed_genes)], ["Counts removed with cells", number(totals.counts_removed_with_cells)], ["Counts removed with gene filtering", number(totals.counts_removed_with_genes)], ["Mitochondrial symbol matching", `${run.metrics.mt_genes} matching genes · prefix ${run.request.mt_prefix || "disabled"}`], ["Ribosomal pattern", "Whole uppercase symbols: RPS/RPL + digits + optional single-letter suffix; RPLP0–2; RPSA. Not exhaustive."], ["Haemoglobin pattern", "Explicit human/mouse symbol list; not exhaustive. See exact matching rules below."], ["Doublet detection", "Not assessed"], ["Ambient RNA correction", "Not assessed"], ["Empty-droplet calling", "Not assessed; the PBMC3K filtered matrix already contains called cell barcodes"], ["Biological cell-type inference", "Not assessed"], ["Automatic model rationale", "Recorded interpretation; not independently validated"]]);
+  $("coverage").innerHTML = table(["Assessment", "Status"], [["Raw-count and identifier validation", "Performed at import; integer-like values cannot prove biological rawness"], ["Zero-count input cells", number(totals.zero_count_cells)], ["Unexpressed input genes", number(totals.unexpressed_genes)], ["Counts removed with cells", number(totals.counts_removed_with_cells)], ["Counts removed with gene filtering", number(totals.counts_removed_with_genes)], ["Mitochondrial symbol matching", `${run.metrics.mt_genes} matching genes · prefix ${run.request.mt_prefix || "disabled"}`], ["Ribosomal pattern", "Whole uppercase symbols: RPS/RPL + digits + optional single-letter suffix; RPLP0–2; RPSA. Not exhaustive."], ["Haemoglobin pattern", "Explicit human/mouse symbol list; not exhaustive. See exact matching rules below."], ["Doublet detection", "Not assessed"], ["Ambient RNA correction", "Not assessed"], ["Empty-droplet calling", "Not assessed; use already cell-called counts where appropriate"], ["Biological cell-type inference", "Not assessed"], ["Optional local advice", "Read-only interpretation; does not change this analysis"]]);
   $("report-notes").replaceChildren();
   $("gene-rules").textContent = JSON.stringify(report.gene_group_rules || {}, null, 2);
   for (const note of report.notes) { const item = document.createElement("li"); item.textContent = note; $("report-notes").append(item); }
@@ -225,10 +248,66 @@ for (const action of ["pause", "resume", "cancel"]) $(action).addEventListener("
   try { message(); await api(`/api/runs/${runId}/${action}`, {}); await refresh(); }
   catch (error) { message(error.message); }
 });
-$("sample-select").addEventListener("change", renderDistributions);
+$("sample-select").addEventListener("change", () => { renderDistributions(); clearAdvice(); });
 $("record-filters").addEventListener("submit", (event) => { event.preventDefault(); offset = 0; loadRecords().catch((error) => message(error.message)); });
 $("previous-records").addEventListener("click", () => { offset = Math.max(0, offset - 50); loadRecords().catch((error) => message(error.message)); });
 $("next-records").addEventListener("click", () => { if (hasMore) offset += 50; loadRecords().catch((error) => message(error.message)); });
 $("record-kind").addEventListener("change", updateRecordControls);
+function clearAdvice() {
+  adviceVersion++;
+  adviceHistory = [];
+  $("advice-messages").replaceChildren();
+  $("advice-status").textContent = "Chat cleared. New questions use the selected sample and latest saved checkpoint.";
+}
+
+$("qc-settings").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (revising) return;
+  revising = true;
+  renderRun();
+  try {
+    message();
+    const revision = await api(`/api/runs/${runId}/revise`, {...run.request, model: null, ...thresholdSettings(), pause_after_metrics: false, pause_after_preview: true});
+    location.assign(`/qc/${revision.id}`);
+  } catch (error) { message(error.message); }
+  finally { revising = false; renderRun(); }
+});
+$("load-advice-models").addEventListener("click", async () => {
+  try {
+    const result = await api("/api/models");
+    $("advice-model").replaceChildren(new Option("Select a model for advice", ""));
+    for (const model of result.models) $("advice-model").add(new Option(model.name, model.name));
+    $("advice-status").textContent = result.error || (result.models.length ? "Choose a model to enable optional chat." : "No local models installed. See README for optional adviser setup.");
+  } catch (error) { $("advice-status").textContent = error.message; }
+  renderRun();
+});
+$("advice-model").addEventListener("change", () => { clearAdvice(); renderRun(); });
+$("clear-advice").addEventListener("click", clearAdvice);
+$("advice-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (adviceBusy) return;
+  const question = $("advice-question").value.trim();
+  if (!question) return;
+  const version = adviceVersion;
+  adviceBusy = true;
+  renderRun();
+  $("advice-status").textContent = "Waiting for local advice. QC controls and saved results remain available.";
+  const userLine = document.createElement("p");
+  userLine.className = "advice-message"; userLine.textContent = "You: " + question;
+  $("advice-messages").append(userLine);
+  try {
+    const result = await api(`/api/runs/${runId}/qc/advice`, {model: $("advice-model").value, sample: $("sample-select").value, question, history: adviceHistory.slice(-6)});
+    if (version !== adviceVersion) return;
+    const answer = document.createElement("p");
+    answer.className = "advice-message"; answer.textContent = "Adviser: " + result.answer;
+    $("advice-messages").append(answer);
+    adviceHistory.push({role: "user", content: question}, {role: "assistant", content: result.answer.slice(0, 6000)});
+    adviceHistory = adviceHistory.slice(-6);
+    $("advice-question").value = "";
+    $("advice-status").textContent = `${result.model.name} · sample ${result.sample} · ${result.checkpoint} checkpoint. Advice has not changed any settings.`;
+  } catch (error) { if (version === adviceVersion) $("advice-status").textContent = error.message; }
+  finally { adviceBusy = false; renderRun(); }
+});
+renderThresholdControls();
 refresh();
 setInterval(() => { if (!document.hidden) refresh(); }, 2500);

@@ -2,6 +2,7 @@
 
 import os
 import re
+from copy import deepcopy
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -14,8 +15,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from sc_analyst.contracts import RunRequest, validate_code
-from sc_analyst.llm import local_models
+from sc_analyst.contracts import AdviceRequest, RunRequest, validate_code
+from sc_analyst.llm import ask_adviser, local_models
 from sc_analyst.runs import RunManager
 from sc_analyst.reporting import build_report, threshold_rows
 from sc_analyst.storage import STAGES, read_json
@@ -107,8 +108,6 @@ def get_run(run_id: str) -> dict[str, Any]:
     """Return progress and saved scientific summaries for one run."""
     manifest = jobs().get(run_id)
     path = jobs().path(run_id)
-    if manifest["stage"] == "plan" and (path / "planner_progress.json").exists():
-        manifest["planner_progress"] = read_json(path / "planner_progress.json")
     for stage in ("metrics", "preview"):
         if stage in manifest["completed"]:
             manifest[stage] = read_json(path / stage / "summary.json")
@@ -116,7 +115,7 @@ def get_run(run_id: str) -> dict[str, Any]:
         manifest["decision"] = read_json(path / "plan" / "decision.json")
         code = (path / "plan" / "generated_qc.py").read_text(encoding="utf-8")
         manifest["code"] = code
-        manifest["resolved_thresholds"] = validate_code(code, list(manifest["metrics"]["samples"]), RunRequest.model_validate(manifest["request"]).thresholds, manifest["metrics"]["mt_genes"] > 0, manifest["request"]["disabled"])
+        manifest["resolved_thresholds"] = validate_code(code, list(manifest["metrics"]["samples"]), RunRequest.model_validate(manifest["request"]).thresholds, manifest["metrics"]["mt_genes"] > 0, manifest["request"].get("disabled", []))
     manifest["artifacts"] = [f"{stage}/{file.name}" for stage in STAGES if stage in manifest["completed"] for file in (path / stage).iterdir() if file.is_file()]
     return manifest
 
@@ -171,6 +170,29 @@ def qc_report(run_id: str) -> dict[str, Any]:
     if "thresholds" not in report and "resolved_thresholds" in manifest:
         report["thresholds"] = threshold_rows(manifest["resolved_thresholds"], manifest["request"], manifest["decision"], mt_available=manifest["metrics"]["mt_genes"] > 0)
     return {"report": report, "run": manifest}
+
+
+@app.post("/api/runs/{run_id}/qc/advice")
+def qc_advice(run_id: str, request: AdviceRequest) -> dict[str, Any]:
+    """Supply read-only measured context to optional chat without entering the run coordinator."""
+    snapshot = qc_report(run_id)
+    report = snapshot["report"]
+    manifest = snapshot["run"]
+    if report is None:
+        raise ValueError("Calculate QC metrics before asking about this run.")
+    if request.sample not in report["samples"]:
+        raise ValueError("Select a sample present in the saved QC report.")
+    context = {"checkpoint": "preview" if report["filtered"] else "metrics", "run_status": manifest["status"], "sample": request.sample, "dataset_context": manifest["request"].get("dataset_context", {}), "sample_metrics": deepcopy(report["samples"][request.sample]), "totals_all_samples": report["totals"], "metric_availability": report.get("metric_availability", {}), "thresholds": [row for row in report.get("thresholds", []) if row["sample"] in {request.sample, "All retained cells"}], "warnings": manifest["metrics"].get("warnings", []) + report.get("flags", []), "limitations": report["notes"]}
+    context["selected_settings"] = {key: manifest["request"].get(key) for key in ("thresholds", "adaptive", "mad_multiplier", "mad_transform")}
+    context["available_methods"] = "Off, explicit Value, or user-selected per-sample median +/- multiplier times unscaled MAD. Counts/genes optionally use log1p and back-transformation; mitochondrial percentage is untransformed. Bounds are inclusive, gene bounds round outward, and zero MAD leaves the bound unset. Gene prevalence uses retained cells."
+    for metric in context["sample_metrics"]["metrics"].values():
+        for phase in ("before", "after"):
+            if metric.get(phase):
+                metric[phase] = {key: value for key, value in metric[phase].items() if key != "histogram"}
+    try:
+        return ask_adviser(request, context)
+    except OSError as error:
+        raise HTTPException(503, "Local advice is unavailable. QC results and controls remain available.") from error
 
 
 @app.get("/api/runs/{run_id}/qc/table")

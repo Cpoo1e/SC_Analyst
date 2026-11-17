@@ -10,8 +10,8 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 
-from sc_analyst.contracts import RunRequest, TEMPLATE_VERSION, validate_code
-from sc_analyst.llm import TEMPLATE, make_plan
+from sc_analyst.contracts import QC_ENGINE_VERSION, RunRequest, TEMPLATE_VERSION, validate_code
+from sc_analyst.qc import TEMPLATE, build_policy
 from sc_analyst.reporting import METRICS, build_report, html_report, threshold_rows
 from sc_analyst.science import FilterContext, calculate_metrics, execute_filters, prepare_counts, sha256
 from sc_analyst.storage import environment, read_json, seal_checkpoint, write_json
@@ -75,7 +75,9 @@ def run_stage(run: Path, stage: str) -> None:
         write_json(work / "summary.json", summary)
         write_json(work / "report.json", build_report(cells, genes, summary["mt_genes"] > 0))
     elif stage == "plan":
-        code, provenance = make_plan(request, read_json(run / "metrics" / "summary.json"), work / "attempts.json", run)
+        if manifest.get("qc_engine_version") != QC_ENGINE_VERSION:
+            raise ValueError("Create a revision of this legacy run to choose explicit QC settings.")
+        code, provenance = build_policy(request, read_json(run / "metrics" / "summary.json"), read_cells(run / "metrics" / "cells.tsv"))
         (work / "generated_qc.py").write_text(code, encoding="utf-8")
         (work / "template.py.txt").write_text(TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8")
         write_json(work / "decision.json", {"template_version": TEMPLATE_VERSION, "template_sha256": sha256(TEMPLATE), **provenance})

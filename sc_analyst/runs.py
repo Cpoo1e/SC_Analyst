@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from sc_analyst.contracts import RunRequest, TEMPLATE_VERSION
+from sc_analyst.contracts import QC_ENGINE_VERSION, RunRequest, TEMPLATE_VERSION
 from sc_analyst.storage import STAGES, environment, now, read_json, verify_checkpoint, write_json
 
 
@@ -56,6 +56,8 @@ class RunManager:
 
     def create(self, request: RunRequest, parent_id: str | None = None) -> dict[str, Any]:
         """Create a revision, reusing compatible immutable import and metric artifacts."""
+        if request.model is not None:
+            raise ValueError("New QC runs do not use model-based Auto settings. Refresh the page and choose explicit rules; local advice is separate.")
         with self.lock:
             if self.active is not None:
                 raise ValueError("Pause or finish the active analysis before starting another run.")
@@ -64,7 +66,7 @@ class RunManager:
             run_id = uuid4().hex
             path = self.root / run_id
             path.mkdir()
-            manifest: dict[str, Any] = {"id": run_id, "parent_id": parent_id, "created_at": now(), "request": request.model_dump(), "template_version": TEMPLATE_VERSION, "environment": environment(), "status": "paused", "stage": None, "completed": [], "error": None, "pause_reason": None, "events": []}
+            manifest: dict[str, Any] = {"id": run_id, "parent_id": parent_id, "created_at": now(), "request": request.model_dump(), "template_version": TEMPLATE_VERSION, "qc_engine_version": QC_ENGINE_VERSION, "environment": environment(), "status": "paused", "stage": None, "completed": [], "error": None, "pause_reason": None, "events": []}
             if parent_id:
                 parent = self.path(parent_id)
                 original = read_json(parent / "run.json")
@@ -95,6 +97,10 @@ class RunManager:
             manifest = read_json(path / "run.json")
             if manifest["status"] not in {"paused", "failed"}:
                 raise ValueError("Only paused or failed jobs can resume; revise completed jobs.")
+            if manifest.get("qc_engine_version") != QC_ENGINE_VERSION and "plan" not in manifest["completed"]:
+                raise ValueError("This run uses the retired QC workflow. Create a revision to choose explicit QC settings.")
+            if "preview" in manifest["completed"] and read_json(path / "preview" / "summary.json").get("empty_result"):
+                raise ValueError("These filters leave no cells or genes. Create a revision before exporting.")
             manifest.update(status="running", error=None, pause_reason=None)
             self.save(path, manifest)
             self.active = run_id
@@ -173,9 +179,10 @@ class RunManager:
                     request = manifest["request"]
                     decision = read_json(path / "plan" / "decision.json") if stage == "plan" else {}
                     decision_review = decision.get("requires_review", False)
-                    pause = decision_review or manifest["status"] == "pause_requested" or (stage == "metrics" and request["pause_after_metrics"]) or (stage == "preview" and request["pause_after_preview"])
+                    empty_preview = stage == "preview" and read_json(path / "preview" / "summary.json").get("empty_result", False)
+                    pause = empty_preview or decision_review or manifest["status"] == "pause_requested" or (stage == "metrics" and request["pause_after_metrics"]) or (stage == "preview" and request["pause_after_preview"])
                     if pause and stage != "export":
-                        reason = "No QC filters were selected. Continuing retains all cells and genes; create a revision to change the policy." if decision.get("no_filters_selected") else "The QC policy needs review. Check its specific unresolved decisions and next steps; resume uses the saved policy, while revisions replan." if decision_review else f"Checkpoint saved after {stage}."
+                        reason = "These filters leave no cells or genes. Create a revision before exporting." if empty_preview else "No QC filters will be applied. Continuing retains all cells and genes; create a revision to change the policy." if decision.get("no_filters_selected") else "The QC policy needs review. Check its recorded warnings or legacy questions; revise settings to change the policy." if decision_review else f"Checkpoint saved after {stage}."
                         manifest.update(status="paused", stage=None, pause_reason=reason)
                     self.save(path, manifest)
                     if pause and stage != "export":

@@ -42,15 +42,19 @@ def distribution(values: np.ndarray, edges: np.ndarray | None = None) -> dict[st
 def threshold_rows(plan: dict[str, Any], request: dict[str, Any], decision: dict[str, Any], cells: pd.DataFrame | None = None, mt_available: bool = True) -> list[dict[str, Any]]:
     """Explain resolved rule provenance, evidence and overlapping exclusion counts."""
     rationales = {(item["sample"], item["parameter"]): item["rationale"] for item in decision.get("rationales", [])}
+    structured = {(item["sample"], item["parameter"]): item for item in decision.get("rationales", [])}
+    sources = {"manual": "User value", "disabled": "No filter", "adaptive_mad": "Adaptive MAD"}
     rows = []
     for sample, values in plan["samples"].items():
         frame = cells[cells["sample"].eq(sample)] if cells is not None else None
         for parameter, (metric, operator, label) in RULES.items():
             value = values[parameter]
             source = "User disabled" if parameter in request.get("disabled", []) else "User value" if request["thresholds"].get(parameter) is not None else "Local LLM"
+            if decision.get("engine"):
+                source = sources[structured[(sample, parameter)]["method"]]
             if parameter == "max_pct_mt" and not mt_available and source == "Local LLM":
                 source = "Unavailable / disabled"
-            reason = rationales.get((sample, parameter)) if source == "Local LLM" else "Explicit user setting; the model cannot override it."
+            reason = rationales.get((sample, parameter)) if source == "Local LLM" or decision.get("engine") else "Explicit user setting."
             if source == "Unavailable / disabled":
                 reason = "Mitochondrial filtering is unavailable or disabled. Check matching gene symbols and the configured prefix."
             if reason is None:
@@ -62,8 +66,9 @@ def threshold_rows(plan: dict[str, Any], request: dict[str, Any], decision: dict
             rows.append({"sample": sample, "parameter": parameter, "label": label, "metric": metric, "operator": operator, "value": value, "source": source, "rationale": reason, "failed_cells": int(failed.sum()) if failed is not None else None, "unique_failures": unique, "sample_cells": len(frame) if frame is not None else None, "input_median": float(frame[metric].median()) if frame is not None else None})
     parameter = "min_cells_per_gene"
     source = "User disabled" if parameter in request.get("disabled", []) else "User value" if request["thresholds"].get(parameter) is not None else "Local LLM"
+    if decision.get("engine"):
+        source = sources[structured[("*", parameter)]["method"]]
     rows.append({"sample": "All retained cells", "parameter": parameter, "label": "Low gene prevalence", "value": plan["min_cells"], "operator": "<", "source": source, "rationale": rationales.get(("*", parameter), "Explicit user setting." if source != "Local LLM" else "No per-threshold rationale saved; see the model explanation."), "failed_cells": None, "failed_genes": None, "unique_failures": None, "sample_cells": None, "input_median": None})
-    structured = {(item["sample"], item["parameter"]): item for item in decision.get("rationales", [])}
     for row in rows:
         key = ("*" if row["parameter"] == "min_cells_per_gene" else row["sample"], row["parameter"])
         item = structured.get(key, {})

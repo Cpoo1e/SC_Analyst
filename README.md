@@ -1,59 +1,74 @@
 # SC_Analyst
 
-Local scRNA-seq quality control with a browser interface and selectable local LLM policy planning. Initial implementation; not yet scientifically validated.
+Local scRNA-seq quality control with a browser interface, reproducible filtering rules and optional local AI advice. The QC workflow runs without an LLM.
 
-See [handover.md](handover.md) for the architecture, operating procedures, data contracts and maintenance notes.
+See [handover.md](handover.md) for architecture, contracts, persistence and maintenance details.
 
 ## Start locally
 
-Requires Docker Compose. Put count matrices in a `data` folder beside `compose.yaml`; inputs are mounted read-only. Paths entered in the interface are relative to that folder.
+Requires Docker Compose. Put count matrices under the repository's `data` folder; the app mounts inputs read-only.
 
-1. Build with `docker compose build` (requires internet for dependencies).
-2. Optionally download a model: set the `MODEL` environment variable to an Ollama model name, then run `docker compose --profile setup run --rm model-download`. Stop the normal Ollama service before updating its shared model volume.
-3. Run `docker compose up -d gateway` and open **[SC_Analyst](http://127.0.0.1:8000/)** on the same computer. <http://localhost:8000/> is an alternative address.
+```powershell
+cd D:\Coding_Projects\sc_ana
+docker compose up -d --build --force-recreate gateway
+```
 
-Analysis and Ollama use an internal Docker network, with cloud features disabled and no external browser assets or telemetry. A local nginx gateway publishes the interface at `127.0.0.1:8000` through a separate bridge network; its only configured upstream is the app. The model-download service uses a separate network for explicit downloads. Analysis works offline after images and models are installed. The initial Compose configuration uses CPU inference; GPU configuration is not included.
+Open **[SC_Analyst](http://127.0.0.1:8000/)** on the same computer. [localhost:8000](http://localhost:8000/) is an alternative. Initial image builds require internet; installed images work offline. CPU analysis is the default.
+
+Ollama is optional, under the `assistant` Compose profile. If upgrading from the earlier app, stop an already running model service to free its memory: `docker compose --profile assistant stop ollama`. This preserves downloaded models.
 
 ## QC workflow
 
-Supports 10x MTX folders (including gzipped matrices), modern 10x HDF5, AnnData `.h5ad`, and cells-by-genes CSV/TSV. CSV/TSV needs a header with gene IDs and a first column containing cell IDs. Inputs must contain non-negative integer raw counts. For `.h5ad`, select the counts layer when `X` is normalised. Count-like validation cannot prove that a matrix is biologically raw.
+Supports 10x MTX folders (including gzipped files), modern 10x HDF5, AnnData `.h5ad`, and cells-by-genes CSV/TSV. CSV/TSV requires gene headers and a first column of cell IDs. Inputs must contain non-negative integer raw counts; choose the counts layer for an AnnData object whose `X` is normalized.
 
-Optional CSV/TSV metadata needs unique `cell_id` rows and a `sample` column matching every input cell exactly. Otherwise the `.h5ad` sample column is used, or all cells belong to `sample_1`. Mitochondrial matching uses `gene_symbols` when present, otherwise feature IDs; the prefix is configurable and case insensitive. Missing mitochondrial matches disable automatic mitochondrial filtering and produce a warning.
+Optional metadata needs unique `cell_id` rows and a `sample` column matching the input cells. Otherwise an AnnData sample column is used, or cells belong to `sample_1`. Mitochondrial matching uses gene symbols where available and a configurable, case-insensitive prefix.
 
-The workflow imports immutable counts, calculates per-cell/per-gene metrics, generates QC Python from a curated template, previews exclusions and exports filtered counts. Thresholds have Auto, Value and Off modes. Auto requires an installed local model; Value and Off are preserved during generation. Without a model, set every threshold to Value or Off.
+1. Start with metrics only, or select filtering rules. All rules initially start **Off**.
+2. Inspect the dedicated **QC report** after the default metrics pause.
+3. Set rules directly on that page and choose **Preview these filters in a revision**. The parent remains unchanged; compatible counts and metrics are reused.
+4. Review exclusions, per-sample retention and before/after diagnostics.
+5. Continue to export retained raw counts, reports and provenance.
 
-Supply species, tissue, whole-cell/single-nucleus preparation, assay and relevant notes at setup; unknown details can remain blank. The local QC planner can inspect histograms and metric associations, request verified quantiles or unscaled MAD bounds (identity/log1p), inspect gene prevalence, and preview candidate values before submitting a policy. These statistics are descriptive, not proof of poor quality or doublets. The v2 template has no numeric example cutoffs. Automatic decisions may return null/no filter, request investigation or identify missing context.
+| Mode | Behaviour |
+| --- | --- |
+| Off | No filter on that metric |
+| Value | Apply the explicit user-entered bound |
+| Adaptive | Calculate a separate statistical bound per sample; available for cell rules |
 
-Structured decisions must match executable values and units, cite known metric evidence, and match any claimed quantile/MAD bound to measured results. Gene-filter decisions use prevalence measured on the exact previewed candidate's retained cells. Narrative interpretations are still model-generated, not mechanically verified scientific conclusions. Prompts, context, local tool actions, evidence IDs, candidate impact and decisions are saved. The planner has a 16-response budget and stops after two validation failures; these are model-loop safeguards, not dataset-size limits. Missing information or investigation triggers a pause after planning even when ordinary automatic pauses are disabled. Add context in a revision, or explicitly continue the saved policy with unresolved filters disabled. No model is trained or fine-tuned by the app.
+Adaptive bounds use median ± multiplier × **unscaled MAD**. Counts and detected genes optionally use `log1p` and back-transformation; mitochondrial percentage stays untransformed. The editable multiplier starts at 5 and the counts/genes transform at `log1p`; these settings apply only to rules explicitly set to Adaptive. Gene-count bounds round outward, lower bounds stay nonnegative and percentages are capped at 100. Zero MAD, unavailable mitochondrial metrics or non-finite bounds leave that rule unset and pause for review. Contradictory bounds fail rather than being silently changed.
 
-Evidence actions and final policies use separate JSON schemas. Each action has typed arguments: metric queries use known sample names and available metrics, argument-free actions require `{}`, and previews require values for every decision ID. The app assigns fixed decision IDs and owns their sample, parameter and unit metadata. The model fills every ID with a value, method, evidence, reasoning and questions; extra IDs, missing IDs and duplicate JSON keys are rejected. The app binds these values into the QC template for both preview and execution, so the model does not repeat thresholds in Python. `finish` requests a separate complete policy; null is allowed for thresholds, not the policy object. Malformed responses receive targeted repair instructions naming the action and invalid fields. Failed planning can retry from saved import/metric checkpoints; existing reports remain viewable.
+Cell rules act on input metrics; gene prevalence is calculated across retained cells afterward. A minimum cells/gene value of 1 removes unexpressed genes among those retained cells. Bounds are inclusive. Statistical outliers do not prove poor quality or doublets; review measured effects and biological context.
 
-At `finish`, the model proposes a reasoned policy with freely chosen automatic values; exploratory previews do not lock those choices. The app previews changed proposals automatically and asks the model to review the actual exclusions, revise ineffective choices or confirm the previewed values. Numeric decisions require a citation for their sample/metric; gene citations must match that preview's retained-cell population. Quantile/MAD claims must match measured facts. Once the model confirms previewed values, citation repairs use a schema coupling the value, method, percentile and eligible evidence. Unchanged previews reuse their results and fact IDs. The generation API enforces the full schema; policy messages avoid duplicating it.
+The report includes rule sources, formulas and measurements, overlapping/unique failures, exact exclusion combinations, cell/gene/count retention, distributions, gene groups, supplied cell-type labels, searchable records and artifact downloads. Final cell metrics are recalculated after gene filtering; cell rules are not reapplied to those recalculated values.
 
-Investigative or insufficient-evidence decisions must name a specific question or next step. Recognized context labels (`species`, `tissue`, `preparation`, `assay`) are expanded into explicit questions; bare QC parameter names and vague placeholders are rejected. Questions remain unresolved and force review; no answers or thresholds are invented. An automatic policy selecting no filters also pauses for review and clearly offers **Continue without filtering**. Continuing applies the saved policy and can export unchanged counts; it does not ask the model to reconsider. To supply context or change decisions, create a revision. Older saved policies are preserved and display the same no-filter warning.
+Pause takes effect at a stage boundary. Continue uses saved settings; changes create revisions. Only one scientific job runs at a time. A no-filter policy is clearly labelled and can export unchanged counts. An empty preview always pauses and requires a revision before export, even when ordinary automatic pauses are disabled.
 
-The planner requests a 16,384-token model context window for evidence/tool exchanges; larger windows use more memory. Set `SC_LLM_CONTEXT` before starting Compose to change this (minimum 4,096), subject to the selected model and available RAM. The requested inference options are saved with model provenance.
+**Legacy runs:** reports and completed policies remain readable. An unfinished run from the compulsory LLM planner requires a revision. Review all rules: old unset Auto choices appear as Off and are never silently resumed as a new QC policy.
 
-Each run has a dedicated **Open QC report** page at `/qc/<run-id>`, separate from analysis setup. It includes threshold provenance and per-rule model rationales, overlapping/unique cell failures, exact exclusion combinations, per-sample retention, shared-bin before/after distributions, count retention, gene categories, ranked counts, a counts-versus-genes density plot, and searchable/paginated cell and gene records. New previews also save detailed HTML and JSON reports before export. Before/after cell metrics are recalculated on the final filtered matrix; thresholds were evaluated on input metrics, so they are not reapplied to the recalculated values.
+## Optional local advice
 
-After updating source files, rebuild/recreate with `docker compose up -d --build --force-recreate gateway` and refresh the browser. Saved volumes are preserved. Existing `.h5ad` exports retain the original `qc_*` input metrics; new exports additionally include recalculated `qc_final_*` metrics.
+With an installed model, start Ollama explicitly:
 
-Mitochondrial, cytosolic ribosomal and haemoglobin groups use transparent human/mouse symbol patterns, not complete biotype annotations or automatic category-based removal. Existing `cell_type`, `celltype`, `cell_type_annotation` and `annotation` metadata columns provide labelled population-retention summaries; cell types are never inferred from QC thresholds. Model rationales are recorded interpretations, not validated scientific conclusions. Older checkpoints remain viewable with available diagnostics and explicit missing-data labels; create a revision for expanded metrics.
+```powershell
+docker compose --profile assistant up -d ollama
+```
 
-Generated scripts are restricted to literal `qc.apply_sample(...)` and `qc.filter_genes(...)` calls. Imports, arbitrary Python and filesystem/network operations are rejected before execution. This first version adapts template calls and parameters; it does not yet support unrestricted custom analysis code. QC never silently downsamples data.
+To download a model, stop Ollama first, set `$env:MODEL = 'qwen2.5-coder:7b'`, run `docker compose --profile setup run --rm model-download`, then start the assistant profile again. Downloads use a separate network; normal analysis remains on an internal Docker network.
 
-Pause requests finish the current stage. Automatic pauses follow metrics and filtering previews by default. Resume uses saved settings; parameter changes create a new revision. Compatible revisions reuse verified import/metric checkpoints. Failed stages can retry; cancelled runs require a revision. Only one scientific job runs at a time.
+Open **Optional local adviser** on the QC page, load installed models and ask about the selected sample. The model receives saved QC summaries, settings, measured rule effects, context and method limitations. It does not receive the full expression matrix. Replies are limited to 768 generated tokens; CPU inference can still be slow. `SC_LLM_CONTEXT` defaults to 8192 tokens.
+
+Advice cannot change settings, execute code or control a run. Apply any suggestion through the QC controls and review its preview. Chat failures do not fail QC. Conversations remain in page memory, are cleared on refresh/model/sample changes, and are not saved in scientific artifacts. Model interpretations can be wrong.
 
 ## Results and persistence
 
-The Docker `runs` volume stores manifests, exact package versions, input/checkpoint hashes, generated code, model digest/prompts/responses, metric tables, exclusion reasons, histogram summaries, filtered `.h5ad` counts and an HTML report. Download artifacts through the interface. Preserve the full volume for recovery; `docker compose down -v` deletes project and model volumes. Interrupted stage directories and model attempts are retained for diagnosis. Resume rejects corrupted checkpoints or changed scientific package versions.
+The Docker `runs` volume stores immutable checkpoints, input hashes, package versions, selected rules, measured adaptive facts, executed code, exclusion tables, filtered `.h5ad` counts and HTML/JSON reports. Input files are preserved. Git backs up source and documentation, not datasets, analyses or model weights.
 
-There is no artificial cell-count or runtime limit. The initial importer and filtering workers load matrices into RAM; CSV/TSV also requires dense import. Sparse computation does not guarantee arbitrary datasets fit in memory. Disk-backed import/filtering, resource forecasting, worker heartbeats and sample-level progress remain follow-up work. Progress currently reports stages and elapsed time, not percentages within scientific operations.
+`docker compose stop` stops the default services; use `docker compose --profile assistant stop` to include optional Ollama. Ordinary `down` retains volumes; **`down -v` deletes saved analyses and models**. Back up host inputs and named volumes separately.
 
-This milestone does not assess doublets, ambient RNA or empty-droplet cell calling, and does not perform normalisation, clustering or annotation.
+There is no artificial cell-count cap or runtime limit. Import/filtering currently load matrices into RAM; CSV/TSV import is dense. This milestone does not implement FASTQ processing, doublet detection, ambient correction, empty-droplet calling or downstream analysis.
 
 ## Validation
 
-Start with [10x PBMC3K](https://www.10xgenomics.com/datasets/3-k-pbm-cs-from-a-healthy-donor-1-standard-1-1-0), using the [filtered count-matrix archive](https://cf.10xgenomics.com/samples/cell/pbmc3k/pbmc3k_filtered_gene_bc_matrices.tar.gz). Extract it under `data` and select its `hg19` matrix folder. This is a reference dataset, not definitive cell-type ground truth; its barcodes have already been cell-called. Compare fixed-parameter results with the [Scanpy reference workflow](https://scanpy.readthedocs.io/en/1.12.x/tutorials/basics/clustering-2017.html). Larger-scale validation can use the [10x mouse brain dataset and its 20k-cell subset](https://www.10xgenomics.com/cn/datasets/1-3-million-brain-cells-from-e-18-mice-2-standard-1-3-0).
+Use the [10x PBMC3K filtered matrix](https://cf.10xgenomics.com/samples/cell/pbmc3k/pbmc3k_filtered_gene_bc_matrices.tar.gz) from the [10x dataset page](https://www.10xgenomics.com/datasets/3-k-pbm-cs-from-a-healthy-donor-1-standard-1-1-0). Extract it under `data` and select its `hg19` folder. It contains already cell-called barcodes.
 
-Tests cover hand-calculated metrics, filtering dependencies, generated-code restrictions, locked parameters, identifiers, checkpoint integrity and recovery/revisions. The context-label fix on 2026-11-17 passed 52 non-model Python tests and a read-only replay of both actual rejected PBMC responses against saved evidence. No new model inference was run for that fix. Earlier verification passed five interface tests and a real `qwen2.5-coder:7b` all-Auto test that removed a known damaged synthetic control while retaining five valid cells, recovering from a method-label error. Two other opt-in model tests passed on 2026-11-16. Local-runtime tests use `SC_TEST_OLLAMA_MODEL` and the configured local Ollama endpoint. A report-pagination `ResourceWarning` remains; fresh Docker builds, full browser interactions, model-driven biological dataset analysis and scientific benchmarks remain unverified. Model narratives still require review. Dependency ranges and the Ollama image must be pinned to validated releases before a reproducible release is published.
+Tests have been updated for the deterministic QC engine, optional advice, legacy compatibility and UI controls. **They have not been run for this architecture change, as instructed.** No builds, linters, applications or browser checks were run. Earlier planner test results do not validate this replacement. The existing pagination-reader warning, in-memory scaling limits and floating dependency/image versions remain follow-up work; scientific validation is still required.
