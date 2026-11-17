@@ -77,6 +77,8 @@ Advice cannot change settings, execute code or control a run. Apply any suggesti
 
 The Docker `runs` volume stores immutable checkpoints, input hashes, package versions, selected rules, measured adaptive facts, executed code, exclusion tables, filtered `.h5ad` counts and HTML/JSON reports. Input files are preserved. Git backs up source and documentation, not datasets, analyses or model weights.
 
+Checkpoint reuse verifies artifact hashes and recorded analysis/Python/app versions. FastAPI is recorded for provenance but does not block reuse when only the web framework changes. A genuine analysis-version mismatch names the changed packages and still requires the original environment or a new run.
+
 `docker compose stop` stops the default services; use `docker compose --profile assistant stop` to include optional Ollama. Ordinary `down` retains volumes; **`down -v` deletes saved analyses and models**. Back up host inputs and named volumes separately.
 
 There is no artificial cell-count cap or runtime limit. Import/filtering and optional doublet scoring currently load matrices into RAM; CSV/TSV import is dense. Workspace metrics are held in RAM; gene comparisons read sparse row blocks. This milestone does not implement FASTQ processing, ambient correction, empty-droplet calling or downstream analysis.
@@ -86,3 +88,5 @@ There is no artificial cell-count cap or runtime limit. Import/filtering and opt
 Use the [10x PBMC3K filtered matrix](https://cf.10xgenomics.com/samples/cell/pbmc3k/pbmc3k_filtered_gene_bc_matrices.tar.gz) from the [10x dataset page](https://www.10xgenomics.com/datasets/3-k-pbm-cs-from-a-healthy-donor-1-standard-1-1-0). Extract it under `data` and select its `hg19` folder. It contains already cell-called barcodes.
 
 The startup fix corrects a malformed doublet-report list comprehension. With permission for this fix, **60 Python tests and 25 JavaScript tests passed**, including doublet HTML rendering/escaping, QC rules, workspace selections, filtering/export, score reuse and stale requests. Python tests used the existing Docker image with corrected source mounted into it. A separately authorised Docker rebuild/recreation then succeeded using cached dependencies; the home page, saved QC page/report API and workspace script returned HTTP 200. Doublet algorithm calls in tests are mocked; real-data Scrublet validation and browser interaction/fullscreen checks remain outstanding. The existing pagination-reader warning, in-memory scaling limits and floating dependency/image versions remain follow-up work.
+
+The later FastAPI checkpoint-compatibility fix adds regression tests for version changes, corruption and revision reuse. **Those new tests have not been run**, as instructed; the earlier test counts do not validate this latest change.

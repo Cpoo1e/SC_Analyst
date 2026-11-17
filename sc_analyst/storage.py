@@ -53,11 +53,16 @@ def seal_checkpoint(directory: Path, stage: str, env: dict[str, str]) -> None:
 
 
 def verify_checkpoint(directory: Path) -> None:
-    """Reject corrupted or incomplete checkpoints before reuse."""
+    """Verify artifact hashes and analysis versions; FastAPI is provenance only."""
     checkpoint = read_json(directory / "checkpoint.json")
     current = environment()
-    if any(current.get(name) != value for name, value in checkpoint["environment"].items()):
-        raise ValueError("Checkpoint package versions differ from this environment. Use the original image or start a new run.")
+    mismatches = [
+        f"{name}: {value} -> {current.get(name, 'not installed')}"
+        for name, value in checkpoint["environment"].items()
+        if name != "fastapi" and current.get(name) != value
+    ]
+    if mismatches:
+        raise ValueError("Checkpoint package versions differ from this environment: " + "; ".join(mismatches) + ". Use the original image or start a new run.")
     for name, expected in checkpoint["files"].items():
         path = directory / name
         if path.parent != directory or not path.is_file() or sha256(path) != expected:
