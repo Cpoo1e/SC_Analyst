@@ -45,6 +45,8 @@ SYSTEM_PROMPT = (
     "percentile claims require a verified percentile field and matching evidence. If evidence is insufficient, set that threshold's value to JSON null, "
     "explain what would help, and ask specific questions; never return a null policy. Use supplied context and do not ask for it again unless it is ambiguous. "
     "Investigate means a concrete next step, not a parameter name. No-filter must be a reasoned judgment, not an unfinished choice. "
+    "Use full questions or specific next steps in missing_information and information_requests, or [] when none; do not repeat reasons as questions. "
+    "These tools do not assess doublets, ambient RNA or empty droplets; their status remains unknown. Do not infer tissue from absent haemoglobin or certify high quality from missing evidence. "
     "Practical evidence-supported QC heuristics can be proposed with uncertainty; cell-type labels or external ground truth are not prerequisites for every QC decision. "
     "Assess unexpressed genes separately from low-quality cells. Do not label a tail safe or poor quality from extrema alone. Keep reasons tied to metric and unit. "
     "Keep each rationale to a few concise sentences and the overall method summary brief. "

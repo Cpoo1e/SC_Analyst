@@ -522,12 +522,47 @@ class AgentTests(unittest.TestCase):
 
     def test_investigation_requires_actionable_information(self) -> None:
         """Reject unexplained investigations and bare parameter names in both request lists."""
-        for missing in ([], ["min_genes"], ["more data"]):
+        for missing in ([], ["min_genes"], ["more data"], ["context"], ["notes"], ["unknown"], [""]):
             with self.subTest(missing=missing), self.assertRaises(ValueError):
                 decision(None, "investigate", [], missing_information=missing)
         self.assertEqual(decision(None, "investigate", [], missing_information=["Inspect gene prevalence after cell filtering."]).method, "investigate")
         with self.assertRaises(ValueError):
             QCProposal.model_validate({**policy({}).model_dump(), "information_requests": ["max_pct_mt"]})
+
+    def test_context_labels_become_questions_without_losing_unresolved_decisions(self) -> None:
+        """Accept both failed-response shapes while preserving null filters, review and raw audit text."""
+        labels = ["species", "tissue", "preparation", "assay"]
+        questions = ["What is the species of the sample?", "What is the tissue type of the sample?", "What is the preparation method of the sample?", "What is the assay used for the experiment?"]
+        request = RunRequest(input_path="counts.csv", model="local")
+        values = {identifier: None for identifier in decision_slots(request, self.summary)}
+        for root_requests in (labels, questions):
+            with self.subTest(root_requests=root_requests):
+                raw = policy({identifier: decision(None, "no_filter", []) for identifier in values}).model_dump()
+                raw["information_requests"] = root_requests
+                for item in raw["decisions"].values():
+                    item["missing_information"] = labels
+                responses = [{"action": "preview_filters", "arguments": {"values": values}}, {"action": "finish", "arguments": {}}, raw]
+                encoded = [{"message": {"content": json.dumps(value)}} for value in responses]
+                with patch("sc_analyst.llm.local_models", return_value=[{"name": "local"}]), patch("sc_analyst.llm.ollama", side_effect=encoded) as runtime:
+                    code, audit = make_plan(request, self.summary, self.run / "plan" / "attempts.json", self.run)
+                self.assertEqual(runtime.call_count, 3)
+                self.assertEqual(code, candidate(None))
+                self.assertTrue(audit["requires_review"])
+                self.assertTrue(audit["no_filters_selected"])
+                self.assertEqual(audit["information_requests"], questions)
+                self.assertEqual(len(audit["rationales"]), 6)
+                self.assertTrue(all(item["missing_information"] == questions and item["value"] is None for item in audit["rationales"]))
+                self.assertFalse(any("validation_error" in item for item in audit["attempts"]))
+                self.assertEqual(json.loads(audit["attempts"][-1]["response"]), raw)
+
+    def test_context_question_normalization_keeps_specific_requests(self) -> None:
+        """Expand only known context labels and retain actual questions and investigation steps."""
+        question = "Were nuclei isolated from frozen tissue?"
+        step = "Inspect gene prevalence after cell filtering."
+        for method in ("no_filter", "investigate", "insufficient_evidence"):
+            with self.subTest(method=method):
+                item = decision(None, method, [], missing_information=[" Species? ", question, step, "species"])
+                self.assertEqual(item.missing_information, ["What is the species of the sample?", question, step])
 
     def test_manual_policy_uses_the_same_binding_without_a_model(self) -> None:
         """Preserve fixed user thresholds without requesting automatic decisions."""

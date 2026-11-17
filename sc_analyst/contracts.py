@@ -13,15 +13,27 @@ PARAMETERS = {
     "min_counts": ("total_counts", "counts/cell"), "max_counts": ("total_counts", "counts/cell"),
     "max_pct_mt": ("pct_mt", "percent"), "min_cells_per_gene": ("n_cells", "cells/gene"),
 }
+CONTEXT_QUESTIONS = {
+    "species": "What is the species of the sample?",
+    "tissue": "What is the tissue type of the sample?",
+    "preparation": "What is the preparation method of the sample?",
+    "assay": "What is the assay used for the experiment?",
+}
 
 
-def validate_information_requests(requests: list[str]) -> None:
-    """Reject blank requests and bare field names that provide no actionable next step."""
-    placeholders = {key.replace("_", " ") for key in PARAMETERS} | {"species", "tissue", "preparation", "assay", "notes", "context", "more data", "more information", "unknown", "n/a"}
+def normalize_information_requests(requests: list[str]) -> list[str]:
+    """Expand known context labels and reject blank or placeholder requests."""
+    placeholders = {key.replace("_", " ") for key in PARAMETERS} | {"notes", "context", "more data", "more information", "unknown", "n/a"}
+    result = []
     for request in requests:
         normalized = request.strip().casefold().replace("_", " ").rstrip("?.! ")
-        if not normalized or normalized in placeholders:
+        question = CONTEXT_QUESTIONS.get(normalized)
+        if question is None and (not normalized or normalized in placeholders):
             raise ValueError("Information requests must be specific questions or next steps, not parameter names or placeholders.")
+        question = question or request.strip()
+        if question not in result:
+            result.append(question)
+    return result
 
 
 class DatasetContext(BaseModel):
@@ -43,7 +55,7 @@ class QCDecision(BaseModel):
     method: Literal["direct", "quantile", "mad", "no_filter", "investigate", "insufficient_evidence"]
     rationale: str = Field(min_length=1)
     evidence: list[str]
-    missing_information: list[str]
+    missing_information: list[str] = Field(description="Specific questions or investigation steps; use [] when none. Never use bare field names or repeat the rationale.")
     percentile: float | None = Field(ge=0, le=100, strict=True)
 
     @model_validator(mode="after")
@@ -54,7 +66,7 @@ class QCDecision(BaseModel):
             raise ValueError("Abstentions require null; threshold methods require a numeric value.")
         if self.method in {"insufficient_evidence", "investigate"} and not self.missing_information:
             raise ValueError("Insufficient evidence or investigation must identify a specific question or next step.")
-        validate_information_requests(self.missing_information)
+        self.missing_information = normalize_information_requests(self.missing_information)
         if (self.method == "quantile") != (self.percentile is not None):
             raise ValueError("Only a verified quantile decision may specify a percentile.")
         if not self.rationale.strip() or any(not item.strip() for item in self.evidence + self.missing_information):
@@ -69,14 +81,14 @@ class QCProposal(BaseModel):
     explanation: str = Field(min_length=1)
     methodology: str = Field(min_length=1)
     decisions: dict[str, QCDecision]
-    information_requests: list[str]
+    information_requests: list[str] = Field(description="Specific unanswered questions or next steps; use [] when none, not field names or placeholders.")
 
     @model_validator(mode="after")
     def check_text(self) -> "QCProposal":
         """Reject blank policy explanations and information requests."""
         if not self.explanation.strip() or not self.methodology.strip() or any(not item.strip() for item in self.information_requests):
             raise ValueError("Methodology, explanation and information requests must be non-empty text.")
-        validate_information_requests(self.information_requests)
+        self.information_requests = normalize_information_requests(self.information_requests)
         return self
 
 
