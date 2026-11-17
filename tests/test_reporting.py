@@ -50,6 +50,25 @@ class ReportTests(unittest.TestCase):
         symbols = pd.Series(["RPS6", "RPLP0", "RPSA", "RPS6KA1", "Hba-a1", "ENSG00001"])
         self.assertEqual(gene_groups(symbols, np.zeros(6, dtype=bool)).tolist(), ["ribosomal", "ribosomal", "ribosomal", "other", "haemoglobin", "other"])
 
+    def test_optional_doublet_report_renders_coverage_and_escapes_labels(self) -> None:
+        """Render doublet counts, unresolved thresholds and warnings as escaped HTML."""
+        cells, genes, _ = calculate_metrics(self.data, "MT-")
+        report = build_report(cells, genes, True)
+        report["doublets"] = {
+            "mode": "score", "basis": "Original <counts>",
+            "groups": {"<capture>": {"input_cells": 3, "scored_cells": 2, "threshold": None,
+                                     "predicted_doublets": 0, "unassessed_cells": 3}},
+            "warnings": ["Inspect <threshold>"],
+        }
+        document = html_report("run", report, [], "QC rules", self.code)
+        self.assertIn("Optional doublet analysis", document)
+        self.assertIn("<td>&lt;capture&gt;</td><td>3</td><td>2</td><td>—</td><td>0</td><td>3</td>", document)
+        self.assertIn("Original &lt;counts&gt;", document)
+        self.assertIn("Inspect &lt;threshold&gt;", document)
+        self.assertNotIn("<capture>", document)
+        report["doublets"]["mode"] = "off"
+        self.assertNotIn("Optional doublet analysis", html_report("run", report, [], "QC rules", self.code))
+
     def test_shared_bins_include_lower_final_counts(self) -> None:
         """Retain every after-filter observation even below the input minimum."""
         cells, genes, _ = calculate_metrics(self.data[:2], "MT-")

@@ -205,6 +205,14 @@ def html_report(run_id: str, report: dict[str, Any], rules: list[dict[str, Any]]
     sections.append("<h2>Most abundant input genes</h2>" + table(["Gene ID", "Symbol", "Counts", "% input counts"], [[row[key] for key in ("gene_id", "symbol", "counts", "fraction_pct")] for row in report["top_expressed_genes"]]))
     if report.get("doublets", {}).get("mode", "off") != "off":
         doublets = report["doublets"]
-        sections.append("<h2>Optional doublet analysis</h2><p>" + escaped(doublets.get("basis", "")) + "</p>" + table(["Library", "Input cells", "Scored", "Threshold", "Predicted", "Unassessed"], [[group, row["input_cells"], row["scored_cells"], row["threshold"], row["predicted_doublets"], row["unassessed_cells"] for group, row in doublets["groups"].items()]) + "<ul>" + "".join("<li>" + escaped(warning) + "</li>" for warning in doublets["warnings"]) + "</ul>")
+        rows = [
+            [group, row["input_cells"], row["scored_cells"], row["threshold"], row["predicted_doublets"], row["unassessed_cells"]]
+            for group, row in doublets["groups"].items()
+        ]
+        sections.append(
+            "<h2>Optional doublet analysis</h2><p>" + escaped(doublets.get("basis", "")) + "</p>"
+            + table(["Library", "Input cells", "Scored", "Threshold", "Predicted", "Unassessed"], rows)
+            + "<ul>" + "".join("<li>" + escaped(warning) + "</li>" for warning in doublets["warnings"]) + "</ul>"
+        )
     sections.extend([f"<h2>Recorded QC explanation</h2><pre>{escaped(explanation)}</pre>", f"<h2>Executed cell-metric and gene-filter code</h2><pre>{escaped(code)}</pre>", "<h2>Scope and interpretation</h2><ul>" + "".join(f"<li>{escaped(note)}</li>" for note in report["notes"]) + "<li>Doublets are assessed only when enabled. Ambient RNA, empty-droplet calling and biological cell-type annotation are not assessed.</li></ul></body></html>"])
     return "".join(sections)
