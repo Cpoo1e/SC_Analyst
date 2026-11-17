@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from sc_analyst.contracts import QC_ENGINE_VERSION, RunRequest, TEMPLATE_VERSION, validate_code
+from sc_analyst.doublets import attach_doublets, score_doublets
 from sc_analyst.qc import TEMPLATE, build_policy
 from sc_analyst.reporting import METRICS, build_report, html_report, threshold_rows
 from sc_analyst.science import FilterContext, calculate_metrics, execute_filters, prepare_counts, sha256
@@ -42,14 +43,17 @@ def filter_context(run: Path, request: RunRequest) -> FilterContext:
     data = ad.read_h5ad(run / "import" / "counts.h5ad")
     summary = read_json(run / "metrics" / "summary.json")
     code = (run / "plan" / "generated_qc.py").read_text(encoding="utf-8")
-    validate_code(code, list(summary["samples"]), request.thresholds, summary["mt_genes"] > 0, request.disabled)
-    return execute_filters(code, data, read_cells(run / "metrics" / "cells.tsv"))
+    validate_code(code, list(summary["samples"]), request.thresholds, summary["mt_genes"] > 0, request.disabled, request.sample_overrides)
+    cells, _ = attach_doublets(run, read_cells(run / "metrics" / "cells.tsv"), request.doublets)
+    return execute_filters(code, data, cells, request.doublets.mode == "remove")
 
 
 def run_stage(run: Path, stage: str) -> None:
     """Produce stage artifacts in isolation and atomically publish a sealed checkpoint."""
     manifest = read_json(run / "run.json")
     request = RunRequest.model_validate(manifest["request"])
+    if stage == "doublets" and request.doublets.mode == "off":
+        raise ValueError("Doublet analysis is disabled for this run.")
     destination = run / stage
     if destination.exists():
         raise ValueError("A completed stage cannot be overwritten.")
@@ -74,10 +78,19 @@ def run_stage(run: Path, stage: str) -> None:
         genes.to_csv(work / "genes.tsv", sep="\t")
         write_json(work / "summary.json", summary)
         write_json(work / "report.json", build_report(cells, genes, summary["mt_genes"] > 0))
+    elif stage == "doublets":
+        data = ad.read_h5ad(run / "import" / "counts.h5ad")
+        cells, summary = score_doublets(data, request.doublets)
+        cells.to_csv(work / "cells.tsv", sep="\t")
+        write_json(work / "summary.json", summary)
     elif stage == "plan":
         if manifest.get("qc_engine_version") != QC_ENGINE_VERSION:
             raise ValueError("Create a revision of this legacy run to choose explicit QC settings.")
         code, provenance = build_policy(request, read_json(run / "metrics" / "summary.json"), read_cells(run / "metrics" / "cells.tsv"))
+        _, doublets = attach_doublets(run, read_cells(run / "metrics" / "cells.tsv"), request.doublets)
+        provenance["doublets"] = doublets
+        provenance["warnings"].extend(doublets["warnings"])
+        provenance["requires_review"] |= doublets["requires_review"]
         (work / "generated_qc.py").write_text(code, encoding="utf-8")
         (work / "template.py.txt").write_text(TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8")
         write_json(work / "decision.json", {"template_version": TEMPLATE_VERSION, "template_sha256": sha256(TEMPLATE), **provenance})
@@ -101,9 +114,10 @@ def run_stage(run: Path, stage: str) -> None:
         samples = {str(sample): {"before": len(frame), "retained": int(frame["retained"].sum())} for sample, frame in context.cells.groupby("sample")}
         write_json(work / "summary.json", {"cells_before": len(context.cell_mask), "cells_retained": int(context.cell_mask.sum()), "genes_before": len(context.gene_mask), "genes_retained": int(context.gene_mask.sum()), "samples": samples, "empty_result": not context.cell_mask.any() or not context.gene_mask.any()})
         report = build_report(context.cells, genes, metrics_summary["mt_genes"] > 0)
+        _, report["doublets"] = attach_doublets(run, read_cells(run / "metrics" / "cells.tsv"), request.doublets)
         decision = read_json(run / "plan" / "decision.json")
         code = (run / "plan" / "generated_qc.py").read_text(encoding="utf-8")
-        plan = validate_code(code, list(metrics_summary["samples"]), request.thresholds, metrics_summary["mt_genes"] > 0, request.disabled)
+        plan = validate_code(code, list(metrics_summary["samples"]), request.thresholds, metrics_summary["mt_genes"] > 0, request.disabled, request.sample_overrides)
         report["thresholds"] = threshold_rows(plan, request.model_dump(), decision, context.cells, metrics_summary["mt_genes"] > 0)
         report["thresholds"][-1]["failed_genes"] = int((~context.gene_mask).sum())
         report.update(methodology=decision.get("methodology"), dataset_context=decision.get("dataset_context", request.dataset_context.model_dump()), information_requests=decision.get("information_requests", []))
@@ -116,6 +130,9 @@ def run_stage(run: Path, stage: str) -> None:
         result = context.data[context.cell_mask, context.gene_mask].copy()
         for column in ("total_counts", "n_genes", "pct_mt"):
             result.obs["qc_" + column] = context.cells.loc[result.obs_names, column].to_numpy()
+        for column in ("doublet_group", "doublet_score", "doublet_threshold", "doublet_status", "predicted_doublet"):
+            if column in context.cells:
+                result.obs["qc_" + column] = context.cells.loc[result.obs_names, column].to_numpy()
         final_cells, _, _ = calculate_metrics(result, request.mt_prefix)
         for column in METRICS:
             result.obs["qc_final_" + column] = final_cells[column].to_numpy()

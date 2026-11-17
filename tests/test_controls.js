@@ -47,6 +47,19 @@ test("blank fixed values cannot silently turn into zero", () => {
   assert.throws(() => context.thresholdSettings(), /Enter a value/);
 });
 
+test("doublet settings remain optional and score-only is distinct from removal", () => {
+  const {context} = controls();
+  assert.equal(context.thresholdSettings().doublets.mode, "off");
+  context.$("doublet-mode").value = "score";
+  context.$("doublet-batch").value = "library_id";
+  context.$("doublet-rate").value = "0.07";
+  context.$("doublet-threshold").value = "0.3";
+  const settings = JSON.parse(JSON.stringify(context.thresholdSettings()));
+  assert.deepEqual(settings.doublets, {mode: "score", batch_key: "library_id", expected_rate: 0.07, threshold: 0.3});
+  context.$("doublet-mode").value = "remove";
+  assert.equal(context.thresholdSettings().doublets.mode, "remove");
+});
+
 test("legacy unset Auto fields become visibly Off during revision editing", () => {
   const {context, keys} = controls();
   const thresholds = Object.fromEntries(keys.map((key) => [key, null]));

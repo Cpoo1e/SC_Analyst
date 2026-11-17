@@ -1,0 +1,104 @@
+"""Optional doublet scoring, cell-ID alignment and removal invariants."""
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import anndata as ad
+import numpy as np
+import pandas as pd
+from scipy import sparse
+
+from sc_analyst.contracts import DoubletSettings, RunRequest, Thresholds
+from sc_analyst.doublets import attach_doublets, score_doublets
+from sc_analyst.qc import build_policy
+from sc_analyst.science import calculate_metrics, execute_filters
+from sc_analyst.storage import write_json
+
+
+class DoubletTests(unittest.TestCase):
+    """Distinguish scoring from removal and retain explicit unassessed states."""
+
+    def setUp(self) -> None:
+        """Store reordered doublet scores with one unresolved cell and two groups."""
+        temporary = tempfile.TemporaryDirectory(dir=Path(__file__).parent)
+        self.addCleanup(temporary.cleanup)
+        self.run = Path(temporary.name)
+        (self.run / "doublets").mkdir()
+        self.data = ad.AnnData(sparse.csr_matrix([[1., 0.], [0., 5.], [2., 0.], [0., 0.]]), obs=pd.DataFrame({"sample": ["a", "a", "b", "b"]}, index=["001", "002", "003", "004"]))
+        self.cells, _, self.metrics = calculate_metrics(self.data, "MT-")
+        pd.DataFrame({"cell_id": ["004", "002", "001", "003"], "doublet_group": ["b", "a", "a", "b"], "doublet_score": ["", 0.8, 0.1, 0.2]}).to_csv(self.run / "doublets" / "cells.tsv", sep="\t", index=False)
+        write_json(self.run / "doublets" / "summary.json", {"method": "Scanpy Scrublet", "batch_key": "sample", "expected_rate": 0.05,
+            "groups": {"a": {"input_cells": 2, "scored_cells": 2, "auto_threshold": 0.5, "warnings": []},
+                       "b": {"input_cells": 2, "scored_cells": 1, "auto_threshold": None, "warnings": ["No automatic threshold."]}}})
+
+    def test_off_needs_no_scores_and_score_only_does_not_filter(self) -> None:
+        """Keep optional analysis disabled by default and preserve counts in score-only mode."""
+        original, report = attach_doublets(self.run / "missing", self.cells, DoubletSettings())
+        self.assertEqual(report["mode"], "off")
+        self.assertNotIn("doublet_score", original)
+        request = RunRequest(input_path="counts.csv", doublets=DoubletSettings(mode="score"))
+        cells, _ = attach_doublets(self.run, self.cells, request.doublets)
+        code, _ = build_policy(request, self.metrics, cells)
+        context = execute_filters(code, self.data, cells)
+        self.assertTrue(context.cell_mask.all())
+        np.testing.assert_array_equal(context.data.X.toarray(), self.data.X.toarray())
+
+    def test_removal_precedes_gene_prevalence_and_keeps_unassessed_cells(self) -> None:
+        """Remove only positive saved calls before counting retained-cell gene prevalence."""
+        request = RunRequest(input_path="counts.csv", thresholds=Thresholds(min_cells_per_gene=1), doublets=DoubletSettings(mode="remove", threshold=0.5))
+        cells, report = attach_doublets(self.run, self.cells, request.doublets)
+        code, policy = build_policy(request, self.metrics, cells)
+        context = execute_filters(code, self.data, cells, True)
+        np.testing.assert_array_equal(context.cell_mask, [True, False, True, True])
+        np.testing.assert_array_equal(context.gene_mask, [True, False])
+        self.assertEqual(context.cells.loc["002", "exclusion_reason"], "doublet;")
+        self.assertEqual(cells.loc["004", "doublet_status"], "unassessed")
+        self.assertTrue(np.isnan(cells.loc["004", "doublet_score"]))
+        self.assertEqual(report["groups"]["b"]["unassessed_cells"], 1)
+        self.assertTrue(report["requires_review"])
+        self.assertFalse(policy["no_filters_selected"])
+
+    def test_threshold_changes_reuse_scores_and_unknown_calls_remain_explicit(self) -> None:
+        """Resolve new boundaries from existing scores without rerunning Scrublet."""
+        cells, _ = attach_doublets(self.run, self.cells, DoubletSettings(mode="remove"))
+        self.assertEqual(cells.loc["003", "doublet_status"], "no_threshold")
+        cells, _ = attach_doublets(self.run, self.cells, DoubletSettings(mode="remove", threshold=0.8))
+        self.assertFalse(cells["predicted_doublet"].any())
+        with self.assertRaisesRegex(ValueError, "do not match"):
+            attach_doublets(self.run, self.cells, DoubletSettings(mode="score", expected_rate=0.1))
+
+    def test_scoring_is_per_library_and_preserves_input(self) -> None:
+        """Call the maintained Scrublet wrapper once per capture with reproducible settings."""
+        matrix = sparse.csr_matrix(np.arange(80, dtype=float).reshape(8, 10) + 1)
+        data = ad.AnnData(matrix, obs=pd.DataFrame({"library": ["capture_a"] * 4 + ["capture_b"] * 4}, index=[f"{index:03d}" for index in range(8)]))
+        original = data.X.copy()
+
+        def fake_scrublet(subset: ad.AnnData, **arguments: object) -> None:
+            """Return controlled library scores without running the external algorithm."""
+            self.assertEqual(subset.n_obs, 4)
+            self.assertEqual(arguments["random_state"], 0)
+            self.assertEqual(arguments["expected_doublet_rate"], 0.07)
+            subset.obs["doublet_score"] = [0.1, 0.2, 0.3, 0.9]
+            subset.uns["scrublet"] = {"doublet_scores_sim": np.array([0.1, 0.2, 0.8, 0.9])}
+
+        with patch("scanpy.pp.scrublet", side_effect=fake_scrublet) as scoring, patch("skimage.filters.threshold_minimum", return_value=0.5):
+            scores, report = score_doublets(data, DoubletSettings(mode="score", batch_key="library", expected_rate=0.07))
+        self.assertEqual(scoring.call_count, 2)
+        self.assertEqual(set(report["groups"]), {"capture_a", "capture_b"})
+        self.assertEqual(int(scores["doublet_score"].notna().sum()), 8)
+        np.testing.assert_array_equal(data.X.toarray(), original.toarray())
+        self.assertNotIn("doublet_score", data.obs)
+        with self.assertRaisesRegex(ValueError, "absent"):
+            score_doublets(data, DoubletSettings(mode="score", batch_key="missing"))
+
+    def test_invalid_settings_and_sample_overrides_are_rejected(self) -> None:
+        """Reject malformed rates, noninteger gene thresholds and unknown sample names."""
+        for arguments in ({"expected_rate": 0.0}, {"threshold": float("nan")}, {"threshold": 1.0}, {"mode": "guess"}):
+            with self.subTest(arguments=arguments), self.assertRaises(ValueError):
+                DoubletSettings(**arguments)
+        with self.assertRaises(ValueError):
+            RunRequest(input_path="counts.csv", sample_overrides={"a": {"min_genes": 1.5}})
+        with self.assertRaisesRegex(ValueError, "samples in"):
+            build_policy(RunRequest(input_path="counts.csv", sample_overrides={"unknown": {"min_counts": 5.0}}), self.metrics, self.cells)

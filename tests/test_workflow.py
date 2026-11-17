@@ -9,13 +9,40 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 
-from sc_analyst.contracts import QC_ENGINE_VERSION, RunRequest, Thresholds
+from sc_analyst.contracts import DoubletSettings, QC_ENGINE_VERSION, RunRequest, Thresholds
 from sc_analyst.storage import STAGES, read_json, verify_checkpoint, write_json
 from sc_analyst.worker import run_stage
 
 
 class WorkflowTests(unittest.TestCase):
     """Verify the saved QC contract across scientific stage boundaries."""
+
+    def test_doublet_removal_is_reported_and_exported_with_raw_counts(self) -> None:
+        """Carry aligned scores through filtering, gene prevalence, reports and export."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            root = Path(directory)
+            (root / "counts.csv").write_text("cell_id,A,B\n001,3,0\n002,0,5\n003,2,0\n", encoding="utf-8")
+            run = root / "run"
+            run.mkdir()
+            request = RunRequest(input_path="counts.csv", thresholds=Thresholds(min_cells_per_gene=1), doublets=DoubletSettings(mode="remove", threshold=0.5))
+            write_json(run / "run.json", {"request": request.model_dump(), "qc_engine_version": QC_ENGINE_VERSION})
+            scores = pd.DataFrame({"doublet_group": ["sample_1"] * 3, "doublet_score": [0.1, 0.8, 0.2]}, index=pd.Index(["001", "002", "003"], name="cell_id"))
+            summary = {"method": "Scanpy Scrublet", "batch_key": "sample", "expected_rate": 0.05,
+                       "groups": {"sample_1": {"input_cells": 3, "scored_cells": 3, "auto_threshold": 0.5, "warnings": []}}}
+            with patch.dict("os.environ", {"SC_DATA_ROOT": str(root)}), patch("sc_analyst.worker.score_doublets", return_value=(scores, summary)):
+                for stage in STAGES:
+                    run_stage(run, stage)
+            output = ad.read_h5ad(run / "export" / "filtered_counts.h5ad")
+            self.assertEqual(list(output.obs_names), ["001", "003"])
+            self.assertEqual(list(output.var_names), ["A"])
+            np.testing.assert_array_equal(output.X.toarray(), [[3], [2]])
+            np.testing.assert_allclose(output.obs["qc_doublet_score"], [0.1, 0.2])
+            report = read_json(run / "preview" / "report.json")
+            self.assertEqual(report["doublets"]["groups"]["sample_1"]["predicted_doublets"], 1)
+            doublet_rule = next(row for row in report["thresholds"] if row["parameter"] == "doublet")
+            self.assertEqual(doublet_rule["failed_cells"], 1)
+            self.assertEqual(report["thresholds"][-1]["parameter"], "min_cells_per_gene")
+            self.assertEqual(report["thresholds"][-1]["failed_genes"], 1)
 
     def test_manual_workflow_preserves_retained_raw_counts(self) -> None:
         """Run manual stages and check identifiers, counts, reasons and provenance."""
@@ -28,6 +55,8 @@ class WorkflowTests(unittest.TestCase):
             write_json(run / "run.json", {"request": request.model_dump(), "qc_engine_version": QC_ENGINE_VERSION})
             with patch.dict("os.environ", {"SC_DATA_ROOT": str(root)}):
                 for stage in STAGES:
+                    if stage == "doublets":
+                        continue
                     run_stage(run, stage)
                     verify_checkpoint(run / stage)
             output = ad.read_h5ad(run / "export" / "filtered_counts.h5ad")
@@ -55,6 +84,8 @@ class WorkflowTests(unittest.TestCase):
             write_json(run / "run.json", {"request": request.model_dump(), "qc_engine_version": QC_ENGINE_VERSION})
             with patch.dict("os.environ", {"SC_DATA_ROOT": str(root)}), patch("sc_analyst.llm.ollama", side_effect=AssertionError("QC must not use Ollama")):
                 for stage in STAGES:
+                    if stage == "doublets":
+                        continue
                     run_stage(run, stage)
             output = ad.read_h5ad(run / "export" / "filtered_counts.h5ad")
             np.testing.assert_array_equal(output.X.toarray(), [[1, 0, 0], [0, 0, 0]])
@@ -73,6 +104,8 @@ class WorkflowTests(unittest.TestCase):
             write_json(run / "run.json", {"request": request.model_dump(), "qc_engine_version": QC_ENGINE_VERSION})
             with patch.dict("os.environ", {"SC_DATA_ROOT": str(root)}), patch("sc_analyst.llm.ollama", side_effect=AssertionError("QC must not use Ollama")):
                 for stage in STAGES:
+                    if stage == "doublets":
+                        continue
                     run_stage(run, stage)
             output = ad.read_h5ad(run / "export" / "filtered_counts.h5ad")
             self.assertEqual(list(output.obs_names), ["001", "002", "003", "004", "005"])

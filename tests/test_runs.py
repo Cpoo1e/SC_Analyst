@@ -5,13 +5,65 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from sc_analyst.contracts import RunRequest
+from sc_analyst.contracts import DoubletSettings, RunRequest
 from sc_analyst.runs import RunManager
 from sc_analyst.storage import environment, read_json, seal_checkpoint, write_json
 
 
 class RunTests(unittest.TestCase):
     """Protect durable pause state and immutable revision artifacts."""
+
+    def test_threshold_revisions_reuse_doublet_scores_but_rate_changes_do_not(self) -> None:
+        """Reuse expensive scores only when capture grouping and the scoring rate match."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            manager = RunManager(Path(directory))
+            request = RunRequest(input_path="counts.csv", doublets=DoubletSettings(mode="score"))
+            with patch.object(manager, "start"):
+                parent = manager.create(request)
+                parent_path = manager.path(parent["id"])
+                for stage in ("import", "metrics", "doublets"):
+                    target = parent_path / stage
+                    target.mkdir()
+                    (target / "result.txt").write_text(stage, encoding="utf-8")
+                    seal_checkpoint(target, stage, environment())
+                parent["completed"] = ["import", "metrics", "doublets"]
+                manager.save(parent_path, parent)
+                removal = request.model_copy(update={"doublets": DoubletSettings(mode="remove", threshold=0.3)})
+                child = manager.create(removal, parent["id"])
+                self.assertEqual(child["completed"], ["import", "metrics", "doublets"])
+                changed = manager.create(request.model_copy(update={"doublets": DoubletSettings(mode="score", expected_rate=0.1)}), parent["id"])
+                self.assertEqual(changed["completed"], ["import", "metrics"])
+                disabled = manager.create(request.model_copy(update={"doublets": DoubletSettings()}), parent["id"])
+                self.assertEqual(disabled["completed"], ["import", "metrics"])
+
+    def test_doublet_scoring_always_pauses_for_review(self) -> None:
+        """Provide a review checkpoint even when ordinary automatic pauses are disabled."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            manager = RunManager(Path(directory))
+            request = RunRequest(input_path="counts.csv", doublets=DoubletSettings(mode="remove"), pause_after_metrics=False, pause_after_preview=False)
+            with patch.object(manager, "start"):
+                manifest = manager.create(request)
+            run = manager.path(manifest["id"])
+            manifest["status"] = "running"
+            manager.save(run, manifest)
+            manager.active = manifest["id"]
+
+            def complete_stage(arguments: list[str], stdout: int, stderr: int) -> Mock:
+                """Publish immutable fake stages without launching a subprocess."""
+                stage = arguments[-1]
+                target = run / stage
+                target.mkdir()
+                (target / "result.txt").write_text(stage, encoding="utf-8")
+                seal_checkpoint(target, stage, environment())
+                return Mock(wait=Mock(return_value=0))
+
+            with patch("sc_analyst.runs.subprocess.Popen", side_effect=complete_stage):
+                manager.drive(manifest["id"])
+            saved = manager.get(manifest["id"])
+            self.assertEqual(saved["completed"], ["import", "metrics", "doublets"])
+            self.assertEqual(saved["status"], "paused")
+            self.assertIn("Doublet scoring complete", saved["pause_reason"])
+            self.assertFalse((run / "plan").exists())
 
     def test_interrupted_run_recovers_paused(self) -> None:
         """Do not silently restart scientific work after an application restart."""

@@ -1,11 +1,13 @@
 """Serve the local browser interface and durable QC project API."""
 
+import asyncio
 import os
 import re
 from copy import deepcopy
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 import pandas as pd
@@ -14,14 +16,17 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.concurrency import run_in_threadpool
 
-from sc_analyst.contracts import AdviceRequest, RunRequest, validate_code
+from sc_analyst.contracts import AdviceRequest, RunRequest, WorkspaceRequest, validate_code
+from sc_analyst.doublets import attach_doublets
 from sc_analyst.exploration import find_genes, gene_profile
 from sc_analyst.llm import ask_adviser, local_models
 from sc_analyst.runs import RunManager
 from sc_analyst.reporting import build_report, threshold_rows
 from sc_analyst.storage import STAGES, read_json
 from sc_analyst.worker import input_path, read_cells
+from sc_analyst.workspace import selection_genes, workspace_view
 
 STATIC = Path(__file__).parent / "static"
 manager: RunManager | None = None
@@ -109,14 +114,14 @@ def get_run(run_id: str) -> dict[str, Any]:
     """Return progress and saved scientific summaries for one run."""
     manifest = jobs().get(run_id)
     path = jobs().path(run_id)
-    for stage in ("metrics", "preview"):
+    for stage in ("metrics", "doublets", "preview"):
         if stage in manifest["completed"]:
             manifest[stage] = read_json(path / stage / "summary.json")
     if "plan" in manifest["completed"]:
         manifest["decision"] = read_json(path / "plan" / "decision.json")
         code = (path / "plan" / "generated_qc.py").read_text(encoding="utf-8")
         manifest["code"] = code
-        manifest["resolved_thresholds"] = validate_code(code, list(manifest["metrics"]["samples"]), RunRequest.model_validate(manifest["request"]).thresholds, manifest["metrics"]["mt_genes"] > 0, manifest["request"].get("disabled", []))
+        manifest["resolved_thresholds"] = validate_code(code, list(manifest["metrics"]["samples"]), RunRequest.model_validate(manifest["request"]).thresholds, manifest["metrics"]["mt_genes"] > 0, manifest["request"].get("disabled", []), manifest["request"].get("sample_overrides", {}))
     manifest["artifacts"] = [f"{stage}/{file.name}" for stage in STAGES if stage in manifest["completed"] for file in (path / stage).iterdir() if file.is_file()]
     return manifest
 
@@ -170,6 +175,9 @@ def qc_report(run_id: str) -> dict[str, Any]:
                 report["thresholds"][-1]["failed_genes"] = int((~genes["retained"].to_numpy(dtype=bool)).sum())
     if "thresholds" not in report and "resolved_thresholds" in manifest:
         report["thresholds"] = threshold_rows(manifest["resolved_thresholds"], manifest["request"], manifest["decision"], mt_available=manifest["metrics"]["mt_genes"] > 0)
+    settings = RunRequest.model_validate(manifest["request"])
+    if settings.doublets.mode != "off" and "doublets" in manifest["completed"]:
+        _, report["doublets"] = attach_doublets(path, read_cells(path / "metrics" / "cells.tsv"), settings.doublets)
     return {"report": report, "run": manifest}
 
 
@@ -184,7 +192,12 @@ def qc_advice(run_id: str, request: AdviceRequest) -> dict[str, Any]:
     if request.sample not in report["samples"]:
         raise ValueError("Select a sample present in the saved QC report.")
     context = {"checkpoint": "preview" if report["filtered"] else "metrics", "run_status": manifest["status"], "sample": request.sample, "dataset_context": manifest["request"].get("dataset_context", {}), "sample_metrics": deepcopy(report["samples"][request.sample]), "totals_all_samples": report["totals"], "metric_availability": report.get("metric_availability", {}), "thresholds": [row for row in report.get("thresholds", []) if row["sample"] in {request.sample, "All retained cells"}], "warnings": manifest["metrics"].get("warnings", []) + report.get("flags", []), "limitations": report["notes"]}
-    context["selected_settings"] = {key: manifest["request"].get(key) for key in ("thresholds", "adaptive", "mad_multiplier", "mad_transform")}
+    context["selected_settings"] = {key: manifest["request"].get(key) for key in ("thresholds", "adaptive", "mad_multiplier", "mad_transform", "sample_overrides", "doublets")}
+    if report.get("doublets", {}).get("mode", "off") != "off":
+        doublets = report["doublets"]
+        context["doublet_coverage_all_libraries"] = {"mode": doublets["mode"], "batch_key": doublets["batch_key"], "expected_rate": doublets["expected_rate"],
+            **{key: sum(group[key] for group in doublets["groups"].values()) for key in ("input_cells", "scored_cells", "predicted_doublets", "unassessed_cells")},
+            "basis": "Global library coverage, not selected-sample totals. Per-library thresholds, distributions and warnings are in the doublet report."}
     context["available_methods"] = "Off, explicit Value, or user-selected per-sample median +/- multiplier times unscaled MAD. Counts/genes optionally use log1p and back-transformation; mitochondrial percentage is untransformed. Bounds are inclusive, gene bounds round outward, and zero MAD leaves the bound unset. Gene prevalence uses retained cells."
     for metric in context["sample_metrics"]["metrics"].values():
         for phase in ("before", "after"):
@@ -203,6 +216,39 @@ def qc_genes(run_id: str, query: str = Query(default="", max_length=200), limit:
     if "metrics" not in manifest["completed"]:
         raise ValueError("Calculate QC metrics before exploring genes.")
     return {"genes": find_genes(jobs().path(run_id), query, limit), "basis": "Global input counts; matching symbols remain separate gene IDs."}
+
+
+@app.post("/api/runs/{run_id}/qc/workspace")
+def qc_workspace(run_id: str, request: WorkspaceRequest) -> dict[str, Any]:
+    """Explore draft rules and exact selections without modifying a saved run."""
+    if "metrics" not in jobs().get(run_id)["completed"]:
+        raise ValueError("Calculate QC metrics before opening the cell workspace.")
+    return workspace_view(jobs().path(run_id), request)
+
+
+@app.post("/api/runs/{run_id}/qc/workspace/genes")
+async def qc_selection_genes(run_id: str, selection: WorkspaceRequest, request: Request) -> dict[str, Any]:
+    """Compute exploratory detection summaries and stop between blocks after cancellation."""
+    if "metrics" not in jobs().get(run_id)["completed"]:
+        raise ValueError("Calculate QC metrics before comparing selected cells.")
+    cancelled = Event()
+    future = asyncio.create_task(run_in_threadpool(selection_genes, jobs().path(run_id), selection, cancelled))
+    try:
+        while True:
+            done, _ = await asyncio.wait({future}, timeout=0.2)
+            if done:
+                return future.result()
+            if await request.is_disconnected():
+                cancelled.set()
+                try:
+                    await future
+                except ValueError:
+                    pass
+                raise HTTPException(499, "Gene comparison cancelled.")
+    finally:
+        cancelled.set()
+        if not future.done():
+            future.cancel()
 
 
 @app.get("/api/runs/{run_id}/qc/gene")

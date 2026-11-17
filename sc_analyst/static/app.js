@@ -1,7 +1,7 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const stages = {import: "Import counts", metrics: "QC metrics", plan: "Build QC rules", preview: "Preview filters", export: "Export results"};
+const stages = {import: "Import counts", metrics: "QC metrics", doublets: "Doublet scoring", plan: "Build QC rules", preview: "Preview filters", export: "Export results"};
 let selected = null;
 let currentRun = null;
 let browsing = "";
@@ -24,7 +24,7 @@ async function api(path, body) {
 function requestFromForm() {
   return {input_path: $("input-path").value.trim(), metadata_path: $("metadata-path").value.trim() || null,
     counts_layer: $("counts-layer").value.trim() || null, mt_prefix: $("mt-prefix").value,
-    ...thresholdSettings(),
+    ...thresholdSettings(), sample_overrides: currentRun?.request.sample_overrides || {},
     dataset_context: {species: $("context-species").value.trim() || null, tissue: $("context-tissue").value.trim() || null, preparation: $("context-preparation").value, assay: $("context-assay").value.trim() || null, notes: $("context-notes").value.trim() || null},
     pause_after_metrics: $("pause-metrics").checked, pause_after_preview: $("pause-preview").checked};
 }
@@ -68,10 +68,10 @@ function renderRun(run) {
   $("run-button").textContent = "Create QC revision";
   $("status").textContent = run.status.replaceAll("_", " ");
   $("status").dataset.status = run.status;
-  $("stages").innerHTML = Object.entries(stages).map(([key, label]) => `<div class="stage ${run.completed.includes(key) ? "done" : run.stage === key ? "running" : ""}">${run.completed.includes(key) ? "✓ " : ""}${label}</div>`).join("");
+  $("stages").innerHTML = Object.entries(stages).filter(([key]) => key !== "doublets" || run.request.doublets?.mode && run.request.doublets.mode !== "off").map(([key, label]) => `<div class="stage ${run.completed.includes(key) ? "done" : run.stage === key ? "running" : ""}">${run.completed.includes(key) ? "✓ " : ""}${label}</div>`).join("");
   const started = run.events.filter((event) => event.event === "started" && event.stage === run.stage).at(-1);
   const elapsed = (started ? ` · ${Math.max(0, Math.floor((Date.now() - Date.parse(started.at)) / 1000))} seconds elapsed` : "");
-  const noFilters = run.resolved_thresholds && run.resolved_thresholds.min_cells === null && Object.values(run.resolved_thresholds.samples).every((bounds) => Object.values(bounds).every((value) => value === null));
+  const noFilters = run.request.doublets?.mode !== "remove" && run.resolved_thresholds && run.resolved_thresholds.min_cells === null && Object.values(run.resolved_thresholds.samples).every((bounds) => Object.values(bounds).every((value) => value === null));
   $("progress-detail").textContent = run.error || (noFilters && ["paused", "completed"].includes(run.status) ? "No QC filters will be applied. Every input cell and gene is retained. Create a revision to replan; continuing uses the unchanged saved policy." : run.pause_reason || (run.status === "pause_requested" ? "Pause requested; finishing the current stage before checkpointing." : run.status === "completed" ? "QC complete. Filtered counts and reports are ready to download." : run.stage ? `${stages[run.stage]}${elapsed}. No runtime limit is imposed.` : run.status));
   $("resume").textContent = run.status === "failed" ? "Retry from checkpoint" : noFilters ? "Continue without filtering" : "Resume saved settings";
   $("pause").disabled = run.status !== "running";
@@ -140,6 +140,7 @@ $("new-run").addEventListener("click", () => {
   $("setup").reset();
   $("legacy-settings-note").hidden = true;
   for (const key of Object.keys(qcFields)) $(key + "-mode").dispatchEvent(new Event("change"));
+  $("doublet-mode").dispatchEvent(new Event("change"));
   $("workspace").hidden = true;
   $("run-id").textContent = "New analysis";
   $("run-button").textContent = "Run QC";

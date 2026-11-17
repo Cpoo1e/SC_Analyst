@@ -4,7 +4,7 @@ import ast
 import math
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, model_validator
 
 CELL_FIELDS = ("min_genes", "max_genes", "min_counts", "max_counts", "max_pct_mt")
 TEMPLATE_VERSION = "qc_v2"
@@ -47,6 +47,16 @@ class Thresholds(BaseModel):
         return self
 
 
+class DoubletSettings(BaseModel):
+    """Configure optional Scrublet scoring separately from doublet removal."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    mode: Literal["off", "score", "remove"] = "off"
+    batch_key: str = Field(default="sample", min_length=1, max_length=200)
+    expected_rate: float = Field(default=0.05, gt=0, lt=1, strict=True)
+    threshold: float | None = Field(default=None, gt=0, lt=1, strict=True)
+
+
 class RunRequest(BaseModel):
     """Configure local QC independently of any language model."""
 
@@ -62,6 +72,8 @@ class RunRequest(BaseModel):
     adaptive: list[Literal["min_genes", "max_genes", "min_counts", "max_counts", "max_pct_mt"]] = Field(default_factory=list)
     mad_multiplier: float = Field(default=5.0, gt=0, strict=True)
     mad_transform: Literal["identity", "log1p"] = "log1p"
+    sample_overrides: dict[str, dict[str, StrictInt | StrictFloat | None]] = Field(default_factory=dict)
+    doublets: DoubletSettings = Field(default_factory=DoubletSettings)
     pause_after_metrics: bool = True
     pause_after_preview: bool = True
 
@@ -74,6 +86,10 @@ class RunRequest(BaseModel):
             raise ValueError("Adaptive rules cannot also have a fixed value or be disabled.")
         if len(set(self.adaptive)) != len(self.adaptive) or not math.isfinite(self.mad_multiplier):
             raise ValueError("Adaptive rules must be unique and the MAD multiplier finite.")
+        for sample, values in self.sample_overrides.items():
+            if not sample.strip() or not values or set(values) - set(CELL_FIELDS):
+                raise ValueError("Sample overrides must name cell filtering rules and a nonblank sample.")
+            Thresholds.model_validate(values)
         return self
 
 
@@ -83,6 +99,37 @@ class ChatMessage(BaseModel):
     model_config = ConfigDict(extra="forbid")
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=6000)
+
+
+class WorkspaceRequest(BaseModel):
+    """Describe a read-only draft, plot population and exact geometric selection."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    settings: RunRequest | None = None
+    sample: str = ""
+    x: Literal["n_genes", "total_counts", "pct_mt", "pct_ribo", "pct_hb"] = "n_genes"
+    y: Literal["n_genes", "total_counts", "pct_mt", "pct_ribo", "pct_hb"] = "pct_mt"
+    log_x: bool = True
+    log_y: bool = False
+    color: str = Field(default="retention", max_length=200)
+    gene_id: str | None = Field(default=None, max_length=500)
+    polygon: list[tuple[float, float]] = Field(default_factory=list, max_length=1000)
+    cell_id: str | None = Field(default=None, max_length=1000)
+    viewport: tuple[float, float, float, float] | None = None
+    display: Literal["auto", "points", "density"] = "auto"
+
+    @model_validator(mode="after")
+    def check_geometry(self) -> "WorkspaceRequest":
+        """Reject malformed selections and nonfinite or inverted plot coordinates."""
+        if self.polygon and (len(self.polygon) < 3 or self.cell_id is not None):
+            raise ValueError("Select a cell or draw a polygon with at least three vertices.")
+        if any(not math.isfinite(value) for point in self.polygon for value in point):
+            raise ValueError("Selection coordinates must be finite.")
+        if self.viewport is not None:
+            x0, x1, y0, y1 = self.viewport
+            if not all(math.isfinite(value) for value in (*self.viewport, x1 - x0, y1 - y0)) or x0 >= x1 or y0 >= y1:
+                raise ValueError("Plot bounds must be finite and increasing.")
+        return self
 
 
 class AdviceRequest(BaseModel):
@@ -109,11 +156,11 @@ def render_qc_code(request: RunRequest, summary: dict[str, Any], sample_values: 
     lines = [f"qc.apply_sample({sample!r}, " + ", ".join(f"{key}={values[key]!r}" for key in CELL_FIELDS) + ")" for sample, values in sorted(sample_values.items())]
     lines.append(f"qc.filter_genes(min_cells={request.thresholds.min_cells_per_gene!r})")
     code = "\n".join(lines) + "\n"
-    validate_code(code, list(summary["samples"]), request.thresholds, summary["mt_genes"] > 0, request.disabled)
+    validate_code(code, list(summary["samples"]), request.thresholds, summary["mt_genes"] > 0, request.disabled, request.sample_overrides)
     return code
 
 
-def validate_code(code: str, samples: list[str], fixed: Thresholds, mt_available: bool, disabled: list[str] | None = None) -> dict[str, Any]:
+def validate_code(code: str, samples: list[str], fixed: Thresholds, mt_available: bool, disabled: list[str] | None = None, overrides: dict[str, dict[str, int | float | None]] | None = None) -> dict[str, Any]:
     """Accept only literal QC calls with fixed user values preserved."""
     if len(code) > 100_000:
         raise ValueError("Generated QC code exceeds the template size budget.")
@@ -123,6 +170,9 @@ def validate_code(code: str, samples: list[str], fixed: Thresholds, mt_available
         raise ValueError("Generated QC code is not valid template Python.") from error
     plan: dict[str, Any] = {"samples": {}}
     disabled = disabled or []
+    overrides = overrides or {}
+    if set(overrides) - set(samples):
+        raise ValueError("Sample overrides must refer to samples in the dataset.")
     for index, statement in enumerate(tree.body):
         if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
             raise ValueError("Only QC template calls are permitted.")
@@ -149,10 +199,11 @@ def validate_code(code: str, samples: list[str], fixed: Thresholds, mt_available
                     raise ValueError("Thresholds must be finite non-negative numbers or None.")
                 if key.endswith("genes") and value is not None and type(value) is not int:
                     raise ValueError("Gene-count thresholds must be integers.")
-                locked = getattr(fixed, key)
-                if locked is not None and locked != value:
+                sample_override = overrides.get(sample, {})
+                locked = sample_override.get(key, getattr(fixed, key))
+                if (locked is not None or key in sample_override) and locked != value:
                     raise ValueError(f"The filtering code changed the user-specified {key}.")
-                if key in disabled and value is not None:
+                if key in disabled and key not in sample_override and value is not None:
                     raise ValueError(f"The filtering code enabled the disabled {key}.")
             Thresholds(**values)
             if not mt_available and values["max_pct_mt"] is not None:

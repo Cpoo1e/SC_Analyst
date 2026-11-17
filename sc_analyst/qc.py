@@ -27,7 +27,12 @@ def build_policy(request: RunRequest, summary: dict[str, Any], cells: pd.DataFra
             method = "manual" if value is not None else "disabled"
             reason = "Explicit user value." if value is not None else "No filter selected; null leaves this metric unfiltered."
             identifiers = []
-            if parameter in request.adaptive:
+            override = request.sample_overrides.get(sample, {})
+            if parameter in override:
+                value = override[parameter]
+                method = "manual" if value is not None else "disabled"
+                reason = "Explicit sample-specific draft value." if value is not None else "Explicit sample-specific disabling of this bound."
+            if parameter in request.adaptive and parameter not in override:
                 method = "adaptive_mad"
                 if metric == "pct_mt" and not summary["mt_genes"]:
                     reason = "No mitochondrial genes matched. No adaptive mitochondrial bound was calculated."
@@ -65,5 +70,5 @@ def build_policy(request: RunRequest, summary: dict[str, Any], cells: pd.DataFra
     gene_value = request.thresholds.min_cells_per_gene
     rationales.append({"sample": "*", "parameter": "min_cells_per_gene", "value": gene_value, "method": "manual" if gene_value is not None else "disabled", "rationale": "User-selected minimum detection across retained cells; genes below this value are removed." if gene_value is not None else "No gene-prevalence filter selected.", "evidence": [], "missing_information": [], "percentile": None})
     code = render_qc_code(request, summary, samples)
-    no_filters = gene_value is None and all(value is None for values in samples.values() for value in values.values())
+    no_filters = request.doublets.mode != "remove" and gene_value is None and all(value is None for values in samples.values() for value in values.values())
     return code, {"engine": QC_ENGINE_VERSION, "model": None, "dataset_context": request.dataset_context.model_dump(), "explanation": "QC uses explicit user settings and selected statistical rules. No language model is involved.", "methodology": "Cell bounds are inclusive and act on input metrics per sample, followed by the optional gene-prevalence rule across retained cells. MAD rules identify statistical outliers and require review of measured exclusions.", "rationales": rationales, "evidence": evidence, "warnings": warnings, "information_requests": [], "requires_review": bool(warnings), "no_filters_selected": no_filters}

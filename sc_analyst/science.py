@@ -142,10 +142,13 @@ def calculate_metrics(data: ad.AnnData, mt_prefix: str) -> tuple[pd.DataFrame, p
     for column in ("cell_type", "celltype", "cell_type_annotation", "annotation"):
         if column in data.obs:
             cells["annotation__" + column] = data.obs[column].astype("string").fillna("Unlabelled").to_numpy()
+    for column in data.obs:
+        if column not in {"sample", "cell_type", "celltype", "cell_type_annotation", "annotation"}:
+            cells["metadata__" + column] = data.obs[column].astype("string").fillna("Unlabelled").to_numpy()
     genes = pd.DataFrame({"gene_symbols": symbols.to_numpy(), "n_cells": np.asarray((matrix > 0).sum(axis=0)).ravel(), "total_counts": np.asarray(matrix.sum(axis=0)).ravel(), "mitochondrial": mitochondrial}, index=data.var_names)
     genes.index.name = "gene_id"
     genes["gene_group"] = groups
-    summary: dict[str, Any] = {"n_cells": data.n_obs, "n_genes": data.n_vars, "mt_genes": int(mitochondrial.sum()), "samples": {}, "warnings": ["Doublets, ambient RNA and empty-droplet cell calling are not assessed."]}
+    summary: dict[str, Any] = {"n_cells": data.n_obs, "n_genes": data.n_vars, "mt_genes": int(mitochondrial.sum()), "samples": {}, "warnings": ["Ambient RNA and empty-droplet cell calling are not assessed. Doublet scoring is optional and reported separately."]}
     if not mitochondrial.any():
         summary["warnings"].append("No mitochondrial genes matched the prefix. Mitochondrial filtering is unavailable; check gene symbols and prefix.")
     if (total == 0).any():
@@ -163,7 +166,7 @@ def calculate_metrics(data: ad.AnnData, mt_prefix: str) -> tuple[pd.DataFrame, p
 class FilterContext:
     """Expose only the curated filtering operations to validated generated code."""
 
-    def __init__(self, data: ad.AnnData, cells: pd.DataFrame) -> None:
+    def __init__(self, data: ad.AnnData, cells: pd.DataFrame, remove_doublets: bool = False) -> None:
         """Initialise exclusion tracking for the immutable imported matrix."""
         self.data = data
         self.cells = cells.copy()
@@ -171,6 +174,12 @@ class FilterContext:
         self.cell_mask = np.ones(data.n_obs, dtype=bool)
         self.gene_mask = np.ones(data.n_vars, dtype=bool)
         self.gene_prevalence = np.zeros(data.n_vars, dtype=np.int64)
+        if remove_doublets:
+            if "predicted_doublet" not in cells:
+                raise ValueError("Doublet removal requires saved doublet calls.")
+            failed = cells["predicted_doublet"].to_numpy(dtype=bool)
+            self.cell_mask[failed] = False
+            self.cells.loc[failed, "exclusion_reason"] = "doublet;"
 
     def apply_sample(self, sample: str, min_genes: int | None, max_genes: int | None, min_counts: float | None, max_counts: float | None, max_pct_mt: float | None) -> None:
         """Apply inclusive sample-specific bounds and record every failed criterion."""
@@ -190,8 +199,8 @@ class FilterContext:
             self.gene_mask = self.gene_prevalence >= min_cells
 
 
-def execute_filters(code: str, data: ad.AnnData, cells: pd.DataFrame) -> FilterContext:
+def execute_filters(code: str, data: ad.AnnData, cells: pd.DataFrame, remove_doublets: bool = False) -> FilterContext:
     """Execute previously validated literal-only template calls on curated operations."""
-    context = FilterContext(data, cells)
+    context = FilterContext(data, cells, remove_doublets)
     exec(compile(code, "generated_qc.py", "exec"), {"__builtins__": {}, "qc": context})
     return context

@@ -29,6 +29,14 @@ function renderThresholdControls() {
       $(key).placeholder = mode === "value" ? "Enter threshold" : mode === "adaptive" ? "Calculated per sample" : "Disabled";
     });
   }
+  const doublets = $("doublet-settings");
+  if (doublets) {
+    doublets.innerHTML = '<h3>Optional doublet analysis</h3><div class="fields"><label>Doublets<select id="doublet-mode"><option value="off">Off · no extra analysis</option><option value="score">Score only · retain predicted doublets</option><option value="remove">Remove predicted doublets</option></select></label><label>Capture / library metadata column<input id="doublet-batch" value="sample" maxlength="200" required></label><label>Expected doublet rate (fraction)<input id="doublet-rate" type="number" value="0.05" min="0.0001" max="0.9999" step="any" required></label><label>Score threshold (optional)<input id="doublet-threshold" type="number" min="0.0001" max="0.9999" step="any" placeholder="Automatic · inspect distributions"></label></div><p class="hint">Scrublet adds computation time and pauses for review after scoring. Group independent capture libraries separately; use sample only when it identifies a capture library, rather than a condition or donor pooled across libraries. The expected rate is an editable assumption, not a measured rate. Unassessed cells remain retained by this rule.</p>';
+    $("doublet-mode").addEventListener("change", () => {
+      for (const id of ["doublet-batch", "doublet-rate", "doublet-threshold"]) $(id).disabled = $("doublet-mode").value === "off";
+    });
+    $("doublet-mode").dispatchEvent(new Event("change"));
+  }
 }
 
 function thresholdSettings() {
@@ -40,10 +48,19 @@ function thresholdSettings() {
     if (mode === "off") disabled.push(key);
     if (mode === "adaptive") adaptive.push(key);
   }
-  return {thresholds, disabled, adaptive, mad_multiplier: Number($("mad-multiplier").value), mad_transform: $("mad-transform").value};
+  const doublets = {mode: $("doublet-mode")?.value || "off", batch_key: $("doublet-batch")?.value.trim() || "sample", expected_rate: Number($("doublet-rate")?.value || 0.05), threshold: $("doublet-threshold")?.value.trim() ? Number($("doublet-threshold").value) : null};
+  return {thresholds, disabled, adaptive, mad_multiplier: Number($("mad-multiplier").value), mad_transform: $("mad-transform").value, doublets};
 }
 
 function fillThresholdSettings(request) {
+  const doublets = request.doublets || {};
+  if ($("doublet-mode")) {
+    $("doublet-mode").value = doublets.mode || "off";
+    $("doublet-batch").value = doublets.batch_key || "sample";
+    $("doublet-rate").value = doublets.expected_rate ?? 0.05;
+    $("doublet-threshold").value = doublets.threshold ?? "";
+    $("doublet-mode").dispatchEvent(new Event("change"));
+  }
   $("mad-multiplier").value = request.mad_multiplier ?? 5;
   $("mad-transform").value = request.mad_transform || "log1p";
   for (const key of Object.keys(qcFields)) {

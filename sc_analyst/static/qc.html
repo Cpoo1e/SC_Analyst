@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/qc.css">
   <script src="/static/controls.js" defer></script>
   <script src="/static/plots.js" defer></script>
+  <script src="/static/workspace.js" defer></script>
   <script src="/static/qc.js" defer></script>
 </head>
 <body>
@@ -19,6 +20,7 @@
     <p class="sidebar-label">IN THIS REPORT</p>
     <nav class="report-nav" aria-label="QC report sections">
       <a href="#overview">Overview</a><a href="#distributions">QC distributions</a>
+      <a href="#cell-workspace">What am I removing?</a><a href="#doublet-results">Doublet analysis</a>
       <a href="#gene-inspector">Gene inspector <span class="nav-tag">Explore</span></a>
       <a href="#decisions">Filter settings</a><a href="#removals">Cell exclusions</a>
       <a href="#genes">Gene composition</a><a href="#annotations">Supplied cell types</a>
@@ -41,6 +43,31 @@
       <div id="warnings"></div><div id="stats" class="stats"></div><div id="retention"></div>
       <details><summary>Compare samples</summary><div id="sample-summary"></div></details>
     </section>
+    <section id="cell-workspace" class="panel">
+      <div class="section-heading"><div><p class="eyebrow">SELECT · INVESTIGATE · REFINE</p><h2>What am I removing?</h2></div><span class="feature-tag">Draft cell-filter preview</span></div>
+      <p class="section-description">Inspect original cell metrics and proposed exclusions together. Selecting cells investigates them. Apply a revision to save filtering changes.</p>
+      <div class="fields workspace-controls">
+        <label>Sample<select id="ws-sample"><option value="">All samples</option></select></label>
+        <label>X-axis<select id="ws-x"><option value="n_genes">Detected genes</option><option value="total_counts">Total counts</option><option value="pct_mt">Mitochondrial %</option><option value="pct_ribo">Ribosomal %</option><option value="pct_hb">Haemoglobin %</option></select></label>
+        <label>Y-axis<select id="ws-y"><option value="pct_mt">Mitochondrial %</option><option value="n_genes">Detected genes</option><option value="total_counts">Total counts</option><option value="pct_ribo">Ribosomal %</option><option value="pct_hb">Haemoglobin %</option></select></label>
+        <label>Colour<select id="ws-color"><option value="retention">Draft retained / excluded</option><option value="sample">Sample</option><option value="gene">Selected gene · raw counts</option><option value="doublet_score">Doublet score</option></select></label>
+        <label>Display<select id="ws-display"><option value="auto">Automatic</option><option value="points">Points · sampled if needed</option><option value="density">Density · all cells</option></select></label>
+      </div>
+      <div class="actions"><label class="check"><input id="ws-log-x" type="checkbox" checked> log10(X + 1)</label><label class="check"><input id="ws-log-y" type="checkbox"> log10(Y + 1)</label><span id="ws-gene-name" class="hint">Select an exact gene in the Gene inspector to colour by expression.</span></div>
+      <div class="workspace-layout">
+        <div id="ws-plot-card" class="workspace-plot-card">
+          <div class="actions workspace-toolbar"><label>Interaction<select id="ws-tool"><option value="pan">Pan / click cell</option><option value="rectangle">Rectangle selection</option><option value="lasso">Lasso selection</option><option value="threshold">Drag threshold</option></select></label><button id="ws-zoom-in" type="button" aria-label="Zoom in">+</button><button id="ws-zoom-out" type="button" aria-label="Zoom out">−</button><button id="ws-reset-view" type="button">Reset view</button><button id="ws-fullscreen" type="button">Expand</button><button id="ws-export" type="button">PNG ↓</button></div>
+          <canvas id="ws-canvas" tabindex="0" aria-label="Interactive cell QC plot. Use the interaction menu to pan, select a region or drag a threshold. Plus and minus zoom; arrow keys pan; zero resets."></canvas>
+          <div id="ws-tooltip" class="workspace-tooltip" hidden></div><div id="ws-legend" class="workspace-legend"></div><p id="ws-display-note" class="hint"></p>
+        </div>
+        <aside class="workspace-inspector"><div class="section-heading"><h3 id="ws-selection-title">Cells in scope</h3><button id="ws-clear-selection" type="button">Clear selection</button></div><div id="ws-summary"></div><details open><summary>Rules failed</summary><div id="ws-failures"></div></details><details><summary>Samples & supplied labels</summary><div id="ws-labels"></div></details></aside>
+      </div>
+      <p id="ws-status" class="hint" role="status">Available after QC metrics.</p><div id="ws-warnings"></div>
+      <details open><summary>Adjust thresholds for the selected sample</summary><p class="hint">Choose one sample to edit its bounds. Drag a visible line or edit a value below. Blank disables that bound for this sample. Other samples keep their settings. Counts and gene prevalence controls are also available under Filter settings.</p><div id="ws-bounds" class="fields"></div></details>
+      <div class="actions"><button id="ws-apply" type="button" class="primary" disabled>Apply as a revision</button><button id="ws-inherit-bounds" type="button">Use global rules for this sample</button><button id="ws-reset-draft" type="button">Reset draft to saved settings</button><span id="ws-draft-note" class="hint">No saved results are changed by exploration.</span></div>
+      <details><summary>Genes detected more frequently in the selection</summary><p class="hint">Exploratory detection summaries from raw counts, compared within the same samples. This does not perform differential-expression testing or infer cell types. Calculations use all matching cells and can take time.</p><div class="actions"><button id="ws-compare-genes" type="button" disabled>Calculate selected-gene summary</button><button id="ws-cancel-genes" type="button" disabled>Cancel calculation</button></div><p id="ws-gene-status" class="hint" role="status"></p><div id="ws-selection-genes"></div></details>
+    </section>
+    <section id="doublet-results" class="panel"><div class="section-heading"><div><p class="eyebrow">OPTIONAL · PER CAPTURE LIBRARY</p><h2>Doublet analysis</h2></div></div><p class="section-description">Predictions require review. High counts alone are not a doublet diagnosis. Configure scoring or removal under Filter settings.</p><div id="doublet-summary"></div><div id="doublet-charts" class="diagnostic-charts"></div></section>
     <section id="distributions" class="panel">
       <div class="section-heading"><div><p class="eyebrow">ALL CELLS CONTRIBUTE</p><h2>QC distributions</h2></div><label class="inline-control">Sample<select id="sample-select"></select></label></div>
       <p id="after-basis" class="hint"></p>
@@ -67,7 +94,7 @@
       <div class="section-heading"><div><p class="eyebrow">EXPLICIT, REPRODUCIBLE RULES</p><h2>Filter settings & decisions</h2></div></div>
       <p id="methodology" class="explanation"></p><div id="information-requests"></div>
       <details class="filter-editor"><summary>Adjust filtering rules <span class="summary-note">Preview changes in a revision</span></summary>
-        <form id="qc-settings"><div id="thresholds" class="thresholds"></div>
+        <form id="qc-settings"><div id="thresholds" class="thresholds"></div><div id="doublet-settings"></div>
           <details><summary>Adaptive rule settings</summary><div class="fields"><label>MAD multiplier<input id="mad-multiplier" type="number" value="5" min="0" step="any" required></label><label>Counts / genes transformation<select id="mad-transform"><option value="log1p">log1p</option><option value="identity">Untransformed</option></select></label></div><p class="hint">Per-sample median ± multiplier × unscaled MAD. Mitochondrial percentage stays untransformed. Gene bounds round outward. Zero MAD requires review.</p></details>
           <p class="hint">New rules start Off. Outliers do not prove poor quality or doublets. A preview preserves this run and pauses before export.</p><button id="preview-settings" type="submit" class="primary" disabled>Preview these filters in a revision</button>
         </form>

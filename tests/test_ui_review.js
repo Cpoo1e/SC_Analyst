@@ -27,7 +27,7 @@ function render(file, run, values = {}) {
   const context = vm.createContext({run, currentRun: null, submitting: false, settingsLoaded: false, revising: false, adviceBusy: false,
     stages: {import: "Import", metrics: "Metrics", plan: "Plan", preview: "Preview", export: "Export"},
     $: (id) => fields[id] ||= element(), number: (value) => String(value ?? ""),
-    updateRecordControls() {}, fillThresholdSettings() {}, document: {createElement: element}});
+    report: null, QCWorkspace: {update() {}}, updateRecordControls() {}, fillThresholdSettings() {}, document: {createElement: element}});
   new vm.Script(source.slice(start, end), {filename}).runInContext(context);
   context.renderRun(run);
   return fields;
@@ -69,6 +69,16 @@ test("an active numeric threshold is not mislabelled as no filtering", () => {
   const fields = render("qc.js", run);
   assert.equal(fields.resume.textContent, "Continue with saved policy");
   assert.doesNotMatch(fields["progress-detail"].textContent, /No QC filters will be applied/);
+});
+
+test("doublet-only removal is never described as retaining every input cell", () => {
+  for (const file of ["app.js", "qc.js"]) {
+    const run = savedRun();
+    run.request.doublets = {mode: "remove"};
+    const fields = render(file, run);
+    assert.doesNotMatch(fields["progress-detail"].textContent, /retains every|Every input cell|No QC filters/);
+    assert.notEqual(fields.resume.textContent, "Continue without filtering");
+  }
 });
 
 test("unfinished legacy Auto runs require an explicit revision", () => {

@@ -6,7 +6,7 @@ Snapshot: 2026-11-17. App version: `0.1.0`; QC engine: `qc_rules_v1`; executable
 
 The app performs local count-matrix QC through curated, user-configurable rules. An LLM is optional, read-only advice. No scientific stage requires model installation, inference or generated policy JSON.
 
-Implemented: count import, metrics, explicit/adaptive filtering, detailed diagnostics, review checkpoints, revisions and raw-count export. FASTQ processing, doublet detection, ambient correction, empty-droplet calling, normalization, clustering and annotation are not implemented. Existing cell-type labels can be summarized.
+Implemented: count import, metrics, explicit/adaptive filtering, interactive cell selections and draft previews, exploratory gene summaries, optional Scrublet doublet scoring/removal, detailed diagnostics, review checkpoints, revisions and raw-count export. FASTQ processing, ambient correction, empty-droplet calling, normalization, clustering and annotation are not implemented. Supplied cell-type/condition labels can be summarized.
 
 ## 2. Operation and deployment
 
@@ -34,7 +34,7 @@ Supported inputs are 10x MTX directories, modern 10x HDF5, AnnData and cells-by-
 
 Metadata requires unique `cell_id` rows and `sample` labels matching every cell. Without it, an AnnData sample column or `sample_1` is used. Context records species, tissue, whole-cell/nucleus preparation, assay and notes; unknown fields can stay blank. Context is recorded for users/advice, not used to infer numerical thresholds.
 
-`RunRequest` contains input/metadata paths, optional counts layer, mitochondrial prefix, dataset context, `thresholds`, `disabled`, `adaptive`, `mad_multiplier`, `mad_transform` and checkpoint options. The old `model` field is retained only to read legacy manifests; it never controls new QC.
+`RunRequest` contains input/metadata paths, optional counts layer, mitochondrial prefix, dataset context, `thresholds`, `disabled`, `adaptive`, `mad_multiplier`, `mad_transform`, `sample_overrides`, `doublets` and checkpoint options. Sample overrides preserve explicit values/nulls by sample and cell rule; omitted rules inherit global settings. The old `model` field is retained only to read legacy manifests; it never controls new QC.
 
 | Setting | Meaning |
 | --- | --- |
@@ -68,7 +68,9 @@ Mitochondrial, ribosomal and haemoglobin categories use transparent symbol match
 
 ## 5. Stages, persistence and revisions
 
-The durable sequence remains `import → metrics → plan → preview → export`; plan now means building reproducible rules.
+The durable sequence is `import → metrics → [doublets] → plan → preview → export`; the doublet stage is skipped entirely when Off. Plan means building reproducible rules.
+
+`doublets.py` uses pinned `scanpy[scrublet]==1.11.5`, with default expected rate 0.05, seed 0 and exact neighbours, independently per user-named capture/library column (default `sample`). The scoring wrapper uses an internal non-removing threshold of 1 solely to obtain scores; actual calls use the user threshold or `skimage.filters.threshold_minimum` on saved simulated scores. Record both in provenance. PCs are capped at 30 and reduced for cell/feature dimensions; preprocessing/numerical failures leave that group explicitly unassessed. Original counts remain unchanged. Scores are aligned by cell ID; calls use strict `>` and unknown calls remain retained by this rule. Scoring always pauses for review; warnings can also pause planning. Removal acts before gene prevalence. Preview tables and exported `obs.qc_doublet_*`/`qc_predicted_doublet` preserve scores, calls and status. HTML/JSON reports include coverage, thresholds and warnings.
 
 | Stage | Main artifacts |
 | --- | --- |
@@ -82,7 +84,7 @@ New manifests record `qc_engine_version`. Decision JSON records engine, null mod
 
 Checkpoints are atomically published with hashes and exact package versions. Resume verifies them and uses saved settings. Pause finishes a stage; cancel terminates the worker. One scientific job runs at a time. Interrupted work becomes paused after restart.
 
-Revisions preserve parents and reuse verified import/metric checkpoints when input path, metadata path, layer and mitochondrial prefix match. Settings/context changes can reuse them. Reuse is path/settings-based; replacing input files at the same path requires a fresh run to guarantee reimport.
+Revisions preserve parents and reuse verified import/metric checkpoints when input path, metadata path, layer and mitochondrial prefix match. Doublet scores additionally reuse only when grouping and expected rate match; changing threshold or score/remove mode reuses scores. Off omits that stage. Reuse is path/settings-based; replacing input files at the same path requires a fresh run to guarantee reimport. Checkpoint validation requires every recorded package version to match; newly installed packages absent from an old checkpoint do not invalidate it by themselves.
 
 A warning pause allows review of unset adaptive rules. A no-filter policy is explicitly labelled; unchanged counts can be exported. An empty preview forces a pause regardless of checkpoint settings; coordinator and UI require revision before export. The worker also rejects exporting a matrix with no retained cells or no retained genes.
 
@@ -92,6 +94,10 @@ Exports preserve input `qc_*` metrics and include recalculated `qc_final_*` metr
 
 Setup at `/` selects inputs, records context and configures rules/checkpoints. The dedicated page `/qc/<run-id>` has rule editors, per-rule provenance, retention, distributions, exact failure combinations, gene categories, supplied annotations, paginated records and downloads.
 
+`workspace.py`/`static/workspace.js` provide **What am I removing?**: original-metric axes, point/density rendering, sample/metadata/gene/doublet colours, click/rectangle/lasso selection, zoom/pan/fullscreen/PNG and sample-specific draft bounds. Points are capped at 12,000 for display; auto density uses every visible cell. Polygon tests, QC medians, rule failures and label summaries use every matching cell in sample scope, independently of zoom/sampling. Density categories show the dominant label and its share; continuous tiles average available values, including expression zeros. Missing doublet scores remain unassessed. Drafts cannot change imported paths/layer/mitochondrial matching. Pending doublet settings are labelled incomplete until a revision scores them. Server previews use the same policy builder and inequalities as saved filtering; gene prevalence runs only in the revision. Browser stale responses/errors are ignored.
+
+Selected-gene summaries scan raw counts once in 2048-row sparse blocks, align cell IDs and compare detection against unselected cells within each shared sample. Rank by selected-cell-weighted within-sample detection difference; show exact numerators/denominators and omitted-sample coverage. This is exploratory, without significance tests or cell-type inference. Abort cancels the browser request and the server checks disconnection between blocks. One immutable metric snapshot is cached in RAM to avoid repeated TSV parsing during threshold edits; long calculations still depend on local resources. High-cardinality metadata summaries show the top 30 labels plus an exact combined remainder; legends show at most 32 labels and explicitly note repeated colours. These display limits do not subsample calculations. PNG exports include scope, colour legend and sampling information.
+
 The GUI uses local system fonts, shared responsive styles and a section navigator. Input/context/filter options are grouped in expandable panels; “Adjust filtering rules” opens report-page editing. Revisions link to their parent report for comparison in another tab.
 
 `static/plots.js` renders interactive SVG histograms, density tiles and ranked curves. Each plot supports fullscreen (with a dialog fallback), bounded zoom/pan, reset, hover values, histogram-series toggles and current-view SVG download with a legend. Keyboard shortcuts and resize redraws are supported. Zoom and colour controls never change scientific settings. Static HTML report artifacts are unchanged.
@@ -100,7 +106,7 @@ Gene inspector searches literal feature IDs/symbols and displays up to 12 sugges
 
 `exploration.py` reads one selected feature from the imported count matrix in read-only, bounded row blocks. Cell IDs are aligned explicitly with saved metrics, including reordered preview rows. All cells in the selected sample/population contribute to 32×32 QC tiles and shared-bin expression histograms; those are display aggregates. Colour options are mean raw counts including zeros, detection percentage (fixed 0–100 scale), or cell counts. Axes show input count/gene metrics, not an embedding. Excluded genes retain their original expression in this view and are labelled as excluded from export. Reads may still scan sparse row blocks and load metric tables into RAM.
 
-Retained/removed views require a preview. Gene-colour changes reuse the loaded data and preserve the map viewport; sample/gene/population changes refresh the profile. Obsolete asynchronous responses and failures are discarded. No new runtime package, external chart asset, model call or checkpoint mutation is involved.
+Retained/removed gene-inspector views require a preview. Gene-colour changes reuse the loaded data and preserve that map's viewport; sample/gene/population changes refresh the profile. Obsolete asynchronous responses and failures are discarded. Exploration uses no external chart asset, model call or checkpoint mutation; Scrublet adds the scientific runtime dependency described above.
 
 “Preview these filters in a revision” reuses compatible metrics, creates a child analysis and pauses before export. Polling never overwrites pending edits. Metrics and model summaries include all cells; bounded plots/tables limit display only.
 
@@ -132,6 +138,8 @@ The page displays replies as text, never executable HTML. Chat history is kept o
 | GET /api/runs/{id}/qc/table | Literal searches and paginated cells/genes |
 | GET /api/runs/{id}/qc/genes | Literal gene search; query and limit (default 12, maximum 50) |
 | GET /api/runs/{id}/qc/gene | Exact gene_id, sample and all/retained/removed state; read-only profile |
+| POST /api/runs/{id}/qc/workspace | Read-only draft retention, geometry selection, summaries and bounded plot payload |
+| POST /api/runs/{id}/qc/workspace/genes | Cancellable full-selection, within-sample gene detection comparison |
 | POST /api/runs/{id}/qc/advice | Optional read-only chat |
 | GET /api/runs/{id}/artifacts/{stage}/{name} | Download a completed artifact |
 
@@ -146,6 +154,8 @@ Hosts are restricted to localhost, 127.0.0.1 and testserver. Cross-origin mutati
 | science.py | Import, metrics, immutable counts and filtering |
 | reporting.py | Diagnostics, threshold sources and portable HTML |
 | exploration.py | Read-only gene lookup, aligned raw expression and binned profiles |
+| workspace.py; static/workspace.js | Exact selections, draft previews, cell plots and exploratory comparisons |
+| doublets.py | Library-wise Scrublet scoring, score alignment and explicit calls/unknown states |
 | worker.py; runs.py; storage.py | Stages, coordination, revisions and sealed persistence |
 | api.py | Local UI, reports, controls and optional advice endpoint |
 | llm.py | Local runtime client, model discovery and bounded advice only |
@@ -156,7 +166,7 @@ Hosts are restricted to localhost, 127.0.0.1 and testserver. Cross-origin mutati
 
 Tests were added/updated for the replacement QC rules, model-free workflows, count preservation, legacy guards, optional-advice isolation and browser controls. **The user authorised writing tests but prohibited running them for this change.** No tests, builds, applications, linters, formatters or type checkers were executed. Earlier successful tests of the removed planner are not validation of this architecture.
 
-The GUI change adds unrun coverage for literal/ambiguous gene search, cell-ID alignment, storage-block boundaries, raw-count preservation, retained/removed/zero-expression views, viewport math, safe gene-label rendering and stale-request handling. Fullscreen, responsive layout, mouse/touch interaction and SVG output remain unverified in a browser. The implementation checkpoint is `40635c3`; later documentation records these controls and limits.
+Unrun coverage includes literal/ambiguous gene search, cell-ID alignment, storage-block boundaries, raw-count preservation, viewport math, safe labels, stale responses, exact selections despite sampled/density displays, draft/filter parity, within-sample gene comparisons, cancellation, doublet grouping/calls/unknown states, score reuse, review pauses and export provenance. No project code, dependency installation, build, linter or browser verification was executed for this addition. Real-data Scrublet validation, responsive layout, mouse/touch/fullscreen and exported chart appearance remain outstanding.
 
 Python tests use unittest; browser-unit tests use Node's built-in test runner and DOM stubs. Run only with explicit future execution permission. Full browser interaction, Docker deployment, advice inference and biological QC benchmarks remain unverified for this change.
 

@@ -6,8 +6,8 @@ const number = (value) => value === null || value === undefined ? "—" : Number
 const percent = (part, whole) => part === null || part === undefined || !whole ? "—" : number(100 * part / whole) + "%";
 const empty = (text) => `<p class="empty-state">${escapeHtml(text)}</p>`;
 const names = {n_genes: "Detected genes / cell", total_counts: "Counts / cell", pct_mt: "Mitochondrial %", pct_ribo: "Ribosomal %", pct_hb: "Haemoglobin %"};
-const ruleNames = {min_genes: "Low detected-gene count", max_genes: "High detected-gene count", min_counts: "Low total count", max_counts: "High total count", max_pct_mt: "High mitochondrial fraction", min_cells_per_gene: "Low gene prevalence"};
-const stages = {import: "Import counts", metrics: "QC metrics", plan: "Build QC rules", preview: "Filtering preview", export: "Export results"};
+const ruleNames = {min_genes: "Low detected-gene count", max_genes: "High detected-gene count", min_counts: "Low total count", max_counts: "High total count", max_pct_mt: "High mitochondrial fraction", min_cells_per_gene: "Low gene prevalence", doublet: "Predicted doublet"};
+const stages = {import: "Import counts", metrics: "QC metrics", doublets: "Doublet scoring", plan: "Build QC rules", preview: "Filtering preview", export: "Export results"};
 const runId = location.pathname.split("/").filter(Boolean).at(-1);
 let run = null;
 let report = null;
@@ -71,13 +71,14 @@ function renderRun() {
   $("parent-report").href = run.parent_id ? `/qc/${run.parent_id}` : "#";
   $("gene-query").disabled = $("gene-search-button").disabled = !run.completed.includes("metrics");
   $("edit-run").href = $("revise-run").href = `/?run=${run.id}`;
-  $("stages").innerHTML = Object.entries(stages).map(([key, label]) => `<div class="stage ${run.completed.includes(key) ? "done" : run.stage === key ? "running" : ""}">${run.completed.includes(key) ? "✓ " : ""}${label}</div>`).join("");
+  $("stages").innerHTML = Object.entries(stages).filter(([key]) => key !== "doublets" || run.request.doublets?.mode && run.request.doublets.mode !== "off").map(([key, label]) => `<div class="stage ${run.completed.includes(key) ? "done" : run.stage === key ? "running" : ""}">${run.completed.includes(key) ? "✓ " : ""}${label}</div>`).join("");
   const review = run.decision?.requires_review && run.completed.includes("plan") && !run.completed.includes("preview");
-  const noFilters = run.resolved_thresholds && run.resolved_thresholds.min_cells === null && Object.values(run.resolved_thresholds.samples).every((bounds) => Object.values(bounds).every((value) => value === null));
+  const noFilters = run.request.doublets?.mode !== "remove" && run.resolved_thresholds && run.resolved_thresholds.min_cells === null && Object.values(run.resolved_thresholds.samples).every((bounds) => Object.values(bounds).every((value) => value === null));
   const checkpoint = noFilters ? "No QC filters will be applied. Continuing retains every input cell and gene. Set rules below and preview a revision to change the policy." : review ? "The QC policy needs review. Check its recorded warnings or legacy questions below. A revision uses your selected rules." : run.completed.includes("preview") ? "Filtering preview is ready. Review the retained cells and genes, then export." : run.completed.includes("metrics") ? "Metrics are ready. Set filtering rules below and preview a revision, or continue with the saved settings." : "Import and metric calculations must complete before QC diagnostics are available.";
   const started = run.events.filter((event) => event.event === "started" && event.stage === run.stage).at(-1);
   const elapsed = started ? ` · ${Math.floor((Date.now() - Date.parse(started.at)) / 1000)} seconds` : "";
   $("progress-detail").textContent = run.error || (run.status === "paused" ? checkpoint : run.status === "pause_requested" ? "Pause requested: finishing the current stage and saving a checkpoint." : run.status === "completed" ? noFilters ? "QC assessment complete. No filters were applied; the exported counts are unchanged." : "QC complete. Filtered counts and reports are available below." : run.stage ? `${stages[run.stage]}${elapsed}` : run.status);
+  if (run.status === "paused" && run.completed.includes("doublets") && !run.completed.includes("plan")) $("progress-detail").textContent = run.pause_reason || "Doublet scoring complete. Review scores, thresholds and unassessed cells below before continuing.";
   $("resume").textContent = run.status === "failed" ? "Retry from checkpoint" : noFilters ? run.completed.includes("preview") ? "Export unchanged counts" : "Continue without filtering" : review ? "Continue with saved policy" : run.completed.includes("preview") ? "Export filtered counts" : run.completed.includes("metrics") ? "Continue to threshold decisions" : "Resume saved settings";
   const needsRevision = !run.qc_engine_version && !run.completed.includes("plan");
   $("resume").disabled = needsRevision || !["paused", "failed"].includes(run.status);
@@ -122,6 +123,7 @@ function renderRun() {
     $("files").append(link);
   }
   const {metrics, preview, decision, code, resolved_thresholds, artifacts, ...manifest} = run;
+  QCWorkspace.update(run, report);
   $("manifest").textContent = JSON.stringify(manifest, null, 2);
 }
 
@@ -198,6 +200,7 @@ async function searchGenes() {
 
 async function selectGene(gene, scroll = false) {
   selectedGene = {id: gene.id, symbol: gene.symbol || gene.id};
+  QCWorkspace.selectGene(selectedGene);
   for (const button of $("gene-results").querySelectorAll("button[data-gene-id]")) button.setAttribute("aria-pressed", String(button.dataset.geneId === gene.id));
   renderPins();
   await loadGeneProfile();
@@ -258,7 +261,7 @@ function renderDecisions() {
     return;
   }
   const cards = rules.map((rule) => {
-    const threshold = rule.value === null ? "no filter" : `${escapeHtml(rule.operator)} ${number(rule.value)} ${escapeHtml(rule.unit || "")} triggers exclusion`;
+    const threshold = rule.parameter === "doublet" && rule.source === "Scrublet score only" ? "scoring only · no exclusion" : rule.value === null ? "no filter" : `${escapeHtml(rule.operator)} ${number(rule.value)} ${escapeHtml(rule.unit || "")} triggers exclusion`;
     const impact = rule.parameter === "min_cells_per_gene" ? `<span>Genes removed: ${number(rule.failed_genes)}</span>` : `<span>Input median: ${number(rule.input_median)}</span><span>Fails: ${number(rule.failed_cells)} (${percent(rule.failed_cells, rule.sample_cells)})</span><span>Fails only this rule: ${number(rule.unique_failures)}</span>`;
     const evidence = (rule.evidence || []).length ? '<details><summary>Measured evidence</summary>' + table(["Reference", "Sample", "Metric", "Statistic", "Value", "Unit", "Population"], rule.evidence.map((fact) => [fact.id, fact.sample, fact.metric, fact.statistic, number(fact.value), fact.unit, fact.population])) + "</details>" : "";
     const percentile = rule.percentile === null || rule.percentile === undefined ? "" : `<p class="hint">Verified percentile: ${number(rule.percentile)}</p>`;
@@ -267,6 +270,25 @@ function renderDecisions() {
   });
   $("thresholds-report").innerHTML = '<div class="threshold-cards">' + cards.join("") + "</div>";
   $("reason-summary").innerHTML = report.filtered ? table(["Sample", "Criterion", "Cells failing", "% of sample", "Only this criterion"], rules.filter((rule) => rule.parameter !== "min_cells_per_gene").map((rule) => [rule.sample, rule.label, number(rule.failed_cells), percent(rule.failed_cells, rule.sample_cells), number(rule.unique_failures)])) : empty("Exclusion counts become available after previewing filters.");
+}
+
+function renderDoublets() {
+  const result = report?.doublets;
+  $("doublet-charts").replaceChildren();
+  if (!result || result.mode === "off") {
+    $("doublet-summary").innerHTML = empty(run.request.doublets?.mode && run.request.doublets.mode !== "off" ? "Doublet analysis is selected and has not completed yet." : "Doublet analysis is Off. Enable Score only or Remove predicted doublets under Filter settings and create a revision.");
+    return;
+  }
+  $("doublet-summary").innerHTML = `<p class="hint">${escapeHtml(result.basis)} Mode: ${escapeHtml(result.mode)}. Expected rate: ${number(result.expected_rate)} · grouping column: ${escapeHtml(result.batch_key)}.</p>` + table(["Library", "Input cells", "Scored cells", "Threshold", "Threshold source", "Predicted doublets", "Without a call"], Object.entries(result.groups).map(([group, row]) => [group, number(row.input_cells), number(row.scored_cells), number(row.threshold), row.threshold_source, number(row.predicted_doublets), number(row.unassessed_cells)])) + result.warnings.map((warning) => `<p class="warning">${escapeHtml(warning)}</p>`).join("");
+  for (const [group, row] of Object.entries(result.groups)) {
+    if (!row.observed) continue;
+    const holder = document.createElement("div"); $("doublet-charts").append(holder);
+    const observed = row.observed.histogram, simulated = row.simulated.histogram;
+    QCPlots.mount(holder, {type: "histogram", title: "Doublet scores · " + group, edges: observed.edges,
+      series: [{name: "Observed", counts: observed.counts, color: "#6078cb"}, {name: "Simulated doublets", counts: simulated.counts, color: "#e09b42"}],
+      x: [0, 1], y: [0, Math.max(1, ...observed.counts, ...simulated.counts) * 1.06], xLabel: "Scrublet score", yLabel: "Transcriptomes",
+      limits: [{label: row.threshold_source, value: row.threshold}], caption: `${number(row.scored_cells)} observed cells scored. Simulation includes additional artificial transcriptomes. Inspect separation and threshold; predictions are not confirmed identities.`});
+  }
 }
 
 function renderReport() {
@@ -297,13 +319,15 @@ function renderReport() {
   renderDiagnostics();
   renderDecisions();
   syncGeneExplorer();
+  renderDoublets();
+  QCWorkspace.update(run, report);
   $("reason-combinations").innerHTML = report.filtered ? table(["Failed criteria (exact combination)", "Removed cells"], report.reason_combinations.map((item) => [item.reasons.split(";").map((key) => ruleNames[key] || key).join(" + "), number(item.cells)])) : empty("Filtering has not run yet.");
   $("gene-groups").innerHTML = table(["Symbol group", "Input genes", "Retained genes", "Removed genes", "Input counts", "% input counts", "Final counts"], report.gene_categories.map((group) => [group.label, number(group.before), number(group.retained), number(group.removed), number(group.input_counts), percent(group.input_counts, totals.input_counts), number(group.final_counts)]));
   mountHistogram($("gene-prevalence"), report.gene_prevalence, "Cells detecting each gene", null, null, {yLabel: "Genes"});
   $("removed-genes").innerHTML = report.filtered ? table(["Gene ID", "Symbol", "Input counts", "Detecting cells before", "After cell filtering"], report.top_removed_genes.map((gene) => [{gene: gene.gene_id, text: gene.gene_id}, gene.symbol, number(gene.input_counts), number(gene.cells_before), number(gene.cells_after_cell_filter)])) : empty("Removed genes will be listed after the filtering preview.");
   $("abundant-genes").innerHTML = table(["Gene ID", "Symbol", "Input counts", "% of all input counts"], report.top_expressed_genes.map((gene) => [{gene: gene.gene_id, text: gene.gene_id}, gene.symbol, number(gene.counts), number(gene.fraction_pct) + "%"]));
   $("annotation-summary").innerHTML = report.annotations.length ? table(["Metadata column", "Sample", "Supplied label", "Input cells", "Retained", "Removed", "% retained"], report.annotations.map((item) => [item.column, item.sample, item.label, number(item.before), number(item.retained), number(item.removed), percent(item.retained, item.before)])) : empty("No supported cell-type annotations were supplied. Supply a cell_type, celltype, cell_type_annotation or annotation column in cell metadata to inspect removal by existing labels. No identities are inferred.");
-  $("coverage").innerHTML = table(["Assessment", "Status"], [["Raw-count and identifier validation", "Performed at import; integer-like values cannot prove biological rawness"], ["Zero-count input cells", number(totals.zero_count_cells)], ["Unexpressed input genes", number(totals.unexpressed_genes)], ["Counts removed with cells", number(totals.counts_removed_with_cells)], ["Counts removed with gene filtering", number(totals.counts_removed_with_genes)], ["Mitochondrial symbol matching", `${run.metrics.mt_genes} matching genes · prefix ${run.request.mt_prefix || "disabled"}`], ["Ribosomal pattern", "Whole uppercase symbols: RPS/RPL + digits + optional single-letter suffix; RPLP0–2; RPSA. Not exhaustive."], ["Haemoglobin pattern", "Explicit human/mouse symbol list; not exhaustive. See exact matching rules below."], ["Doublet detection", "Not assessed"], ["Ambient RNA correction", "Not assessed"], ["Empty-droplet calling", "Not assessed; use already cell-called counts where appropriate"], ["Biological cell-type inference", "Not assessed"], ["Optional local advice", "Read-only interpretation; does not change this analysis"]]);
+  $("coverage").innerHTML = table(["Assessment", "Status"], [["Raw-count and identifier validation", "Performed at import; integer-like values cannot prove biological rawness"], ["Zero-count input cells", number(totals.zero_count_cells)], ["Unexpressed input genes", number(totals.unexpressed_genes)], ["Counts removed with cells", number(totals.counts_removed_with_cells)], ["Counts removed with gene filtering", number(totals.counts_removed_with_genes)], ["Mitochondrial symbol matching", `${run.metrics.mt_genes} matching genes · prefix ${run.request.mt_prefix || "disabled"}`], ["Ribosomal pattern", "Whole uppercase symbols: RPS/RPL + digits + optional single-letter suffix; RPLP0–2; RPSA. Not exhaustive."], ["Haemoglobin pattern", "Explicit human/mouse symbol list; not exhaustive. See exact matching rules below."], ["Doublet detection", report.doublets ? `${report.doublets.mode} · review library coverage, thresholds and unresolved calls above` : "Off or not yet completed; see Doublet analysis"], ["Ambient RNA correction", "Not assessed"], ["Empty-droplet calling", "Not assessed; use already cell-called counts where appropriate"], ["Biological cell-type inference", "Not assessed"], ["Optional local advice", "Read-only interpretation; does not change this analysis"]]);
   $("report-notes").replaceChildren();
   $("gene-rules").textContent = JSON.stringify(report.gene_group_rules || {}, null, 2);
   for (const note of report.notes) { const item = document.createElement("li"); item.textContent = note; $("report-notes").append(item); }
@@ -399,7 +423,7 @@ $("qc-settings").addEventListener("submit", async (event) => {
   renderRun();
   try {
     message();
-    const revision = await api(`/api/runs/${runId}/revise`, {...run.request, model: null, ...thresholdSettings(), pause_after_metrics: false, pause_after_preview: true});
+    const revision = await api(`/api/runs/${runId}/revise`, {...run.request, model: null, ...thresholdSettings(), ...QCWorkspace.settings(), pause_after_metrics: false, pause_after_preview: true});
     location.assign(`/qc/${revision.id}`);
   } catch (error) { message(error.message); }
   finally { revising = false; renderRun(); }

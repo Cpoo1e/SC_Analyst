@@ -77,6 +77,17 @@ def threshold_rows(plan: dict[str, Any], request: dict[str, Any], decision: dict
         row["percentile"] = item.get("percentile")
         row["missing_information"] = item.get("missing_information", [])
         row["evidence"] = [decision["evidence"][identifier] for identifier in item.get("evidence", []) if identifier in decision.get("evidence", {})]
+    if cells is not None and "doublet_group" in cells:
+        removal = request.get("doublets", {}).get("mode") == "remove"
+        for group, frame in cells.groupby("doublet_group", sort=True):
+            thresholds = pd.to_numeric(frame["doublet_threshold"], errors="coerce").dropna()
+            scores = pd.to_numeric(frame["doublet_score"], errors="coerce").dropna()
+            failed = int(frame["predicted_doublet"].sum()) if removal else 0
+            rows.insert(len(rows) - 1, {"sample": "Library " + str(group), "parameter": "doublet", "label": "Predicted doublet" if removal else "Doublet scores (no removal)",
+                "metric": "doublet_score", "operator": ">", "value": float(thresholds.iloc[0]) if len(thresholds) else None,
+                "source": "Scrublet removal" if removal else "Scrublet score only", "rationale": "Calls are predictions from raw counts within this capture/library group. Unassessed cells remain retained by this rule; inspect the doublet section for coverage and warnings.",
+                "failed_cells": failed, "unique_failures": int(frame["exclusion_reason"].eq("doublet;").sum()) if removal and "exclusion_reason" in frame else 0,
+                "sample_cells": len(frame), "input_median": float(scores.median()) if len(scores) else None, "unit": "score", "method": "scrublet", "percentile": None, "missing_information": [], "evidence": []})
     return rows
 
 
@@ -192,5 +203,8 @@ def html_report(run_id: str, report: dict[str, Any], rules: list[dict[str, Any]]
     sections.append("<h2>Exact exclusion combinations</h2>" + table(["Failed criteria", "Cells"], [[row["reasons"], row["cells"]] for row in report["reason_combinations"]]))
     sections.append("<h2>Highest-count removed genes</h2>" + table(["Gene ID", "Symbol", "Input counts", "Input prevalence", "Post-cell-filter prevalence"], [[row[key] for key in ("gene_id", "symbol", "input_counts", "cells_before", "cells_after_cell_filter")] for row in report["top_removed_genes"]]))
     sections.append("<h2>Most abundant input genes</h2>" + table(["Gene ID", "Symbol", "Counts", "% input counts"], [[row[key] for key in ("gene_id", "symbol", "counts", "fraction_pct")] for row in report["top_expressed_genes"]]))
-    sections.extend([f"<h2>Model explanation (not independently verified)</h2><pre>{escaped(explanation)}</pre>", f"<h2>Executed code</h2><pre>{escaped(code)}</pre>", "<h2>Scope and interpretation</h2><ul>" + "".join(f"<li>{escaped(note)}</li>" for note in report["notes"]) + "<li>Doublets, ambient RNA, empty-droplet calling and biological cell-type annotation are not assessed.</li></ul></body></html>"])
+    if report.get("doublets", {}).get("mode", "off") != "off":
+        doublets = report["doublets"]
+        sections.append("<h2>Optional doublet analysis</h2><p>" + escaped(doublets.get("basis", "")) + "</p>" + table(["Library", "Input cells", "Scored", "Threshold", "Predicted", "Unassessed"], [[group, row["input_cells"], row["scored_cells"], row["threshold"], row["predicted_doublets"], row["unassessed_cells"] for group, row in doublets["groups"].items()]) + "<ul>" + "".join("<li>" + escaped(warning) + "</li>" for warning in doublets["warnings"]) + "</ul>")
+    sections.extend([f"<h2>Recorded QC explanation</h2><pre>{escaped(explanation)}</pre>", f"<h2>Executed cell-metric and gene-filter code</h2><pre>{escaped(code)}</pre>", "<h2>Scope and interpretation</h2><ul>" + "".join(f"<li>{escaped(note)}</li>" for note in report["notes"]) + "<li>Doublets are assessed only when enabled. Ambient RNA, empty-droplet calling and biological cell-type annotation are not assessed.</li></ul></body></html>"])
     return "".join(sections)

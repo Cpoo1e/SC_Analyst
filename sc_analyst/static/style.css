@@ -87,7 +87,7 @@ summary::marker { color: #9caac0; }
 .button-link { display: inline-block; text-decoration: none; border: 1px solid #dce3ed; border-radius: 8px; padding: 10px 15px; color: #465872; background: white; font-weight: 600; }
 .button-link:hover { border-color: #aebdd3; background: #f5f7fc; }
 .text-link { font-size: 11px; text-decoration: none; margin-left: auto; }
-.stages { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; }
+.stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 7px; }
 .stage { font-size: 10px; border: 1px solid #e5eaf2; border-radius: 7px; padding: 12px 10px; background: #f9fafc; color: #8592a6; }
 .stage.done { color: #19766b; background: #f0faf7; border-color: #d1eae3; }
 .stage.running { background: #edf2ff; border-color: #bbcaff; color: #3355b1; font-weight: 650; }

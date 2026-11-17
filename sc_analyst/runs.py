@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from sc_analyst.contracts import QC_ENGINE_VERSION, RunRequest, TEMPLATE_VERSION
+from sc_analyst.contracts import DoubletSettings, QC_ENGINE_VERSION, RunRequest, TEMPLATE_VERSION
 from sc_analyst.storage import STAGES, environment, now, read_json, verify_checkpoint, write_json
 
 
@@ -72,7 +72,11 @@ class RunManager:
                 original = read_json(parent / "run.json")
                 compatible = all(original["request"][key] == manifest["request"][key] for key in ("input_path", "metadata_path", "counts_layer", "mt_prefix"))
                 if compatible:
-                    for stage in ("import", "metrics"):
+                    for stage in ("import", "metrics", "doublets"):
+                        previous_doublets = DoubletSettings.model_validate(original["request"].get("doublets", {}))
+                        if stage == "doublets" and (request.doublets.mode == "off" or previous_doublets.mode == "off" or
+                                                    (previous_doublets.batch_key, previous_doublets.expected_rate) != (request.doublets.batch_key, request.doublets.expected_rate)):
+                            break
                         if stage not in original["completed"]:
                             break
                         verify_checkpoint(parent / stage)
@@ -132,6 +136,8 @@ class RunManager:
         path = self.path(run_id)
         try:
             for stage in STAGES:
+                if stage == "doublets" and read_json(path / "run.json")["request"].get("doublets", {}).get("mode", "off") == "off":
+                    continue
                 if (path / stage).exists():
                     verify_checkpoint(path / stage)
                     with self.lock:
@@ -180,9 +186,10 @@ class RunManager:
                     decision = read_json(path / "plan" / "decision.json") if stage == "plan" else {}
                     decision_review = decision.get("requires_review", False)
                     empty_preview = stage == "preview" and read_json(path / "preview" / "summary.json").get("empty_result", False)
-                    pause = empty_preview or decision_review or manifest["status"] == "pause_requested" or (stage == "metrics" and request["pause_after_metrics"]) or (stage == "preview" and request["pause_after_preview"])
+                    doublet_review = stage == "doublets"
+                    pause = doublet_review or empty_preview or decision_review or manifest["status"] == "pause_requested" or (stage == "metrics" and request["pause_after_metrics"]) or (stage == "preview" and request["pause_after_preview"])
                     if pause and stage != "export":
-                        reason = "These filters leave no cells or genes. Create a revision before exporting." if empty_preview else "No QC filters will be applied. Continuing retains all cells and genes; create a revision to change the policy." if decision.get("no_filters_selected") else "The QC policy needs review. Check its recorded warnings or legacy questions; revise settings to change the policy." if decision_review else f"Checkpoint saved after {stage}."
+                        reason = "Doublet scoring complete. Review library scores, thresholds and unassessed cells before continuing." if doublet_review else "These filters leave no cells or genes. Create a revision before exporting." if empty_preview else "No QC filters will be applied. Continuing retains all cells and genes; create a revision to change the policy." if decision.get("no_filters_selected") else "The QC policy needs review. Check its recorded warnings or legacy questions; revise settings to change the policy." if decision_review else f"Checkpoint saved after {stage}."
                         manifest.update(status="paused", stage=None, pause_reason=reason)
                     self.save(path, manifest)
                     if pause and stage != "export":

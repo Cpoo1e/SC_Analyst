@@ -4,7 +4,7 @@ import json
 import os
 import platform
 from datetime import datetime, timezone
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -12,7 +12,7 @@ from uuid import uuid4
 from sc_analyst import __version__
 from sc_analyst.science import sha256
 
-STAGES = ("import", "metrics", "plan", "preview", "export")
+STAGES = ("import", "metrics", "doublets", "plan", "preview", "export")
 
 
 def now() -> str:
@@ -37,7 +37,13 @@ def write_json(path: Path, value: dict[str, Any]) -> None:
 
 def environment() -> dict[str, str]:
     """Capture actual scientific package versions for each run."""
-    return {"sc_analyst": __version__, "python": platform.python_version(), **{name: version(name) for name in ("anndata", "numpy", "pandas", "scipy", "h5py", "fastapi")}}
+    result = {"sc_analyst": __version__, "python": platform.python_version(), **{name: version(name) for name in ("anndata", "numpy", "pandas", "scipy", "h5py", "fastapi")}}
+    for name in ("scanpy", "scikit-learn", "scikit-image"):
+        try:
+            result[name] = version(name)
+        except PackageNotFoundError:
+            pass
+    return result
 
 
 def seal_checkpoint(directory: Path, stage: str, env: dict[str, str]) -> None:
@@ -49,7 +55,8 @@ def seal_checkpoint(directory: Path, stage: str, env: dict[str, str]) -> None:
 def verify_checkpoint(directory: Path) -> None:
     """Reject corrupted or incomplete checkpoints before reuse."""
     checkpoint = read_json(directory / "checkpoint.json")
-    if checkpoint["environment"] != environment():
+    current = environment()
+    if any(current.get(name) != value for name, value in checkpoint["environment"].items()):
         raise ValueError("Checkpoint package versions differ from this environment. Use the original image or start a new run.")
     for name, expected in checkpoint["files"].items():
         path = directory / name
