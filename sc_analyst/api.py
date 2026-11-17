@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from sc_analyst.contracts import AdviceRequest, RunRequest, validate_code
+from sc_analyst.exploration import find_genes, gene_profile
 from sc_analyst.llm import ask_adviser, local_models
 from sc_analyst.runs import RunManager
 from sc_analyst.reporting import build_report, threshold_rows
@@ -193,6 +194,25 @@ def qc_advice(run_id: str, request: AdviceRequest) -> dict[str, Any]:
         return ask_adviser(request, context)
     except OSError as error:
         raise HTTPException(503, "Local advice is unavailable. QC results and controls remain available.") from error
+
+
+@app.get("/api/runs/{run_id}/qc/genes")
+def qc_genes(run_id: str, query: str = Query(default="", max_length=200), limit: int = Query(default=12, ge=1, le=50)) -> dict[str, Any]:
+    """Search saved features or suggest abundant genes without running new analysis."""
+    manifest = jobs().get(run_id)
+    if "metrics" not in manifest["completed"]:
+        raise ValueError("Calculate QC metrics before exploring genes.")
+    return {"genes": find_genes(jobs().path(run_id), query, limit), "basis": "Global input counts; matching symbols remain separate gene IDs."}
+
+
+@app.get("/api/runs/{run_id}/qc/gene")
+def qc_gene(run_id: str, gene_id: str, sample: str, state: str = "all") -> dict[str, Any]:
+    """Return exact selected-gene summaries and binned views from immutable counts."""
+    manifest = jobs().get(run_id)
+    if "metrics" not in manifest["completed"]:
+        raise ValueError("Calculate QC metrics before exploring genes.")
+    stage = "preview" if "preview" in manifest["completed"] else "metrics"
+    return gene_profile(jobs().path(run_id), sample, gene_id, stage, state)
 
 
 @app.get("/api/runs/{run_id}/qc/table")

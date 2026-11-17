@@ -5,7 +5,7 @@ const test = require("node:test");
 const vm = require("node:vm");
 
 function element() {
-  return {textContent: "", innerHTML: "", children: [], replaceChildren() { this.children = []; }, append(item) { this.children.push(item); }};
+  return {textContent: "", innerHTML: "", dataset: {}, children: [], replaceChildren() { this.children = []; }, append(item) { this.children.push(item); }};
 }
 
 function savedRun() {

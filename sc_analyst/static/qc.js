@@ -21,6 +21,18 @@ let revising = false;
 let adviceBusy = false;
 let adviceVersion = 0;
 let adviceHistory = [];
+let selectedGene = null;
+let currentGeneProfile = null;
+let geneRequest = 0;
+let geneSearchRequest = 0;
+let geneSearchTimer = null;
+let genesReady = false;
+let pinnedGenes = [];
+const pinsKey = "sc_analyst_genes_" + runId;
+try {
+  const saved = JSON.parse(localStorage.getItem(pinsKey) || "[]");
+  if (Array.isArray(saved)) pinnedGenes = [...new Map(saved.filter((gene) => gene && typeof gene.id === "string" && typeof gene.symbol === "string").map((gene) => [gene.id, gene])).values()].slice(0, 12);
+} catch (_) { pinnedGenes = []; }
 
 function message(text = "") {
   $("message").textContent = text;
@@ -36,30 +48,28 @@ async function api(path, body) {
 
 function table(headers, rows) {
   if (!rows.length) return empty("No records in this category.");
-  return '<div class="table-scroll"><table><thead><tr>' + headers.map((header) => `<th>${escapeHtml(header)}</th>`).join("") + "</tr></thead><tbody>" + rows.map((row) => "<tr>" + row.map((value) => `<td>${escapeHtml(value ?? "—")}</td>`).join("") + "</tr>").join("") + "</tbody></table></div>";
+  return '<div class="table-scroll"><table><thead><tr>' + headers.map((header) => `<th>${escapeHtml(header)}</th>`).join("") + "</tr></thead><tbody>" + rows.map((row) => "<tr>" + row.map((value) => `<td>${value && typeof value === "object" && value.gene ? `<button class="gene-link" type="button" data-gene-id="${escapeHtml(value.gene)}">${escapeHtml(value.text || value.gene)}</button>` : escapeHtml(value ?? "—")}</td>`).join("") + "</tr>").join("") + "</tbody></table></div>";
 }
 
-function histogram(metric, label, minimum = null, maximum = null) {
+function mountHistogram(container, metric, label, minimum = null, maximum = null, options = {}) {
   const before = metric.before.histogram, after = metric.after?.histogram;
-  const width = 420, height = 135, peak = Math.max(...before.counts, ...(after?.counts || []), 1);
-  let bars = "";
-  for (let index = 0; index < before.counts.length; index++) {
-    const x = index * width / before.counts.length, barWidth = width / before.counts.length;
-    bars += `<rect x="${x}" y="${height - before.counts[index] / peak * height}" width="${barWidth}" height="${before.counts[index] / peak * height}" fill="#dce3dc"/>`;
-    if (after) bars += `<rect x="${x}" y="${height - after.counts[index] / peak * height}" width="${barWidth}" height="${after.counts[index] / peak * height}" fill="#2f805b" opacity=".85"/>`;
-  }
-  for (const value of [minimum, maximum]) {
-    if (value === null || value === undefined) continue;
-    const x = Math.max(0, Math.min(width, (value - before.edges[0]) / (before.edges.at(-1) - before.edges[0]) * width));
-    bars += `<line x1="${x}" x2="${x}" y1="0" y2="${height}" stroke="#b46b26" stroke-width="2" stroke-dasharray="5 3"/>`;
-  }
-  const caption = `Input n=${number(metric.before.n)} · median ${number(metric.before.quantiles.median)}${metric.after ? ` | retained n=${number(metric.after.n)} · median ${number(metric.after.quantiles.median)}` : " | filtering pending"}`;
-  return `<div class="chart"><h3>${escapeHtml(label)}</h3><svg viewBox="-3 -4 426 143" role="img" aria-label="${escapeHtml(label)} before and after histogram">${bars}</svg><div class="axis"><span>${number(before.edges[0])}</span><span>${number(before.edges.at(-1))}</span></div><p class="chart-caption">${caption}<br>Y-axis: observations per bin, peak ${number(peak)}. Shared bins; counts are not normalised.</p></div>`;
+  const series = [{name: "All input", counts: before.counts, color: "#b4bfce"}];
+  if (after) series.push({name: options.afterName || "Retained", counts: after.counts, color: "#0e9384"});
+  const peak = Math.max(...before.counts, ...(after?.counts || []), 1);
+  QCPlots.mount(container, {type: "histogram", title: label, edges: before.edges, series,
+    x: [Math.max(0, before.edges[0]), before.edges.at(-1)], y: [0, peak * 1.06],
+    xLabel: options.xLabel || label, yLabel: options.yLabel || "Cells",
+    limits: [{label: "Min", value: minimum}, {label: "Max", value: maximum}], rangeFormat: options.rangeFormat,
+    caption: options.caption || `Input n=${number(metric.before.n)} · median ${number(metric.before.quantiles.median)}${metric.after ? ` | ${options.afterName || "Retained"} n=${number(metric.after.n)} · median ${number(metric.after.quantiles.median)}` : " | filtering pending"}`});
 }
 
 function renderRun() {
   $("run-title").textContent = `${run.request.input_path} · run ${run.id.slice(0, 8)}` + (run.parent_id ? ` · revision of ${run.parent_id.slice(0, 8)}` : "");
   $("status").textContent = run.status.replaceAll("_", " ");
+  $("status").dataset.status = run.status;
+  $("parent-report").hidden = !run.parent_id;
+  $("parent-report").href = run.parent_id ? `/qc/${run.parent_id}` : "#";
+  $("gene-query").disabled = $("gene-search-button").disabled = !run.completed.includes("metrics");
   $("edit-run").href = $("revise-run").href = `/?run=${run.id}`;
   $("stages").innerHTML = Object.entries(stages).map(([key, label]) => `<div class="stage ${run.completed.includes(key) ? "done" : run.stage === key ? "running" : ""}">${run.completed.includes(key) ? "✓ " : ""}${label}</div>`).join("");
   const review = run.decision?.requires_review && run.completed.includes("plan") && !run.completed.includes("preview");
@@ -122,23 +132,122 @@ function renderDistributions() {
   const thresholds = run.resolved_thresholds?.samples[sample] || {};
   const available = (key) => report.metric_availability?.[key] ?? (key !== "pct_mt" || report.mt_available);
   $("after-basis").textContent = report.after_basis + ". Thresholds are evaluated on input cell metrics; after-gene-filter metrics can cross these lines without triggering another filtering pass.";
-  $("metric-charts").innerHTML = Object.entries(data.metrics).map(([key, metric]) => !available(key) ? empty(`${names[key]} is unavailable: no matching gene symbols were identified. Stored zeros do not establish biological absence.`) : histogram(metric, names[key], key === "n_genes" ? thresholds.min_genes : key === "total_counts" ? thresholds.min_counts : null, key === "n_genes" ? thresholds.max_genes : key === "total_counts" ? thresholds.max_counts : key === "pct_mt" ? thresholds.max_pct_mt : null)).join("");
+  $("metric-charts").replaceChildren();
+  for (const [key, metric] of Object.entries(data.metrics)) {
+    const holder = document.createElement("div"); $("metric-charts").append(holder);
+    if (!available(key)) holder.innerHTML = empty(`${names[key]} is unavailable: no matching gene symbols were identified. Stored zeros do not establish biological absence.`);
+    else mountHistogram(holder, metric, names[key], key === "n_genes" ? thresholds.min_genes : key === "total_counts" ? thresholds.min_counts : null, key === "n_genes" ? thresholds.max_genes : key === "total_counts" ? thresholds.max_counts : key === "pct_mt" ? thresholds.max_pct_mt : null);
+  }
   $("metric-summary").innerHTML = table(["Metric", "Input median", "Input IQR", "Retained median", "Retained IQR"], Object.entries(data.metrics).filter(([key]) => available(key)).map(([key, metric]) => [names[key], number(metric.before.quantiles.median), metric.before.quantiles.q25 === undefined ? "—" : `${number(metric.before.quantiles.q25)}–${number(metric.before.quantiles.q75)}`, number(metric.after?.quantiles.median), metric.after?.quantiles.q25 === undefined ? "—" : `${number(metric.after.quantiles.q25)}–${number(metric.after.quantiles.q75)}`]));
 }
 
 function renderDiagnostics() {
   const density = report.complexity_density;
-  const peak = Math.max(...density.counts.flat(), 1);
-  let bins = "";
-  for (let x = 0; x < density.counts.length; x++) for (let y = 0; y < density.counts[x].length; y++) {
-    const count = density.counts[x][y];
-    if (count) bins += `<rect x="${x * 12}" y="${(31 - y) * 6}" width="12" height="6" fill="#246b53" opacity="${.12 + .88 * Math.log1p(count) / Math.log1p(peak)}"><title>${number(count)} cells</title></rect>`;
-  }
-  $("complexity").innerHTML = `<svg viewBox="-2 -2 388 196" role="img" aria-label="All input cells, counts versus genes density">${bins}</svg><p class="chart-caption">All samples · x ${number(density.xedges[0])}–${number(density.xedges.at(-1))} · y ${number(density.yedges[0])}–${number(density.yedges.at(-1))} · peak bin ${number(peak)} cells</p>`;
+  QCPlots.mount($("complexity"), {type: "density", title: "Counts vs detected genes", x: [Math.max(0, density.xedges[0]), density.xedges.at(-1)], y: [Math.max(0, density.yedges[0]), density.yedges.at(-1)], counts: density.counts, values: density.counts, xedges: density.xedges, yedges: density.yedges, xLabel: "log10(input counts + 1)", yLabel: "log10(detected genes + 1)", valueLabel: "Cells per tile", caption: "All samples · every input cell contributes to a tile. Density is descriptive and does not classify doublets."});
   const ranked = report.ranked_counts;
-  const maxX = Math.max(1, Math.log10(ranked.total_cells)), maxY = Math.max(1, ...ranked.counts.map((count) => Math.log10(count + 1)));
-  const points = ranked.rank.map((rank, index) => `${Math.log10(rank) / maxX * 384},${192 - Math.log10(ranked.counts[index] + 1) / maxY * 192}`).join(" ");
-  $("ranked-counts").innerHTML = `<svg viewBox="-3 -3 390 198" role="img" aria-label="Ranked counts across all input cells"><polyline points="${points}" fill="none" stroke="#246b53" stroke-width="2"/></svg><p class="chart-caption">All samples · rank 1–${number(ranked.total_cells)} · log10(counts + 1) 0–${number(maxY)}</p>`;
+  const points = ranked.rank.map((rank, index) => ({x: Math.log10(rank), y: Math.log10(ranked.counts[index] + 1), label: `Cell rank: ${number(rank)}\nInput counts: ${number(ranked.counts[index])}`}));
+  QCPlots.mount($("ranked-counts"), {type: "line", title: "Ranked input cell counts", points, x: [0, Math.max(1, Math.log10(ranked.total_cells))], y: [0, Math.max(1, ...points.map((point) => point.y))], xLabel: "Cell rank · log scale", yLabel: "Input counts · log scale", xFormat: (value) => number(10 ** value), yFormat: (value) => number(10 ** value - 1), caption: `All samples · ${number(ranked.total_cells)} cells. Up to 256 rank positions are displayed from the complete ranking; analysis uses all cells. Empty-droplet calling is not performed.`});
+}
+
+function geneError(error) {
+  $("gene-status").textContent = error.message;
+  $("gene-status").className = "warning";
+}
+
+function renderPins() {
+  $("pinned-genes").replaceChildren();
+  for (const gene of pinnedGenes) {
+    const chip = document.createElement("span"); chip.className = "gene-chip";
+    const select = document.createElement("button"); select.type = "button"; select.textContent = gene.symbol || gene.id; select.title = gene.id;
+    select.setAttribute("aria-label", "Inspect pinned gene " + (gene.symbol || gene.id) + ", " + gene.id);
+    select.addEventListener("click", () => selectGene(gene).catch(geneError));
+    const remove = document.createElement("button"); remove.type = "button"; remove.textContent = "×"; remove.setAttribute("aria-label", "Unpin " + gene.id);
+    remove.addEventListener("click", () => { pinnedGenes = pinnedGenes.filter((item) => item.id !== gene.id); savePins(); });
+    chip.append(select, remove); $("pinned-genes").append(chip);
+  }
+  const pinned = selectedGene && pinnedGenes.some((gene) => gene.id === selectedGene.id);
+  $("pin-gene").textContent = pinned ? "Unpin gene" : pinnedGenes.length >= 12 ? "Pin shelf full (12)" : "Pin gene";
+  $("pin-gene").disabled = !selectedGene || (!pinned && pinnedGenes.length >= 12);
+}
+
+function savePins() {
+  try { localStorage.setItem(pinsKey, JSON.stringify(pinnedGenes)); }
+  catch (_) { $("gene-status").textContent = "Pins are kept for this page only because browser storage is unavailable."; }
+  renderPins();
+}
+
+async function searchGenes() {
+  if (!run?.completed.includes("metrics")) return;
+  const request = ++geneSearchRequest;
+  const query = $("gene-query").value.trim();
+  let result;
+  try { result = await api(`/api/runs/${runId}/qc/genes?${new URLSearchParams({query, limit: "12"})}`); }
+  catch (error) { if (request === geneSearchRequest) throw error; return; }
+  if (request !== geneSearchRequest) return;
+  $("gene-results").replaceChildren();
+  for (const gene of result.genes) {
+    const button = document.createElement("button"); button.type = "button"; button.className = "gene-result"; button.dataset.geneId = gene.id;
+    button.setAttribute("aria-pressed", String(selectedGene?.id === gene.id));
+    const name = document.createElement("strong"); name.textContent = gene.symbol || gene.id;
+    const detail = document.createElement("small"); detail.textContent = `${gene.id} · ${number(gene.input_counts)} counts · ${number(gene.input_detected_cells)} cells`;
+    button.append(name, detail); button.addEventListener("click", () => selectGene(gene).catch(geneError)); $("gene-results").append(button);
+  }
+  if (!result.genes.length) $("gene-results").innerHTML = empty("No matching gene IDs or symbols. Try part of an identifier.");
+  $("gene-search-note").textContent = result.basis + " Search is literal; suggestions are ranked by total counts.";
+}
+
+async function selectGene(gene, scroll = false) {
+  selectedGene = {id: gene.id, symbol: gene.symbol || gene.id};
+  for (const button of $("gene-results").querySelectorAll("button[data-gene-id]")) button.setAttribute("aria-pressed", String(button.dataset.geneId === gene.id));
+  renderPins();
+  await loadGeneProfile();
+  if (scroll) $("gene-inspector").scrollIntoView({block: "start"});
+}
+
+async function loadGeneProfile() {
+  if (!selectedGene || !run?.completed.includes("metrics")) return;
+  const request = ++geneRequest;
+  $("gene-status").className = "hint"; $("gene-status").textContent = "Reading saved counts for " + selectedGene.id + "…";
+  $("gene-profile").hidden = true;
+  let result;
+  try { result = await api(`/api/runs/${runId}/qc/gene?${new URLSearchParams({gene_id: selectedGene.id, sample: $("sample-select").value, state: $("gene-state").value})}`); }
+  catch (error) { if (request === geneRequest) throw error; return; }
+  if (request !== geneRequest) return;
+  currentGeneProfile = result;
+  selectedGene = {id: result.gene.id, symbol: result.gene.symbol};
+  $("gene-status").textContent = "Saved input expression · changing this view does not change filtering.";
+  renderGeneProfile(); renderPins();
+}
+
+function renderGeneProfile(keepView = false) {
+  const profile = currentGeneProfile;
+  if (!profile) return;
+  $("gene-profile").hidden = false;
+  $("gene-title").textContent = `${profile.gene.symbol} · ${profile.gene.id}`;
+  const population = profile.state === "all" ? "All input cells" : profile.state === "retained" ? "Retained cells" : "Removed cells";
+  $("gene-sample-name").textContent = `${profile.sample} · ${population} · ${number(profile.summary.view_cells)} / ${number(profile.summary.sample_input_cells)} sample cells · ${profile.stage} checkpoint`;
+  $("gene-warning").hidden = profile.gene.retained_in_export !== false;
+  $("gene-warning").textContent = "The current filters exclude this gene from export. These plots show its original input expression for inspection.";
+  const summary = profile.summary;
+  const stats = [[number(summary.view_cells), "Cells in this view"], [percent(summary.detected_cells, summary.view_cells), `${number(summary.detected_cells)} expressing cells`], [number(summary.mean_raw_counts), "Mean raw counts / cell"], [number(summary.total_raw_counts), "Total raw gene counts"]];
+  $("gene-stats").innerHTML = stats.map(([value, label]) => `<div class="stat"><strong>${escapeHtml(value)}</strong><span>${escapeHtml(label)}</span></div>`).join("");
+  const density = profile.density, mode = $("gene-color").value;
+  const valueLabel = mode === "counts" ? "Cells per tile" : mode === "detection_percent" ? "Expressing cells (%)" : "Mean raw counts / cell";
+  QCPlots.mount($("gene-map"), {type: "density", title: `${profile.gene.symbol} · QC map`, keepView, x: [density.xedges[0], density.xedges.at(-1)], y: [density.yedges[0], density.yedges.at(-1)], xedges: density.xedges, yedges: density.yedges, counts: density.counts, values: density[mode], linearColor: mode === "detection_percent", colorMax: mode === "detection_percent" ? 100 : undefined, xLabel: "log10(input counts + 1)", yLabel: "log10(detected genes + 1)", valueLabel, caption: `${profile.sample} · ${population}. Each tile aggregates cells; mean expression includes zeros. This is not a UMAP or a cell-type map.`});
+  if (!keepView) mountHistogram($("gene-histogram"), profile.distribution, `${profile.gene.symbol} · expression`, null, null, {afterName: population, xLabel: "ln(1 + raw gene counts)", caption: `All input cells in ${profile.sample}${profile.state === "all" ? "" : " compared with " + population.toLowerCase()}. Counts are original input expression, including zeros.`, rangeFormat: (left, right) => `${number(Math.max(0, Math.expm1(left)))} – ${number(Math.expm1(right))} raw counts`});
+  $("gene-basis").textContent = profile.basis;
+}
+
+function syncGeneExplorer() {
+  for (const option of $("gene-state").options) option.disabled = option.value !== "all" && !report.filtered;
+  if (!report.filtered) $("gene-state").value = "all";
+  renderPins();
+  if (!genesReady) {
+    genesReady = true;
+    $("gene-status").textContent = "Search for a feature, select an abundant gene below, or open an ID from a table.";
+    searchGenes().catch(geneError);
+  }
+  if (selectedGene) loadGeneProfile().catch(geneError);
 }
 
 function renderDecisions() {
@@ -173,7 +282,7 @@ function renderReport() {
   $("report-phase").textContent = report.filtered ? "Filtering preview available" : "Input metrics · filtering pending";
   const stats = [[totals.cells_before, "Input cells"], [totals.cells_retained, "Retained cells"], [totals.cells_retained === null ? null : totals.cells_before - totals.cells_retained, "Removed cells"], [totals.genes_before, "Input genes"], [totals.genes_retained, "Retained genes"], [totals.genes_retained === null ? null : totals.genes_before - totals.genes_retained, "Removed genes"]];
   $("stats").innerHTML = stats.map(([value, label]) => `<div class="stat"><strong>${number(value)}</strong><span>${label}</span></div>`).join("");
-  $("retention").innerHTML = report.filtered ? `<p class="hint">Cells retained: ${percent(totals.cells_retained, totals.cells_before)} · genes retained: ${percent(totals.genes_retained, totals.genes_before)} · input counts retained in final matrix: ${percent(totals.final_counts, totals.input_counts)}</p><div class="retention-track"><svg viewBox="0 0 100 13" preserveAspectRatio="none" role="img" aria-label="${percent(totals.cells_retained, totals.cells_before)} of cells retained"><rect width="${100 * totals.cells_retained / Math.max(1, totals.cells_before)}" height="13" fill="#2f805b"/></svg></div>` : empty("Filtering has not run yet. These are input metrics, not the completed QC result.");
+  $("retention").innerHTML = report.filtered ? `<p class="hint">Cells retained: ${percent(totals.cells_retained, totals.cells_before)} · genes retained: ${percent(totals.genes_retained, totals.genes_before)} · input counts retained in final matrix: ${percent(totals.final_counts, totals.input_counts)}</p><div class="retention-track"><svg viewBox="0 0 100 13" preserveAspectRatio="none" role="img" aria-label="${percent(totals.cells_retained, totals.cells_before)} of cells retained"><rect width="${100 * totals.cells_retained / Math.max(1, totals.cells_before)}" height="13" fill="#0e9384"/></svg></div>` : empty("Filtering has not run yet. These are input metrics, not the completed QC result.");
   if (run.preview?.empty_result) $("retention").innerHTML += '<p class="warning">These thresholds leave no cells or genes. Edit thresholds and create a revision before export.</p>';
   $("sample-summary").innerHTML = table(["Sample", "Input cells", "Retained", "Removed", "% retained", "Input counts", "Final counts"], Object.entries(report.samples).map(([sample, data]) => [sample, number(data.before), number(data.retained), number(data.removed), percent(data.retained, data.before), number(data.input_counts), number(data.final_counts)]));
   const previousSample = $("sample-select").value;
@@ -187,11 +296,12 @@ function renderReport() {
   renderDistributions();
   renderDiagnostics();
   renderDecisions();
+  syncGeneExplorer();
   $("reason-combinations").innerHTML = report.filtered ? table(["Failed criteria (exact combination)", "Removed cells"], report.reason_combinations.map((item) => [item.reasons.split(";").map((key) => ruleNames[key] || key).join(" + "), number(item.cells)])) : empty("Filtering has not run yet.");
   $("gene-groups").innerHTML = table(["Symbol group", "Input genes", "Retained genes", "Removed genes", "Input counts", "% input counts", "Final counts"], report.gene_categories.map((group) => [group.label, number(group.before), number(group.retained), number(group.removed), number(group.input_counts), percent(group.input_counts, totals.input_counts), number(group.final_counts)]));
-  $("gene-prevalence").innerHTML = histogram(report.gene_prevalence, "Cells detecting each gene");
-  $("removed-genes").innerHTML = report.filtered ? table(["Gene ID", "Symbol", "Input counts", "Detecting cells before", "After cell filtering"], report.top_removed_genes.map((gene) => [gene.gene_id, gene.symbol, number(gene.input_counts), number(gene.cells_before), number(gene.cells_after_cell_filter)])) : empty("Removed genes will be listed after the filtering preview.");
-  $("abundant-genes").innerHTML = table(["Gene ID", "Symbol", "Input counts", "% of all input counts"], report.top_expressed_genes.map((gene) => [gene.gene_id, gene.symbol, number(gene.counts), number(gene.fraction_pct) + "%"]));
+  mountHistogram($("gene-prevalence"), report.gene_prevalence, "Cells detecting each gene", null, null, {yLabel: "Genes"});
+  $("removed-genes").innerHTML = report.filtered ? table(["Gene ID", "Symbol", "Input counts", "Detecting cells before", "After cell filtering"], report.top_removed_genes.map((gene) => [{gene: gene.gene_id, text: gene.gene_id}, gene.symbol, number(gene.input_counts), number(gene.cells_before), number(gene.cells_after_cell_filter)])) : empty("Removed genes will be listed after the filtering preview.");
+  $("abundant-genes").innerHTML = table(["Gene ID", "Symbol", "Input counts", "% of all input counts"], report.top_expressed_genes.map((gene) => [{gene: gene.gene_id, text: gene.gene_id}, gene.symbol, number(gene.counts), number(gene.fraction_pct) + "%"]));
   $("annotation-summary").innerHTML = report.annotations.length ? table(["Metadata column", "Sample", "Supplied label", "Input cells", "Retained", "Removed", "% retained"], report.annotations.map((item) => [item.column, item.sample, item.label, number(item.before), number(item.retained), number(item.removed), percent(item.retained, item.before)])) : empty("No supported cell-type annotations were supplied. Supply a cell_type, celltype, cell_type_annotation or annotation column in cell metadata to inspect removal by existing labels. No identities are inferred.");
   $("coverage").innerHTML = table(["Assessment", "Status"], [["Raw-count and identifier validation", "Performed at import; integer-like values cannot prove biological rawness"], ["Zero-count input cells", number(totals.zero_count_cells)], ["Unexpressed input genes", number(totals.unexpressed_genes)], ["Counts removed with cells", number(totals.counts_removed_with_cells)], ["Counts removed with gene filtering", number(totals.counts_removed_with_genes)], ["Mitochondrial symbol matching", `${run.metrics.mt_genes} matching genes · prefix ${run.request.mt_prefix || "disabled"}`], ["Ribosomal pattern", "Whole uppercase symbols: RPS/RPL + digits + optional single-letter suffix; RPLP0–2; RPSA. Not exhaustive."], ["Haemoglobin pattern", "Explicit human/mouse symbol list; not exhaustive. See exact matching rules below."], ["Doublet detection", "Not assessed"], ["Ambient RNA correction", "Not assessed"], ["Empty-droplet calling", "Not assessed; use already cell-called counts where appropriate"], ["Biological cell-type inference", "Not assessed"], ["Optional local advice", "Read-only interpretation; does not change this analysis"]]);
   $("report-notes").replaceChildren();
@@ -207,7 +317,7 @@ async function loadRecords() {
   const data = await api(`/api/runs/${runId}/qc/table?${parameters}`);
   if (request !== tableRequest) return;
   hasMore = data.has_more;
-  $("record-table").innerHTML = table(data.columns, data.rows.map((row) => data.columns.map((column) => row[column])));
+  $("record-table").innerHTML = table(data.columns, data.rows.map((row) => data.columns.map((column) => $("record-kind").value === "genes" && column === "gene_id" ? {gene: row[column], text: row[column]} : row[column])));
   $("record-position").textContent = data.rows.length ? `Records ${offset + 1}–${offset + data.rows.length}` : "No matching records";
   $("previous-records").disabled = offset === 0;
   $("next-records").disabled = !hasMore;
@@ -248,11 +358,33 @@ for (const action of ["pause", "resume", "cancel"]) $(action).addEventListener("
   try { message(); await api(`/api/runs/${runId}/${action}`, {}); await refresh(); }
   catch (error) { message(error.message); }
 });
-$("sample-select").addEventListener("change", () => { renderDistributions(); clearAdvice(); });
+$("sample-select").addEventListener("change", () => { renderDistributions(); clearAdvice(); if (selectedGene) loadGeneProfile().catch(geneError); });
 $("record-filters").addEventListener("submit", (event) => { event.preventDefault(); offset = 0; loadRecords().catch((error) => message(error.message)); });
 $("previous-records").addEventListener("click", () => { offset = Math.max(0, offset - 50); loadRecords().catch((error) => message(error.message)); });
 $("next-records").addEventListener("click", () => { if (hasMore) offset += 50; loadRecords().catch((error) => message(error.message)); });
 $("record-kind").addEventListener("change", updateRecordControls);
+$("gene-search").addEventListener("submit", (event) => { event.preventDefault(); clearTimeout(geneSearchTimer); searchGenes().catch(geneError); });
+$("gene-query").addEventListener("input", () => { clearTimeout(geneSearchTimer); geneSearchRequest++; geneSearchTimer = setTimeout(() => searchGenes().catch(geneError), 300); });
+$("gene-state").addEventListener("change", () => loadGeneProfile().catch(geneError));
+$("gene-color").addEventListener("change", () => renderGeneProfile(true));
+$("pin-gene").addEventListener("click", () => {
+  if (!selectedGene) return;
+  if (pinnedGenes.some((gene) => gene.id === selectedGene.id)) pinnedGenes = pinnedGenes.filter((gene) => gene.id !== selectedGene.id);
+  else if (pinnedGenes.length < 12) pinnedGenes.push({...selectedGene});
+  savePins();
+});
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("button.gene-link[data-gene-id]");
+  if (button) selectGene({id: button.dataset.geneId}, true).catch(geneError);
+});
+if ("IntersectionObserver" in window) {
+  const links = [...document.querySelectorAll(".report-nav a[href^=\"#\"]")];
+  const observer = new IntersectionObserver((entries) => {
+    const entry = entries.find((item) => item.isIntersecting);
+    if (entry) for (const link of links) link.getAttribute("href") === "#" + entry.target.id ? link.setAttribute("aria-current", "location") : link.removeAttribute("aria-current");
+  }, {rootMargin: "-10% 0px -65% 0px"});
+  for (const link of links) { const section = document.querySelector(link.getAttribute("href")); if (section) observer.observe(section); }
+}
 function clearAdvice() {
   adviceVersion++;
   adviceHistory = [];

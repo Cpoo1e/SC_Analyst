@@ -67,6 +67,7 @@ function renderRun(run) {
   $("run-id").textContent = `Run ${run.id.slice(0, 8)}` + (run.parent_id ? ` · from ${run.parent_id.slice(0, 8)}` : "");
   $("run-button").textContent = "Create QC revision";
   $("status").textContent = run.status.replaceAll("_", " ");
+  $("status").dataset.status = run.status;
   $("stages").innerHTML = Object.entries(stages).map(([key, label]) => `<div class="stage ${run.completed.includes(key) ? "done" : run.stage === key ? "running" : ""}">${run.completed.includes(key) ? "✓ " : ""}${label}</div>`).join("");
   const started = run.events.filter((event) => event.event === "started" && event.stage === run.stage).at(-1);
   const elapsed = (started ? ` · ${Math.max(0, Math.floor((Date.now() - Date.parse(started.at)) / 1000))} seconds elapsed` : "");
