@@ -102,3 +102,23 @@ class DoubletTests(unittest.TestCase):
             RunRequest(input_path="counts.csv", sample_overrides={"a": {"min_genes": 1.5}})
         with self.assertRaisesRegex(ValueError, "samples in"):
             build_policy(RunRequest(input_path="counts.csv", sample_overrides={"unknown": {"min_counts": 5.0}}), self.metrics, self.cells)
+
+    def test_real_scrublet_scores_sparse_counts_without_modifying_input(self) -> None:
+        """Exercise actual Scanpy imports, Numba compilation and scoring on raw counts."""
+        generator = np.random.default_rng(42)
+        means = generator.lognormal(-0.5, 1.0, size=(1, 600))
+        rates = np.repeat(means, 120, axis=0)
+        rates[:60, :100] *= 8
+        rates[60:, 100:200] *= 8
+        rates *= generator.uniform(0.5, 2.0, size=(120, 1))
+        counts = generator.poisson(rates).astype(float)
+        counts[-10:] += counts[:10]
+        data = ad.AnnData(sparse.csr_matrix(counts),
+                         obs=pd.DataFrame({"sample": ["capture_1"] * 120}, index=[f"{index:04d}" for index in range(120)]))
+        scores, report = score_doublets(data, DoubletSettings(mode="score"))
+        self.assertEqual(report["groups"]["capture_1"]["scored_cells"], 120, report["groups"]["capture_1"]["warnings"])
+        self.assertTrue(np.isfinite(scores["doublet_score"]).all())
+        self.assertTrue(scores["doublet_score"].between(0, 1).all())
+        self.assertEqual(list(scores.index), list(data.obs_names))
+        np.testing.assert_array_equal(data.X.toarray(), counts)
+        self.assertNotIn("doublet_score", data.obs)

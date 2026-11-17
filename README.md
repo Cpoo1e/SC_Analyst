@@ -79,6 +79,8 @@ The Docker `runs` volume stores immutable checkpoints, input hashes, package ver
 
 Checkpoint reuse verifies artifact hashes and recorded analysis/Python/app versions. FastAPI is recorded for provenance but does not block reuse when only the web framework changes. A genuine analysis-version mismatch names the changed packages and still requires the original environment or a new run.
 
+Compose directs [Numba's compiled cache](https://numba.readthedocs.io/en/stable/reference/envvars.html#numba-cache-dir) and Matplotlib configuration to the writable `/tmp` mount. The application filesystem remains read-only. Caches are temporary; the first doublet run after container recreation may compile functions again.
+
 `docker compose stop` stops the default services; use `docker compose --profile assistant stop` to include optional Ollama. Ordinary `down` retains volumes; **`down -v` deletes saved analyses and models**. Back up host inputs and named volumes separately.
 
 There is no artificial cell-count cap or runtime limit. Import/filtering and optional doublet scoring currently load matrices into RAM; CSV/TSV import is dense. Workspace metrics are held in RAM; gene comparisons read sparse row blocks. This milestone does not implement FASTQ processing, ambient correction, empty-droplet calling or downstream analysis.
@@ -90,3 +92,5 @@ Use the [10x PBMC3K filtered matrix](https://cf.10xgenomics.com/samples/cell/pbm
 The startup fix corrects a malformed doublet-report list comprehension. With permission for this fix, **60 Python tests and 25 JavaScript tests passed**, including doublet HTML rendering/escaping, QC rules, workspace selections, filtering/export, score reuse and stale requests. Python tests used the existing Docker image with corrected source mounted into it. A separately authorised Docker rebuild/recreation then succeeded using cached dependencies; the home page, saved QC page/report API and workspace script returned HTTP 200. Doublet algorithm calls in tests are mocked; real-data Scrublet validation and browser interaction/fullscreen checks remain outstanding. The existing pagination-reader warning, in-memory scaling limits and floating dependency/image versions remain follow-up work.
 
 The later FastAPI checkpoint-compatibility fix adds regression tests for version changes, corruption and revision reuse. **Those new tests have not been run**, as instructed; the earlier test counts do not validate this latest change.
+
+For the subsequent cache fix, **all six doublet tests passed** using Compose's nonroot, read-only app configuration. One test runs real Scrublet on 120 synthetic cells and 600 genes, checks finite scores and preserves input counts. This verifies execution/cache handling, not biological detection accuracy; real-data validation remains outstanding.

@@ -13,6 +13,8 @@ services:
     build: .
     environment:
       SC_LLM_CONTEXT: ${SC_LLM_CONTEXT:-8192}
+      NUMBA_CACHE_DIR: /tmp/numba-cache
+      MPLCONFIGDIR: /tmp/matplotlib
     volumes:
       - ./data:/data:ro
       - runs:/runs
