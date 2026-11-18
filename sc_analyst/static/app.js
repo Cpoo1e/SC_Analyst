@@ -87,6 +87,9 @@ function renderRun(run) {
   $("cancel").disabled = !["running", "pause_requested"].includes(run.status);
   $("run-button").disabled = ["running", "pause_requested", "cancelling"].includes(run.status) || submitting;
   $("qc-link").href = `/qc/${run.id}`;
+  $("nav-qc").hidden = $("nav-exports").hidden = false;
+  $("nav-qc").href = `/qc/${run.id}`;
+  $("nav-exports").href = `/qc/${run.id}#methods`;
   $("qc-summary").textContent = noFilters ? "No filtering bounds are active. Open the QC report to review the reasons or revise the analysis." : run.preview ? `${number(run.preview.cells_retained)} / ${number(run.preview.cells_before)} cells and ${number(run.preview.genes_retained)} / ${number(run.preview.genes_before)} genes retained. Explore decisions, exclusions and before/after diagnostics.` : run.metrics ? `${number(run.metrics.n_cells)} cells · ${number(run.metrics.n_genes)} genes. Open the report to inspect metrics and continue from the checkpoint.` : "The report is available now; diagnostics appear as each stage completes.";
 }
 
@@ -142,6 +145,7 @@ $("new-run").addEventListener("click", () => {
   for (const key of Object.keys(qcFields)) $(key + "-mode").dispatchEvent(new Event("change"));
   $("doublet-mode").dispatchEvent(new Event("change"));
   $("workspace").hidden = true;
+  $("nav-qc").hidden = $("nav-exports").hidden = true;
   $("run-id").textContent = "New analysis";
   $("run-button").textContent = "Run QC";
   $("run-button").disabled = false;

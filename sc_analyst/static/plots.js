@@ -2,7 +2,7 @@
 
 const QCPlots = (() => {
   const pad = {left: 72, right: 24, top: 22, bottom: 62};
-  const colors = ["#b4bfce", "#0e9384", "#6366f1"];
+  const colors = ["#c6d0d8", "#559896", "#c18b3f"];
   const escape = (value) => String(value ?? "").replace(/[&<>"\x27]/g, (character) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[character]);
   const number = (value) => Number(value).toLocaleString(undefined, {maximumSignificantDigits: 5});
   let nextId = 0;

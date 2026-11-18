@@ -117,6 +117,8 @@ class WorkspaceRequest(BaseModel):
     cell_id: str | None = Field(default=None, max_length=1000)
     viewport: tuple[float, float, float, float] | None = None
     display: Literal["auto", "points", "density"] = "auto"
+    rule: Literal["min_genes", "max_genes", "min_counts", "max_counts", "max_pct_mt", "doublet"] | None = None
+    rule_only: bool = False
 
     @model_validator(mode="after")
     def check_geometry(self) -> "WorkspaceRequest":

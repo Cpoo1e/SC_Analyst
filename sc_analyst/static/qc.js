@@ -53,8 +53,8 @@ function table(headers, rows) {
 
 function mountHistogram(container, metric, label, minimum = null, maximum = null, options = {}) {
   const before = metric.before.histogram, after = metric.after?.histogram;
-  const series = [{name: "All input", counts: before.counts, color: "#b4bfce"}];
-  if (after) series.push({name: options.afterName || "Retained", counts: after.counts, color: "#0e9384"});
+  const series = [{name: "All input", counts: before.counts, color: "#c6d0d8"}];
+  if (after) series.push({name: options.afterName || "Retained", counts: after.counts, color: "#559896"});
   const peak = Math.max(...before.counts, ...(after?.counts || []), 1);
   QCPlots.mount(container, {type: "histogram", title: label, edges: before.edges, series,
     x: [Math.max(0, before.edges[0]), before.edges.at(-1)], y: [0, peak * 1.06],
@@ -124,6 +124,7 @@ function renderRun() {
   }
   const {metrics, preview, decision, code, resolved_thresholds, artifacts, ...manifest} = run;
   QCWorkspace.update(run, report);
+  QCReview.updateRun(run);
   $("manifest").textContent = JSON.stringify(manifest, null, 2);
 }
 
@@ -292,20 +293,18 @@ function renderDoublets() {
 }
 
 function renderReport() {
-  $("warnings").innerHTML = (run.metrics?.warnings || []).map((warning) => `<p class="warning">${escapeHtml(warning)}</p>`).join("");
+  const metricWarnings = (run.metrics?.warnings || []).map((warning) => report?.doublets?.mode && report.doublets.mode !== "off" && warning === "Doublets, ambient RNA and empty-droplet cell calling are not assessed." ? "Ambient RNA and empty-droplet cell calling are not assessed. Current doublet coverage is reported in Cell QC." : warning);
+  $("warnings").innerHTML = metricWarnings.map((warning) => `<p class="warning">${escapeHtml(warning)}</p>`).join("");
   if (!run.qc_engine_version) $("warnings").innerHTML += '<p class="warning">Legacy run: any recorded model explanations are unverified. Review all filtering modes when creating a revision; unset Auto choices become Off.</p>';
   if (!report) {
     $("stats").innerHTML = empty("No metrics checkpoint yet. This page will update as the analysis progresses.");
     for (const id of ["thresholds-report", "metric-charts", "reason-summary", "gene-groups", "annotation-summary", "coverage"]) $(id).innerHTML = empty("Available after the corresponding QC checkpoint.");
+    QCReview.render(run, report);
     return;
   }
   $("warnings").innerHTML += (report.flags || []).map((warning) => `<p class="warning">${escapeHtml(warning)}</p>`).join("");
   const totals = report.totals;
-  $("report-phase").textContent = report.filtered ? "Filtering preview available" : "Input metrics · filtering pending";
-  const stats = [[totals.cells_before, "Input cells"], [totals.cells_retained, "Retained cells"], [totals.cells_retained === null ? null : totals.cells_before - totals.cells_retained, "Removed cells"], [totals.genes_before, "Input genes"], [totals.genes_retained, "Retained genes"], [totals.genes_retained === null ? null : totals.genes_before - totals.genes_retained, "Removed genes"]];
-  $("stats").innerHTML = stats.map(([value, label]) => `<div class="stat"><strong>${number(value)}</strong><span>${label}</span></div>`).join("");
-  $("retention").innerHTML = report.filtered ? `<p class="hint">Cells retained: ${percent(totals.cells_retained, totals.cells_before)} · genes retained: ${percent(totals.genes_retained, totals.genes_before)} · input counts retained in final matrix: ${percent(totals.final_counts, totals.input_counts)}</p><div class="retention-track"><svg viewBox="0 0 100 13" preserveAspectRatio="none" role="img" aria-label="${percent(totals.cells_retained, totals.cells_before)} of cells retained"><rect width="${100 * totals.cells_retained / Math.max(1, totals.cells_before)}" height="13" fill="#0e9384"/></svg></div>` : empty("Filtering has not run yet. These are input metrics, not the completed QC result.");
-  if (run.preview?.empty_result) $("retention").innerHTML += '<p class="warning">These thresholds leave no cells or genes. Edit thresholds and create a revision before export.</p>';
+  $("report-phase").textContent = run.status === "completed" ? "Saved QC results" : report.filtered ? "Saved filtering preview" : "Input metrics · filtering pending";
   $("sample-summary").innerHTML = table(["Sample", "Input cells", "Retained", "Removed", "% retained", "Input counts", "Final counts"], Object.entries(report.samples).map(([sample, data]) => [sample, number(data.before), number(data.retained), number(data.removed), percent(data.retained, data.before), number(data.input_counts), number(data.final_counts)]));
   const previousSample = $("sample-select").value;
   $("sample-select").replaceChildren();
@@ -321,10 +320,13 @@ function renderReport() {
   syncGeneExplorer();
   renderDoublets();
   QCWorkspace.update(run, report);
+  QCReview.render(run, report);
   $("reason-combinations").innerHTML = report.filtered ? table(["Failed criteria (exact combination)", "Removed cells"], report.reason_combinations.map((item) => [item.reasons.split(";").map((key) => ruleNames[key] || key).join(" + "), number(item.cells)])) : empty("Filtering has not run yet.");
   $("gene-groups").innerHTML = table(["Symbol group", "Input genes", "Retained genes", "Removed genes", "Input counts", "% input counts", "Final counts"], report.gene_categories.map((group) => [group.label, number(group.before), number(group.retained), number(group.removed), number(group.input_counts), percent(group.input_counts, totals.input_counts), number(group.final_counts)]));
   mountHistogram($("gene-prevalence"), report.gene_prevalence, "Cells detecting each gene", null, null, {yLabel: "Genes"});
-  $("removed-genes").innerHTML = report.filtered ? table(["Gene ID", "Symbol", "Input counts", "Detecting cells before", "After cell filtering"], report.top_removed_genes.map((gene) => [{gene: gene.gene_id, text: gene.gene_id}, gene.symbol, number(gene.input_counts), number(gene.cells_before), number(gene.cells_after_cell_filter)])) : empty("Removed genes will be listed after the filtering preview.");
+  if (!report.filtered) $("removed-genes").innerHTML = empty("Removed genes will be listed after the filtering preview.");
+  else if (report.top_removed_genes.length) $("removed-genes").innerHTML = table(["Gene ID", "Symbol", "Input counts", "Detecting cells before", "After cell filtering"], report.top_removed_genes.map((gene) => [{gene: gene.gene_id, text: gene.gene_id}, gene.symbol, number(gene.input_counts), number(gene.cells_before), number(gene.cells_after_cell_filter)]));
+  else $("removed-genes").innerHTML = empty(totals.genes_before === totals.genes_retained ? run.resolved_thresholds?.min_cells === null ? "No genes removed. Gene-prevalence filtering is Off; cell removal is shown separately." : "No genes fell below the selected gene-prevalence threshold." : "This saved report has no ranked removed-gene records. Inspect the gene records under Methods & export.");
   $("abundant-genes").innerHTML = table(["Gene ID", "Symbol", "Input counts", "% of all input counts"], report.top_expressed_genes.map((gene) => [{gene: gene.gene_id, text: gene.gene_id}, gene.symbol, number(gene.counts), number(gene.fraction_pct) + "%"]));
   $("annotation-summary").innerHTML = report.annotations.length ? table(["Metadata column", "Sample", "Supplied label", "Input cells", "Retained", "Removed", "% retained"], report.annotations.map((item) => [item.column, item.sample, item.label, number(item.before), number(item.retained), number(item.removed), percent(item.retained, item.before)])) : empty("No supported cell-type annotations were supplied. Supply a cell_type, celltype, cell_type_annotation or annotation column in cell metadata to inspect removal by existing labels. No identities are inferred.");
   $("coverage").innerHTML = table(["Assessment", "Status"], [["Raw-count and identifier validation", "Performed at import; integer-like values cannot prove biological rawness"], ["Zero-count input cells", number(totals.zero_count_cells)], ["Unexpressed input genes", number(totals.unexpressed_genes)], ["Counts removed with cells", number(totals.counts_removed_with_cells)], ["Counts removed with gene filtering", number(totals.counts_removed_with_genes)], ["Mitochondrial symbol matching", `${run.metrics.mt_genes} matching genes · prefix ${run.request.mt_prefix || "disabled"}`], ["Ribosomal pattern", "Whole uppercase symbols: RPS/RPL + digits + optional single-letter suffix; RPLP0–2; RPSA. Not exhaustive."], ["Haemoglobin pattern", "Explicit human/mouse symbol list; not exhaustive. See exact matching rules below."], ["Doublet detection", report.doublets ? `${report.doublets.mode} · review library coverage, thresholds and unresolved calls above` : "Off or not yet completed; see Doublet analysis"], ["Ambient RNA correction", "Not assessed"], ["Empty-droplet calling", "Not assessed; use already cell-called counts where appropriate"], ["Biological cell-type inference", "Not assessed"], ["Optional local advice", "Read-only interpretation; does not change this analysis"]]);
@@ -401,14 +403,6 @@ document.addEventListener("click", (event) => {
   const button = event.target.closest("button.gene-link[data-gene-id]");
   if (button) selectGene({id: button.dataset.geneId}, true).catch(geneError);
 });
-if ("IntersectionObserver" in window) {
-  const links = [...document.querySelectorAll(".report-nav a[href^=\"#\"]")];
-  const observer = new IntersectionObserver((entries) => {
-    const entry = entries.find((item) => item.isIntersecting);
-    if (entry) for (const link of links) link.getAttribute("href") === "#" + entry.target.id ? link.setAttribute("aria-current", "location") : link.removeAttribute("aria-current");
-  }, {rootMargin: "-10% 0px -65% 0px"});
-  for (const link of links) { const section = document.querySelector(link.getAttribute("href")); if (section) observer.observe(section); }
-}
 function clearAdvice() {
   adviceVersion++;
   adviceHistory = [];
@@ -465,5 +459,6 @@ $("advice-form").addEventListener("submit", async (event) => {
   finally { adviceBusy = false; renderRun(); }
 });
 renderThresholdControls();
+QCReview.initialize();
 refresh();
 setInterval(() => { if (!document.hidden) refresh(); }, 2500);

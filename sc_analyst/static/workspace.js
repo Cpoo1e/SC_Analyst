@@ -6,6 +6,7 @@ const QCWorkspace = (() => {
   const ruleLabels = {min_genes: "Minimum genes", max_genes: "Maximum genes", min_counts: "Minimum counts", max_counts: "Maximum counts", max_pct_mt: "Maximum mitochondrial %", doublet: "Predicted doublet"};
   const axisRules = {n_genes: ["min_genes", "max_genes"], total_counts: ["min_counts", "max_counts"], pct_mt: ["max_pct_mt"]};
   let run = null, data = null, overrides = {}, gene = null, viewport = null, polygon = [], cellId = null;
+  let focusedRule = null, onlyRule = false;
   let version = 0, loading = false, initialized = false, timer = null, gesture = null, hovered = null, checkpoint = null;
   let controller = null, geneController = null, geneVersion = 0, geometry = null, dirty = false, valid = false, sampleInitialized = false;
 
@@ -14,7 +15,7 @@ const QCWorkspace = (() => {
   function selectionRequest() {
     return {settings: {...run.request, model: null, ...thresholdSettings(), ...settings()}, sample: el("ws-sample").value,
       x: el("ws-x").value, y: el("ws-y").value, log_x: el("ws-log-x").checked, log_y: el("ws-log-y").checked,
-      color: el("ws-color").value, gene_id: gene?.id || null, polygon, cell_id: cellId, viewport, display: el("ws-display").value};
+      color: el("ws-color").value, gene_id: gene?.id || null, polygon, cell_id: cellId, viewport, display: el("ws-display").value, rule: focusedRule, rule_only: onlyRule};
   }
 
   function cancelGenes(note = "Calculation cancelled.") {
@@ -28,6 +29,8 @@ const QCWorkspace = (() => {
 
   function invalidateSelection() {
     polygon = []; cellId = null;
+    focusedRule = null; onlyRule = false;
+    el("rule-only").checked = false;
     cancelGenes("");
   }
 
@@ -75,6 +78,12 @@ const QCWorkspace = (() => {
 
   function render() {
     const summary = data.summary;
+    el("draft-retention").innerHTML = `<span class="eyebrow">UNSAVED CELL-FILTER PREVIEW</span><strong>${number(summary.scope_retained)} <small>/ ${number(summary.scope_cells)} retained</small></strong><p>${number(summary.scope_cells - summary.scope_retained)} excluded · ${escapeHtml(el("ws-sample").value || "all samples")}</p>`;
+    el("selection-inspector").open = data.selection_active;
+    const focused = summary.rules.find((item) => item.rule === focusedRule);
+    el("rule-impact").textContent = focused ? `${ruleLabels[focusedRule]}: ${number(focused.scope_cells)} cells fail · ${number(focused.unique_cells)} fail this rule alone · ${number(summary.selected_cells)} highlighted.` : "Click a rule to highlight affected cells. Selecting cells does not remove them.";
+    el("rule-only").disabled = !focusedRule;
+    el("cell-rule-picker").innerHTML = summary.rules.map((item) => `<button type="button" data-focus-rule="${escapeHtml(item.rule)}" aria-pressed="${item.rule === focusedRule}">${escapeHtml(ruleLabels[item.rule])}<span>${number(item.scope_cells)}</span></button>`).join("");
     el("ws-selection-title").textContent = data.selection_active ? "Selected cells" : "All cells in scope";
     const stats = [[number(summary.selected_cells), "Cells"], [number(summary.selected_percent) + "%", "Of sample scope"], [number(summary.selected_retained), "Draft retained"], [number(summary.selected_excluded), "Draft excluded"], [number(summary.medians.total_counts), "Median counts"], [number(summary.medians.n_genes), "Median genes"], [number(summary.medians.pct_mt) + "%", "Median mitochondrial"]];
     if (summary.doublets) stats.push([number(summary.doublets.median_score), "Median doublet score"], [number(summary.doublets.predicted_cells), "Predicted doublets"], [number(summary.doublets.unassessed_cells), "Without a doublet call"]);
@@ -92,6 +101,29 @@ const QCWorkspace = (() => {
     el("ws-draft-note").textContent = `${dirty ? "Unsaved threshold changes. " : ""}Sample overrides: ${Object.keys(overrides).join(", ") || "none"}. Apply creates a revision and pauses before export.`;
     syncBounds();
     draw();
+    renderLinkedPlots();
+  }
+
+  function renderLinkedPlots() {
+    const metric = focusedRule?.includes("counts") ? "total_counts" : focusedRule?.includes("genes") ? "n_genes" : "pct_mt";
+    const secondary = metric === "n_genes" ? "total_counts" : "n_genes";
+    for (const [id, name] of [["linked-primary", metric], ["linked-secondary", secondary]]) {
+      if (!data.mt_available && name === "pct_mt") { el(id).innerHTML = empty("Mitochondrial percentage is unavailable: no matching genes were identified."); continue; }
+      const item = data.metrics[name], before = item.before.histogram, after = item.after.histogram;
+      const series = [{name: "All input cells", counts: before.counts, color: "#c6d0d8"}, {name: "Draft retained", counts: after.counts, color: "#559896"}];
+      if (data.selection_active) series.push({name: "Highlighted cells", counts: item.selected.histogram.counts, color: "#c18b3f"});
+      const sample = el("ws-sample").value, bounds = sample ? data.thresholds[sample] : {};
+      const limits = (axisRules[name] || []).map((rule) => ({label: ruleLabels[rule], value: bounds[rule]}));
+      QCPlots.mount(el(id), {type: "histogram", title: labels[name], edges: before.edges, series, x: [Math.max(0, before.edges[0]), before.edges.at(-1)],
+        y: [0, Math.max(1, ...before.counts) * 1.06], xLabel: labels[name], yLabel: "Cells", limits,
+        caption: `Draft cell filtering · original input metrics · ${number(item.after.n)} / ${number(item.before.n)} retained. Gene filtering is evaluated in the saved revision.`});
+    }
+  }
+
+  function focusRule(rule, alone = false) {
+    focusedRule = rule; onlyRule = Boolean(rule && alone); polygon = []; cellId = null;
+    el("rule-only").checked = onlyRule;
+    cancelGenes(""); schedule();
   }
 
   function syncBounds() {
@@ -200,8 +232,10 @@ const QCWorkspace = (() => {
         ctx.strokeStyle = "#b97718"; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]); ctx.beginPath();
         if (axis === "x") { ctx.moveTo(pixel, top); ctx.lineTo(pixel, bottom); }
         else { ctx.moveTo(left, pixel); ctx.lineTo(right, pixel); }
-        ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = "#83520a"; ctx.textAlign = "left";
-        ctx.fillText(`${sample}: ${rule} ${number(bound)}`, axis === "x" ? pixel + 4 : left + 6, axis === "x" ? top + 15 : pixel - 5);
+        ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = "#83520a"; ctx.font = "10px system-ui";
+        const upper = axis === "x" && rule.startsWith("max_");
+        ctx.textAlign = upper ? "right" : "left";
+        ctx.fillText(`${el("ws-sample").value ? "" : sample + ": "}${ruleLabels[rule]} ${number(bound)}`, axis === "x" ? pixel + (upper ? -4 : 4) : left + 6, axis === "x" ? top + 15 : pixel - 5);
       }
     }
     const shape = gesture?.mode === "rectangle" ? rectangle(gesture.start, gesture.last).map(([x, y]) => [geometry.dx(x), geometry.dy(y)]) : gesture?.mode === "lasso" ? gesture.path.map(([x, y]) => [geometry.dx(x), geometry.dy(y)]) : polygon;
@@ -287,6 +321,8 @@ const QCWorkspace = (() => {
     for (const id of ["ws-sample", "ws-x", "ws-y", "ws-log-x", "ws-log-y"]) el(id).addEventListener("change", () => { invalidateSelection(); el("ws-bounds").dataset.sample = "pending"; schedule(true); });
     for (const id of ["ws-color", "ws-display"]) el(id).addEventListener("change", () => schedule());
     el("qc-settings").addEventListener("change", (event) => { dirty = true; if (["doublet-mode", "doublet-batch", "doublet-rate"].includes(event.target.id) && el("ws-color").value === "doublet_score") el("ws-color").value = "retention"; cancelGenes("Draft changed; calculate again for the current settings."); schedule(); });
+    el("cell-rule-picker").addEventListener("click", (event) => { const button = event.target.closest("[data-focus-rule]"); if (button) focusRule(button.dataset.focusRule === focusedRule ? null : button.dataset.focusRule); });
+    el("rule-only").addEventListener("change", () => focusRule(focusedRule, el("rule-only").checked));
     el("ws-clear-selection").addEventListener("click", () => { invalidateSelection(); schedule(); });
     el("ws-reset-draft").addEventListener("click", () => { overrides = structuredClone(run.request.sample_overrides || {}); fillThresholdSettings(run.request); dirty = false; cancelGenes(""); schedule(); });
     el("ws-inherit-bounds").addEventListener("click", () => { const sample = el("ws-sample").value; if (sample) { delete overrides[sample]; dirty = true; cancelGenes(""); schedule(); } });
@@ -416,5 +452,6 @@ const QCWorkspace = (() => {
     if (el("ws-color").value === "gene") schedule();
   }
 
-  return {update, settings, selectGene};
+  document.addEventListener("qc-view-change", () => { requestAnimationFrame(() => { draw(); if (data) renderLinkedPlots(); }); });
+  return {update, settings, selectGene, focusRule};
 })();

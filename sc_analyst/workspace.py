@@ -13,10 +13,11 @@ from scipy import sparse
 from sc_analyst.contracts import RunRequest, WorkspaceRequest, validate_code
 from sc_analyst.doublets import attach_doublets
 from sc_analyst.qc import build_policy
+from sc_analyst.reporting import distribution
 from sc_analyst.storage import read_json
 
 POINT_LIMIT = 12000
-PALETTE = ["#0e9384", "#e16b65", "#6078cb", "#bd8b31", "#985dae", "#2488a3", "#75843a", "#ad687f"]
+PALETTE = ["#559896", "#6c7b88", "#6078cb", "#bd8b31", "#985dae", "#2488a3", "#75843a", "#ad687f"]
 
 
 def polygon_mask(x: np.ndarray, y: np.ndarray, polygon: list[tuple[float, float]]) -> np.ndarray:
@@ -91,6 +92,14 @@ def workspace_population(run: Path, request: WorkspaceRequest) -> dict[str, Any]
     if request.log_y:
         y = np.log10(y + 1)
     selected = scope.copy()
+    if request.rule is not None:
+        if request.rule not in failures:
+            raise ValueError("This exclusion rule is unavailable in the current draft.")
+        selected &= failures[request.rule]
+        if request.rule_only:
+            for name, failed in failures.items():
+                if name != request.rule:
+                    selected &= ~failed
     if request.polygon:
         selected &= polygon_mask(x, y, request.polygon)
     if request.cell_id is not None:
@@ -134,11 +143,15 @@ def workspace_view(run: Path, request: WorkspaceRequest) -> dict[str, Any]:
     population = workspace_population(run, request)
     cells, scope, selected, keep = (population[key] for key in ("cells", "scope", "selected", "keep"))
     x, y = population["x"], population["y"]
+    failure_count = np.zeros(len(cells), dtype=np.uint8)
+    for failed in population["failures"].values():
+        failure_count += failed
     count, total = int(selected.sum()), int(scope.sum())
     summary: dict[str, Any] = {"selected_cells": count, "scope_cells": total, "selected_percent": 100 * count / total,
         "selected_retained": int((selected & keep).sum()), "selected_excluded": int((selected & ~keep).sum()),
         "scope_retained": int((scope & keep).sum()), "medians": {name: float(cells.loc[selected, name].median()) if count else None for name in ("total_counts", "n_genes", "pct_mt")},
-        "rules": [{"rule": name, "cells": int((selected & failed).sum())} for name, failed in population["failures"].items()],
+        "rules": [{"rule": name, "cells": int((selected & failed).sum()), "scope_cells": int((scope & failed).sum()),
+                   "unique_cells": int((scope & failed & (failure_count == 1)).sum())} for name, failed in population["failures"].items()],
         "samples": [{"sample": str(name), "cells": int(size)} for name, size in cells.loc[selected].groupby("sample").size().items()], "annotations": [], "annotation_groups_truncated": []}
     annotations = [name for name in cells if name.startswith(("annotation__", "metadata__"))]
     for name in annotations:
@@ -228,12 +241,18 @@ def workspace_view(run: Path, request: WorkspaceRequest) -> dict[str, Any]:
             points.append({"id": str(cells.index[index]), "x": float(x[index]), "y": float(y[index]), "category": label,
                            "color": PALETTE[int(category_codes[index]) % len(PALETTE)] if category is not None else None, "value": value, "selected": bool(selected[index]), "retained": bool(keep[index]),
                            "counts": float(cells.iloc[index]["total_counts"]), "genes": int(cells.iloc[index]["n_genes"]), "mt": float(cells.iloc[index]["pct_mt"])})
-    return {"summary": summary, "points": points, "tiles": tiles, "density": bool(density), "sampled": bool(sampled),
+    metrics = {}
+    for metric in ("total_counts", "n_genes", "pct_mt"):
+        values = cells[metric].to_numpy(dtype=float)
+        before = distribution(values[scope])
+        edges = np.asarray(before["histogram"]["edges"])
+        metrics[metric] = {"before": before, "after": distribution(values[scope & keep], edges), "selected": distribution(values[selected], edges)}
+    return {"summary": summary, "points": points, "tiles": tiles, "density": bool(density), "sampled": bool(sampled), "metrics": metrics,
             "visible_cells": int(visible.sum()), "drawn_points": len(points), "bounds": bounds, "view": view,
             "legend": legend, "legend_note": legend_note, "color_range": color_range, "annotations": annotations, "samples": list(population["plan"]["samples"]),
             "thresholds": population["plan"]["samples"], "doublets": population["doublets"], "doublets_pending": population["doublets_pending"],
             "warnings": population["policy"]["warnings"], "mt_available": bool(population["metrics"]["mt_genes"]),
-            "selection_active": bool(request.polygon or request.cell_id is not None),
+            "selection_active": bool(request.polygon or request.cell_id is not None or request.rule is not None),
             "basis": "Original input QC metrics. Threshold drafts affect cell retention only; gene prevalence is evaluated when the revision runs. Selections and summaries include every matching cell, independent of display sampling, density bins or zoom."}
 
 
@@ -243,7 +262,7 @@ def selection_genes(run: Path, request: WorkspaceRequest, cancelled: Event) -> d
         raise ValueError("Gene comparison cancelled.")
     population = workspace_population(run, request)
     cells, scope, selected = (population[key] for key in ("cells", "scope", "selected"))
-    if not request.polygon and request.cell_id is None:
+    if not request.polygon and request.cell_id is None and request.rule is None:
         raise ValueError("Select a cell or draw a region before comparing gene detection.")
     comparisons = []
     comparable = np.zeros(len(cells), dtype=bool)
@@ -295,3 +314,37 @@ def selection_genes(run: Path, request: WorkspaceRequest, cancelled: Event) -> d
                 "basis": "Exploratory raw-count detection (>0), not differential-expression testing or inferred cell identities. Ranking uses selected-cell-weighted within-sample detection differences. Pooled percentages are descriptive and may differ from the weighted difference. Samples lacking either selected or reference cells are omitted. Every matching cell in comparable samples contributes; no plot subsampling is used."}
     finally:
         data.file.close()
+
+
+def sample_comparison(run: Path, group_by: str, sample: str) -> dict[str, Any]:
+    """Summarise saved retention and input QC metrics across supplied metadata groups."""
+    manifest = read_json(run / "run.json")
+    cells, _ = workspace_metrics(run)
+    columns = [name for name in cells if name.startswith(("metadata__", "annotation__"))]
+    if group_by and group_by not in columns:
+        raise ValueError("Choose a supplied metadata column for comparison.")
+    frame = cells.copy()
+    filtered = "preview" in manifest["completed"]
+    if filtered:
+        saved = pd.read_csv(run / "preview" / "cells.tsv", sep="\t", index_col="cell_id", dtype={"cell_id": str}, keep_default_na=False)
+        if not saved.index.is_unique or set(saved.index) != set(frame.index):
+            raise ValueError("Preview cell IDs do not match input metrics.")
+        frame["retained"] = saved.loc[frame.index, "retained"].astype(str).eq("True").to_numpy()
+    if sample:
+        frame = frame[frame["sample"].eq(sample)]
+        if frame.empty:
+            raise ValueError("Choose a sample present in the saved report.")
+    keys = ["sample", group_by] if group_by else ["sample"]
+    groups = frame.groupby(keys, sort=True, dropna=False)
+    rows = []
+    total_groups = groups.ngroups
+    for key, group in groups:
+        values = key if isinstance(key, tuple) else (key,)
+        retained = int(group["retained"].sum()) if filtered else None
+        rows.append({"sample": str(values[0]), "label": str(values[1]) if group_by else None,
+                     "input": len(group), "retained": retained, "removed": len(group) - retained if filtered else None,
+                     "median_counts": float(group["total_counts"].median()), "median_genes": float(group["n_genes"].median()), "median_mt": float(group["pct_mt"].median())})
+        if len(rows) == 200:
+            break
+    return {"columns": columns, "rows": rows, "total_groups": total_groups, "filtered": filtered,
+            "basis": "Saved checkpoint retention and original input QC metric medians, before gene filtering. All cells contribute to each group. Up to 200 groups are displayed; full records are available in the downloaded tables."}

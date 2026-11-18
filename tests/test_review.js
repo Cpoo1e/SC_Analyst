@@ -1,0 +1,56 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const vm = require("node:vm");
+
+const source = fs.readFileSync(path.join(__dirname, "..", "sc_analyst", "static", "review.js"), "utf8");
+
+function overview(run, report, sample = "a") {
+  const start = source.indexOf("  function overviewModel(");
+  const end = source.indexOf("\n  function renderOverview", start);
+  const context = vm.createContext({number: String});
+  new vm.Script(source.slice(start, end)).runInContext(context);
+  return JSON.parse(JSON.stringify(context.overviewModel(run, report, sample)));
+}
+
+test("overview counts describe the selected sample and preserve pending state", () => {
+  const run = {request: {doublets: {mode: "off"}}};
+  const report = {filtered: true, samples: {a: {before: 10, retained: 7}}, totals: {cells_before: 100, cells_retained: 90}, thresholds: []};
+  assert.deepEqual([overview(run, report).input, overview(run, report).retained, overview(run, report).removed], [10, 7, 3]);
+  report.filtered = false;
+  assert.equal(overview(run, report).retained, null);
+  assert.equal(overview(run, report).removed, null);
+});
+
+test("assessed doublets are not labelled as wholly unassessed", () => {
+  const run = {request: {doublets: {mode: "score"}}};
+  const report = {filtered: false, samples: {a: {before: 10}}, totals: {}, thresholds: [], doublets: {mode: "score", groups: {library: {unassessed_cells: 0}}}};
+  assert.doesNotMatch(overview(run, report).notAssessed, /Doublet/);
+  report.doublets.groups.library.unassessed_cells = 2;
+  assert.match(overview(run, report).notAssessed, /Doublet calls for 2 cells/);
+  delete report.doublets;
+  assert.match(overview(run, report).notAssessed, /Doublets \(pending\)/);
+});
+
+test("overview rule impact never mixes counts from other samples", () => {
+  const run = {request: {}};
+  const report = {filtered: true, samples: {a: {before: 10, retained: 7}}, totals: {}, thresholds: [{sample: "a", parameter: "min_genes", failed_cells: 3}, {sample: "b", parameter: "min_genes", failed_cells: 20}, {sample: "All retained cells", parameter: "min_cells_per_gene", failed_genes: 100}]};
+  assert.deepEqual(overview(run, report).rules.map((row) => row.failed_cells), [3]);
+});
+
+test("view navigation switches accessible panels and resolves old section links", () => {
+  const fields = {};
+  const element = () => ({hidden: false, tabIndex: -1, attributes: {}, parentElement: null, setAttribute(name, value) { this.attributes[name] = value; }, scrollIntoView() {}});
+  const context = vm.createContext({$: (id) => fields[id] ||= element(), document: {addEventListener() {}, dispatchEvent() {}}, window: {dispatchEvent() {}}, Event: class {}, location: {hash: ""}, history: {pushState() {}}, requestAnimationFrame: (callback) => callback()});
+  new vm.Script(source).runInContext(context);
+  const review = vm.runInContext("QCReview", context);
+  review.show("genes", "gene-inspector");
+  assert.equal(fields["view-gene-qc"].hidden, false);
+  assert.equal(fields["view-overview"].hidden, true);
+  assert.equal(fields["tab-gene-qc"].attributes["aria-selected"], "true");
+  assert.equal(fields["tab-gene-qc"].tabIndex, 0);
+  review.show("methods");
+  assert.equal(fields["sample-context"].hidden, true);
+  assert.equal(fields["view-gene-qc"].hidden, true);
+});

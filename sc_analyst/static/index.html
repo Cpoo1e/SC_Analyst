@@ -11,15 +11,14 @@
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to workspace</a>
+  <header class="topbar"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true">sc</span><span>sc analyst</span></a><div class="topbar-context"><span>Workspace</span><span aria-hidden="true">/</span><span>Import data</span></div><span class="badge">Local workspace</span></header>
   <aside class="sidebar">
-    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">sc</span><span>SC_Analyst<small>Single-cell workspace</small></span></a>
-    <p class="sidebar-label">WORKSPACE</p><button id="new-run" class="primary">＋ New QC analysis</button>
+    <p class="sidebar-label">WORKSPACE</p><nav class="workspace-nav" aria-label="Workspace"><a href="/" aria-current="page"><span aria-hidden="true">⊞</span> Import data</a><a id="nav-qc" href="#workspace" hidden><span aria-hidden="true">◇</span> Quality control</a><a id="nav-exports" href="#workspace" hidden><span aria-hidden="true">▤</span> Exports</a></nav><button id="new-run">＋ New analysis</button>
     <h2 class="sidebar-label">SAVED ANALYSES</h2><nav id="history" aria-label="Saved analyses"></nav>
     <p class="local-note"><span class="status-dot" aria-hidden="true"></span> On your computer<br><span>No cloud inference. No telemetry.</span></p>
   </aside>
   <main id="main-content" class="workspace-main">
-    <div class="breadcrumb">Workspace<span>/</span> Analysis setup</div>
-    <header class="page-header"><div><p class="eyebrow">A CLEAR VIEW OF YOUR DATA</p><h1>Analysis workspace</h1><p class="subtitle">Import counts, inspect quality and review every filtering decision.</p></div><span class="badge local-badge"><span class="status-dot" aria-hidden="true"></span> Local workspace</span></header>
+    <header class="page-header"><div><p class="eyebrow">ANALYSIS SETUP</p><h1>Start with your data</h1><p class="subtitle">Import counts, choose your QC settings and review the results.</p></div></header>
     <div id="message" role="alert" hidden></div>
     <section class="panel" aria-labelledby="setup-title">
       <div class="section-heading"><div><p class="eyebrow">START WITH YOUR COUNT MATRIX</p><h2 id="setup-title">Analysis setup</h2></div><span id="run-id" class="muted">New analysis</span></div>

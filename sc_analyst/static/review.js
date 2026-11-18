@@ -1,0 +1,142 @@
+"use strict";
+
+const QCReview = (() => {
+  const views = ["overview", "cell-qc", "gene-qc", "samples", "methods"];
+  const sections = {"cell-workspace": "cell-qc", distributions: "cell-qc", "doublet-results": "cell-qc", removals: "cell-qc", "filter-settings": "cell-qc", "gene-inspector": "gene-qc", genes: "gene-qc", annotations: "samples", decisions: "methods", records: "methods", provenance: "methods", scope: "methods", adviser: "methods"};
+  let currentRun = null, currentReport = null, comparisonVersion = 0, initialized = false, sampleSynced = false;
+
+  function show(name, section = null, updateHash = true) {
+    const view = views.includes(name) ? name : sections[name] || "overview";
+    for (const key of views) {
+      $("view-" + key).hidden = key !== view;
+      $("tab-" + key).setAttribute("aria-selected", String(key === view));
+      $("tab-" + key).tabIndex = key === view ? 0 : -1;
+    }
+    $("sample-context").hidden = ["samples", "methods"].includes(view);
+    const hash = "#" + (section || view);
+    if (updateHash && location.hash !== hash) history.pushState(null, "", hash);
+    if (section) {
+      const target = $(section);
+      if (target) {
+        for (let ancestor = target.parentElement; ancestor; ancestor = ancestor.parentElement) if (ancestor.tagName === "DETAILS") ancestor.open = true;
+        requestAnimationFrame(() => target.scrollIntoView({block: "start"}));
+      }
+    }
+    requestAnimationFrame(() => { window.dispatchEvent(new Event("resize")); document.dispatchEvent(new Event("qc-view-change")); });
+  }
+
+  function overviewModel(run, report, sample) {
+    if (!report) return {input: null, retained: null, removed: null, rules: [], notAssessed: "Assessment pending"};
+    const selected = report.samples[sample];
+    const input = selected ? selected.before : report.totals.cells_before;
+    const retained = report.filtered ? selected ? selected.retained : report.totals.cells_retained : null;
+    const rules = (report.thresholds || []).filter((rule) => rule.parameter !== "min_cells_per_gene" &&
+      (rule.sample === sample || rule.parameter === "doublet" && report.doublets?.batch_key === "sample" && rule.sample === "Library " + sample));
+    const notAssessed = ["Ambient RNA", "Empty-droplet calling", "Inferred cell types"];
+    if (!report.doublets || report.doublets.mode === "off") notAssessed.unshift(run.request.doublets?.mode && run.request.doublets.mode !== "off" ? "Doublets (pending)" : "Doublets");
+    else {
+      const unresolved = Object.values(report.doublets.groups).reduce((sum, group) => sum + group.unassessed_cells, 0);
+      if (unresolved) notAssessed.unshift(`Doublet calls for ${number(unresolved)} cells`);
+    }
+    return {input, retained, removed: retained === null ? null : input - retained, rules, notAssessed: notAssessed.join(" · ")};
+  }
+
+  function renderOverview() {
+    const model = overviewModel(currentRun, currentReport, $("sample-select").value);
+    $("overview-sample").textContent = $("sample-select").value || "All samples";
+    const stats = [[model.input, "Input cells", "Before filtering"], [model.retained, "Retained cells", model.retained === null ? "Awaiting saved preview" : percent(model.retained, model.input) + " of input"], [model.removed, "Removed cells", model.removed === null ? "Awaiting saved preview" : percent(model.removed, model.input) + " of input"]];
+    $("stats").innerHTML = stats.map(([value, label, caption]) => `<article class="stat"><span>${escapeHtml(label)}</span><strong>${number(value)}</strong><p>${escapeHtml(caption)}</p></article>`).join("");
+    $("retention").innerHTML = model.retained === null ? empty("Filtering has not run yet. Review the input metrics and preview your chosen rules in Cell QC.") : `<div class="retention-track"><svg viewBox="0 0 100 12" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(percent(model.retained, model.input))} retained"><rect width="100" height="12" fill="#6c7b88"/><rect width="${model.input ? 100 * model.retained / model.input : 0}" height="12" fill="#559896"/></svg></div><div class="retention-labels"><span><i class="swatch retained"></i>Retained <strong>${number(model.retained)}</strong></span><span><i class="swatch removed"></i>Removed <strong>${number(model.removed)}</strong></span></div>`;
+    const leadingRules = [...model.rules].sort((left, right) => (right.failed_cells ?? -1) - (left.failed_cells ?? -1)).slice(0, 3);
+    const ruleScale = model.removed > 0 ? model.removed : model.input;
+    $("overview-rules").innerHTML = leadingRules.length ? leadingRules.map((rule) => `<button class="rule-bar" type="button" data-overview-rule="${escapeHtml(rule.parameter)}"><span>${escapeHtml(rule.label)}</span><strong>${number(rule.failed_cells)}</strong><span class="rule-track"><svg viewBox="0 0 100 5" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="5" fill="#e8edef"/><rect width="${ruleScale && rule.failed_cells !== null ? Math.min(100, 100 * rule.failed_cells / ruleScale) : 0}" height="5" fill="#6c7b88"/></svg></span><small>${rule.failed_cells === null ? "Awaiting saved preview" : `${number(rule.unique_failures)} fail this rule alone`} · inspect →</small></button>`).join("") + (model.rules.length > 3 ? `<button class="text-button" type="button" data-view="cell-qc">Explore all ${model.rules.length} cell rules →</button>` : "") : empty("Filtering rules will appear when the policy is ready. Explore a draft in Cell QC.");
+    $("rule-scale-note").textContent = `Bars scaled to ${number(ruleScale)} ${model.removed > 0 ? "removed" : "input"} cells. Rules overlap.`;
+    $("not-assessed").textContent = model.notAssessed;
+    const warnings = (currentRun.metrics?.warnings || []).length + (currentReport?.flags || []).length + (currentRun.decision?.warnings || []).length;
+    $("overview-alerts").innerHTML = currentRun.preview?.empty_result ? '<p class="warning">The saved filters leave no cells or genes. Review settings before export.</p>' : warnings ? `<p class="hint">${number(warnings)} recorded warnings or limitations. <button class="text-button" type="button" data-view="methods">View methods and warnings →</button></p>` : "";
+    if (currentReport) {
+      const totals = currentReport.totals;
+      $("gene-summary-stats").innerHTML = [[totals.genes_before, "Input genes"], [totals.genes_retained, "Retained genes"], [totals.genes_retained === null ? null : totals.genes_before - totals.genes_retained, "Removed genes"]].map(([value, label]) => `<article class="stat"><span>${label}</span><strong>${number(value)}</strong><p>Across all samples · saved results</p></article>`).join("");
+      $("matrix-summary").innerHTML = table(["Saved measure", "Value"], Object.entries(totals).map(([key, value]) => [key.replaceAll("_", " "), number(value)])) + `<p class="hint">Input counts retained in the final matrix: ${percent(totals.final_counts, totals.input_counts)}.</p>`;
+    }
+  }
+
+  async function loadComparisons() {
+    if (!currentReport) return;
+    const ownVersion = ++comparisonVersion;
+    $("sample-comparison-status").textContent = "Reading saved sample and metadata summaries…";
+    try {
+      const data = await api(`/api/runs/${currentRun.id}/qc/samples?${new URLSearchParams({group_by: $("sample-group").value})}`);
+      if (ownVersion !== comparisonVersion) return;
+      const chosen = $("sample-group").value;
+      $("sample-group").replaceChildren(new Option("Sample", ""));
+      for (const name of data.columns) $("sample-group").add(new Option(name.split("__", 2)[1], name));
+      $("sample-group").value = chosen;
+      $("sample-comparison").innerHTML = table(["Sample", "Supplied label", "Input cells", "Retained", "Removed", "Median counts (input)", "Median genes (input)", "Median mitochondrial % (input)"], data.rows.map((row) => [row.sample, row.label || "—", number(row.input), number(row.retained), number(row.removed), number(row.median_counts), number(row.median_genes), currentReport.mt_available ? number(row.median_mt) : "Unavailable"]));
+      $("sample-comparison-status").textContent = `${data.basis}${data.total_groups > data.rows.length ? ` Showing ${number(data.rows.length)} of ${number(data.total_groups)} groups.` : ""}${!data.columns.length ? " No condition, donor or other grouping metadata was supplied." : ""}`;
+    } catch (error) { if (ownVersion === comparisonVersion) $("sample-comparison-status").textContent = error.message; }
+  }
+
+  function updateRun(run) {
+    currentRun = run;
+    const name = run.request.input_path.replaceAll("\\", "/").split("/").filter(Boolean).at(-1) || "Local analysis";
+    $("dataset-name").textContent = $("sidebar-dataset").textContent = name;
+    $("sidebar-run").textContent = `Run ${run.id.slice(0, 8)}${run.parent_id ? " · revision" : ""}`;
+    $("resume").hidden = !["paused", "failed"].includes(run.status);
+    $("pause").hidden = run.status !== "running";
+    $("cancel").hidden = !["running", "pause_requested"].includes(run.status);
+    const controls = document.querySelector(".run-checkpoint");
+    const destination = $(run.status === "completed" ? "saved-run-controls" : "active-run-controls");
+    if (controls.parentElement !== destination) destination.append(controls);
+    const downloadable = run.artifacts.some((name) => name === "export/filtered_counts.h5ad");
+    $("export-results").disabled = !downloadable && (!run.completed.includes("preview") || !["paused", "failed"].includes(run.status) || Boolean(run.preview?.empty_result));
+  }
+
+  function render(run, report) {
+    currentRun = run; currentReport = report;
+    renderOverview();
+    if (!report) return;
+    if (!sampleSynced) {
+      sampleSynced = true;
+      $("ws-sample").value = $("sample-select").value;
+      $("ws-sample").dispatchEvent(new Event("change"));
+    }
+    $("sample-retention").innerHTML = Object.entries(report.samples).map(([sample, item]) => `<div class="sample-retention-row"><strong>${escapeHtml(sample)}</strong><div class="retention-track"><svg viewBox="0 0 100 8" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(sample)}: ${item.retained === null ? "filtering pending" : percent(item.retained, item.before) + " retained"}"><rect width="100" height="8" fill="#e8edef"/><rect width="${item.retained === null ? 0 : 100 * item.retained / Math.max(1, item.before)}" height="8" fill="#559896"/></svg></div><span>${number(item.retained)} / ${number(item.before)} retained</span></div>`).join("");
+    loadComparisons();
+  }
+
+  function initialize() {
+    if (initialized) return;
+    initialized = true;
+    document.addEventListener("click", (event) => {
+      const target = event.target.closest("[data-view]");
+      if (target) { event.preventDefault(); show(target.dataset.view, target.dataset.section || null); }
+      const rule = event.target.closest("[data-overview-rule]");
+      if (rule) { show("cell-qc"); QCWorkspace.focusRule(rule.dataset.overviewRule); }
+      if (event.target.closest("button.gene-link[data-gene-id]")) show("gene-qc");
+    });
+    for (const key of views) $("tab-" + key).addEventListener("keydown", (event) => {
+      const index = views.indexOf(key);
+      const next = event.key === "ArrowRight" ? (index + 1) % views.length : event.key === "ArrowLeft" ? (index + views.length - 1) % views.length : event.key === "Home" ? 0 : event.key === "End" ? views.length - 1 : null;
+      if (next !== null) { event.preventDefault(); show(views[next]); $("tab-" + views[next]).focus(); }
+    });
+    $("review-settings").addEventListener("click", () => { show("cell-qc", "filter-settings"); document.querySelector(".filter-editor").open = true; });
+    $("sample-select").addEventListener("change", () => {
+      renderOverview();
+      $("ws-sample").value = $("sample-select").value;
+      $("ws-sample").dispatchEvent(new Event("change"));
+    });
+    $("sample-group").addEventListener("change", loadComparisons);
+    $("export-results").addEventListener("click", () => {
+      const artifact = currentRun.artifacts.find((name) => name === "export/filtered_counts.h5ad");
+      if (artifact) { const link = document.createElement("a"); link.href = `/api/runs/${currentRun.id}/artifacts/export/filtered_counts.h5ad`; link.download = "filtered_counts.h5ad"; link.click(); }
+      else if (!$("export-results").disabled) $("resume").click();
+    });
+    document.addEventListener("toggle", (event) => { if (event.target.tagName === "DETAILS" && event.target.open) window.dispatchEvent(new Event("resize")); }, true);
+    const fromHash = () => { const key = location.hash.slice(1); show(key, sections[key] ? key : null, false); };
+    window.addEventListener("hashchange", fromHash);
+    fromHash();
+  }
+
+  return {initialize, show, render, updateRun};
+})();

@@ -16,8 +16,8 @@ from sc_analyst.api import qc_workspace
 from sc_analyst.contracts import QC_ENGINE_VERSION, RunRequest, Thresholds, WorkspaceRequest
 from sc_analyst.qc import build_policy
 from sc_analyst.science import calculate_metrics, execute_filters
-from sc_analyst.storage import write_json
-from sc_analyst.workspace import polygon_mask, selection_genes, workspace_population, workspace_view
+from sc_analyst.storage import read_json, write_json
+from sc_analyst.workspace import polygon_mask, sample_comparison, selection_genes, workspace_population, workspace_view
 
 
 class WorkspaceTests(unittest.TestCase):
@@ -61,6 +61,44 @@ class WorkspaceTests(unittest.TestCase):
         zoom = workspace_view(self.run, self.selection.model_copy(update={"viewport": (0., 5., 0., 3.)}))
         self.assertEqual(zoom["visible_cells"], 2)
         self.assertEqual(zoom["summary"], points["summary"])
+
+    def test_rule_selection_and_unique_failures_use_full_population(self) -> None:
+        """Link rule highlighting and distributions without changing the filtering policy."""
+        draft = self.settings.model_copy(update={"thresholds": Thresholds(min_counts=5, min_genes=2)})
+        request = WorkspaceRequest(settings=draft, rule="min_counts", rule_only=True, display="density")
+        view = workspace_view(self.run, request)
+        self.assertTrue(view["selection_active"])
+        self.assertEqual(view["summary"]["selected_cells"], 1)
+        rule = next(item for item in view["summary"]["rules"] if item["rule"] == "min_counts")
+        self.assertEqual((rule["scope_cells"], rule["unique_cells"]), (2, 1))
+        self.assertEqual(view["summary"]["scope_retained"], 0)
+        self.assertEqual(sum(tile["selected"] for tile in view["tiles"]), 1)
+        self.assertEqual(view["metrics"]["total_counts"]["selected"]["n"], 1)
+        self.assertEqual(sum(view["metrics"]["n_genes"]["before"]["histogram"]["counts"]), 4)
+        genes = selection_genes(self.run, WorkspaceRequest(rule="min_counts"), Event())
+        self.assertEqual(genes["compared_selected_cells"], 2)
+        with self.assertRaisesRegex(ValueError, "unavailable"):
+            workspace_view(self.run, WorkspaceRequest(rule="doublet"))
+
+    def test_metadata_comparisons_use_saved_retention_and_exact_cell_ids(self) -> None:
+        """Compare supplied conditions without substituting unsaved draft thresholds."""
+        pending = sample_comparison(self.run, "metadata__condition", "")
+        self.assertFalse(pending["filtered"])
+        self.assertTrue(all(row["retained"] is None for row in pending["rows"]))
+        (self.run / "preview").mkdir()
+        saved = self.cells.copy()
+        saved["retained"] = [True, False, True, False]
+        saved.iloc[::-1].to_csv(self.run / "preview" / "cells.tsv", sep="\t")
+        manifest = read_json(self.run / "run.json")
+        manifest["completed"].append("preview")
+        write_json(self.run / "run.json", manifest)
+        compared = sample_comparison(self.run, "metadata__condition", "")
+        self.assertEqual(compared["total_groups"], 2)
+        self.assertEqual([row["label"] for row in compared["rows"]], ["control", "treated"])
+        self.assertEqual([row["retained"] for row in compared["rows"]], [1, 1])
+        self.assertEqual([row["median_counts"] for row in compared["rows"]], [7, 6])
+        with self.assertRaisesRegex(ValueError, "supplied metadata"):
+            sample_comparison(self.run, "missing", "")
 
     def test_draft_matches_filtering_and_preserves_saved_artifacts(self) -> None:
         """Use identical per-sample rules in the live preview and eventual export path."""

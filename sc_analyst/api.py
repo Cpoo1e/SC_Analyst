@@ -26,7 +26,7 @@ from sc_analyst.runs import RunManager
 from sc_analyst.reporting import build_report, threshold_rows
 from sc_analyst.storage import STAGES, read_json
 from sc_analyst.worker import input_path, read_cells
-from sc_analyst.workspace import selection_genes, workspace_view
+from sc_analyst.workspace import sample_comparison, selection_genes, workspace_view
 
 STATIC = Path(__file__).parent / "static"
 manager: RunManager | None = None
@@ -224,6 +224,14 @@ def qc_workspace(run_id: str, request: WorkspaceRequest) -> dict[str, Any]:
     if "metrics" not in jobs().get(run_id)["completed"]:
         raise ValueError("Calculate QC metrics before opening the cell workspace.")
     return workspace_view(jobs().path(run_id), request)
+
+
+@app.get("/api/runs/{run_id}/qc/samples")
+def qc_samples(run_id: str, group_by: str = "", sample: str = "") -> dict[str, Any]:
+    """Compare exact saved sample and metadata retention without changing analysis settings."""
+    if "metrics" not in jobs().get(run_id)["completed"]:
+        raise ValueError("Calculate QC metrics before comparing samples.")
+    return sample_comparison(jobs().path(run_id), group_by, sample)
 
 
 @app.post("/api/runs/{run_id}/qc/workspace/genes")

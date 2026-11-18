@@ -47,6 +47,19 @@ Pause takes effect at a stage boundary. Continue uses saved settings; changes cr
 
 ## Interactive plots and genes
 
+The QC report has five views:
+
+| View | Contents |
+| --- | --- |
+| Overview | Saved sample retention, leading rule failures and what was not assessed |
+| Cell QC | Linked cell plot and two distributions, draft thresholds, rule/unique-failure highlighting and doublet results |
+| Gene QC | Gene search, expression, prevalence, abundant genes and gene-filter effects |
+| Samples | Saved sample retention, input QC medians and supplied donor/condition comparisons |
+| Methods & export | Rationale, warnings, exact parameters, records and downloads |
+
+Use **Review settings** for filters or **View methods** for the recorded rationale. Overview counts describe saved results; Cell QC labels unsaved draft retention separately. Rule selection investigates cells without removing them. Completed-run controls live in Methods; active runs keep pause/resume controls visible. The shared sample selector applies to Overview, gene inspection and the default cell-plot scope; plot options can explicitly choose all samples.
+
+
 **What am I removing?** connects cell scatter/density plots, retained/excluded colours, sample/metadata/gene/doublet colours and exact click/rectangle/lasso selections. Choose a sample to drag its existing threshold lines or edit bounds; **Apply as a revision** saves the draft and pauses before export. Blank disables that sample's bound; **Use global rules for this sample** restores inheritance. Zoom, pan, fullscreen and PNG download affect the view. Large views automatically aggregate; point mode displays at most 12,000 sampled points. Selection summaries always use every matching cell, including cells outside the zoomed view.
 
 The selection panel reports QC medians, overlapping failures, samples and supplied labels. Request a cancellable gene summary to compare raw-count detection with unselected cells within shared samples. Ranking uses selected-cell-weighted within-sample differences; samples without both populations are omitted. These are exploratory summaries, not differential-expression tests or inferred cell identities.
@@ -89,8 +102,4 @@ There is no artificial cell-count cap or runtime limit. Import/filtering and opt
 
 Use the [10x PBMC3K filtered matrix](https://cf.10xgenomics.com/samples/cell/pbmc3k/pbmc3k_filtered_gene_bc_matrices.tar.gz) from the [10x dataset page](https://www.10xgenomics.com/datasets/3-k-pbm-cs-from-a-healthy-donor-1-standard-1-1-0). Extract it under `data` and select its `hg19` folder. It contains already cell-called barcodes.
 
-The startup fix corrects a malformed doublet-report list comprehension. With permission for this fix, **60 Python tests and 25 JavaScript tests passed**, including doublet HTML rendering/escaping, QC rules, workspace selections, filtering/export, score reuse and stale requests. Python tests used the existing Docker image with corrected source mounted into it. A separately authorised Docker rebuild/recreation then succeeded using cached dependencies; the home page, saved QC page/report API and workspace script returned HTTP 200. Doublet algorithm calls in tests are mocked; real-data Scrublet validation and browser interaction/fullscreen checks remain outstanding. The existing pagination-reader warning, in-memory scaling limits and floating dependency/image versions remain follow-up work.
-
-The later FastAPI checkpoint-compatibility fix adds regression tests for version changes, corruption and revision reuse. **Those new tests have not been run**, as instructed; the earlier test counts do not validate this latest change.
-
-For the subsequent cache fix, **all six doublet tests passed** using Compose's nonroot, read-only app configuration. One test runs real Scrublet on 120 synthetic cells and 600 genes, checks finite scores and preserves input counts. This verifies execution/cache handling, not biological detection accuracy; real-data validation remains outstanding.
+With permission for the GUI change, **69 Python tests, 29 JavaScript unit tests and one real-browser regression passed**. Coverage includes full-data rule/unique-failure selection, linked distributions, saved metadata comparisons, checkpoint compatibility, doublet scoring/export, tab navigation and unchanged saved results after draft edits. Chrome checked desktop/mobile layouts, keyboard tabs, gene inspection and fullscreen fallback; screenshots are in ignored `results/gui-review`. Real Scrublet executes on synthetic counts in the suite; biological accuracy and other browser engines remain unverified. The existing pagination-reader warning, in-memory scaling limits and floating dependency/image versions remain follow-up work.
