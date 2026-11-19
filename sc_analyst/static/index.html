@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SC_Analyst · Workspace</title>
+  <script src="/static/theme.js"></script>
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/qc.css">
   <script src="/static/controls.js" defer></script>
@@ -11,17 +12,13 @@
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to workspace</a>
-  <header class="topbar"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true">sc</span><span>sc analyst</span></a><div class="topbar-context"><span>Workspace</span><span aria-hidden="true">/</span><span>Import data</span></div><span class="badge">Local workspace</span></header>
-  <aside class="sidebar">
-    <p class="sidebar-label">WORKSPACE</p><nav class="workspace-nav" aria-label="Workspace"><a href="/" aria-current="page"><span aria-hidden="true">⊞</span> Import data</a><a id="nav-qc" href="#workspace" hidden><span aria-hidden="true">◇</span> Quality control</a><a id="nav-exports" href="#workspace" hidden><span aria-hidden="true">▤</span> Exports</a></nav><button id="new-run">＋ New analysis</button>
-    <h2 class="sidebar-label">SAVED ANALYSES</h2><nav id="history" aria-label="Saved analyses"></nav>
-    <p class="local-note"><span class="status-dot" aria-hidden="true"></span> On your computer<br><span>No cloud inference. No telemetry.</span></p>
-  </aside>
+  <header class="topbar"><a class="brand" href="/" aria-label="SC Analyst home"><span class="brand-mark" aria-hidden="true">sc</span><span>SC Analyst</span></a><div class="topbar-context"><strong>Import data</strong></div><div class="topbar-actions"><button id="theme-toggle" class="theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false">Dark mode</button></div></header>
+  <aside class="sidebar"><button id="new-run">New analysis</button><p class="sidebar-label">SAVED ANALYSES</p><nav id="history" aria-label="Saved analyses"></nav><div class="sidebar-footer"><span>Local workspace</span></div></aside>
   <main id="main-content" class="workspace-main">
-    <header class="page-header"><div><p class="eyebrow">ANALYSIS SETUP</p><h1>Start with your data</h1><p class="subtitle">Import counts, choose your QC settings and review the results.</p></div></header>
+    <header class="page-header"><div><h1>Import data</h1><p class="subtitle">Choose a raw count matrix to begin.</p></div></header>
     <div id="message" role="alert" hidden></div>
     <section class="panel" aria-labelledby="setup-title">
-      <div class="section-heading"><div><p class="eyebrow">START WITH YOUR COUNT MATRIX</p><h2 id="setup-title">Analysis setup</h2></div><span id="run-id" class="muted">New analysis</span></div>
+      <div class="section-heading"><div><h2 id="setup-title" class="sr-only">Analysis setup</h2></div><span id="run-id" class="muted">New analysis</span></div>
       <p id="legacy-settings-note" class="warning" hidden>This is a legacy QC run. Review every rule before creating a revision; unset automatic choices are not carried forward.</p>
       <form id="setup">
         <div class="fields"><label>Count matrix or 10x folder<div class="input-group"><input id="input-path" required placeholder="pbmc3k/filtered_gene_bc_matrices/hg19"><button type="button" id="browse">Browse</button></div></label><label>Cell metadata <span class="optional">optional</span><input id="metadata-path" placeholder="metadata.csv"></label></div>
@@ -36,7 +33,7 @@
     </section>
     <section id="workspace" hidden>
       <section class="panel run-checkpoint" aria-labelledby="progress-title"><div class="section-heading"><h2 id="progress-title">Run progress</h2><span id="status" class="badge"></span></div><div id="stages" class="stages"></div><p id="progress-detail" role="status"></p><div class="actions"><button id="resume" class="primary">Continue</button><button id="pause">Pause</button><button id="cancel" class="danger">Cancel</button></div><p class="hint">Pause finishes the current stage. Continue uses saved settings; edits create a revision.</p></section>
-      <section class="panel report-entry"><div><p class="eyebrow">EXPLORE YOUR RESULTS</p><h2>Open the QC workspace</h2><p id="qc-summary" class="hint">Inspect distributions, filter effects and individual genes.</p></div><a id="qc-link" class="button-link primary" href="/">Open QC report →</a></section>
+      <section class="panel report-entry"><div><h2>Open the QC workspace</h2><p id="qc-summary" class="hint">Inspect distributions, filter effects and individual genes.</p></div><a id="qc-link" class="button-link primary" href="/">Open QC report →</a></section>
     </section>
   </main>
   <dialog id="file-dialog"><div class="section-heading"><h2>Local data</h2><button id="close-browser" aria-label="Close browser">Close</button></div><p id="browser-path" class="breadcrumb"></p><div class="actions"><button id="browser-up">↑ Parent folder</button><button id="use-folder" class="primary">Use this 10x folder</button></div><div id="browser-entries" class="file-list"></div><p class="hint">Only the mounted data folder is accessible.</p></dialog>

@@ -1,6 +1,6 @@
 # SC_Analyst handover
 
-Snapshot: 2026-11-18. App version: `0.1.0`; QC engine: `qc_rules_v1`; executable template: `qc_v2`. Repository: [Cpoo1e/SC_Analyst](https://github.com/Cpoo1e/SC_Analyst). Workspace: `D:\Coding_Projects\sc_ana`.
+Snapshot: 2026-11-19. App version: `0.1.0`; QC engine: `qc_rules_v1`; executable template: `qc_v2`. Repository: [Cpoo1e/SC_Analyst](https://github.com/Cpoo1e/SC_Analyst). Workspace: `D:\Coding_Projects\sc_ana`.
 
 ## 1. Purpose and scope
 
@@ -94,11 +94,11 @@ Exports preserve input `qc_*` metrics and include recalculated `qc_final_*` metr
 
 ## 6. UI and legacy compatibility
 
-Setup at `/` selects inputs, records context and configures rules/checkpoints. `/qc/<run-id>` now has five accessible, hash-addressable views: Overview, Cell QC, Gene QC, Samples, and Methods & export. Existing section links still open their containing view. The light sidebar/topbar, restrained teal retention colour, slate exclusions and amber bounds/highlights are shared with setup.
+Setup at `/` selects inputs, records context and configures rules/checkpoints. `/qc/<run-id>` has one accessible sidebar navigation: Overview, Cells, Genes, Samples and Methods. Hashes and original section links remain supported. Repeated navigation, duplicate sample-retention graphics and promotional headings have been removed; summaries are flat measures with fewer borders.
 
-`static/review.js` manages tabs, sample-scoped saved summaries, assessment labels, metadata comparisons and export shortcuts. Overview shows three saved cell counts and the three largest overlapping rule failures, scaled to removed cells; all rules remain available in Cell QC. Completed-run controls move into Methods, while active-run controls remain visible. Review settings opens Cell QC; View methods opens rationale/warnings. Gene figures and matrix/count totals remain accessible. Exact records and extra saved diagnostics are disclosed on demand.
+`static/review.js` manages tabs, sample-scoped saved summaries, assessment labels, metadata comparisons and export shortcuts. Overview shows three saved cell counts and the three largest overlapping rule failures, scaled to removed cells; all rules remain available in Cell QC. Completed-run controls move into Methods, while active-run controls remain visible. Edit filters opens a native modal drawer from Cells; Methods contains rationale/warnings. Gene figures and matrix/count totals remain accessible. Exact records and extra saved diagnostics are disclosed on demand.
 
-Cell QC groups a counts-versus-genes canvas with two linked distributions and sample bounds. Selecting a rule or its unique failures highlights full-population matches; rule totals remain scoped to all cells even while a subset is selected. Draft counts are explicitly separate from saved Overview counts. `WorkspaceRequest.rule`/`rule_only` affect selection only; responses include scope/unique failure counts and input/draft-retained/selected histograms. The shared sample selector sets the initial plot scope and gene inspector; explicit plot options can switch to all samples.
+Cells prioritises the counts-versus-genes canvas. Two linked distributions, selection details and plot settings are disclosed on demand. The sample/global threshold editors are in `filter-dialog`; validated draft changes can apply from its footer or the main workspace. Selecting a rule or its unique failures highlights full-population matches; rule totals remain scoped to all cells even while a subset is selected. Draft counts are explicitly separate from saved Overview counts. `WorkspaceRequest.rule`/`rule_only` affect selection only; responses include scope/unique failure counts and input/draft-retained/selected histograms. The shared sample selector sets the initial plot scope and gene inspector; explicit plot options can switch to all samples.
 
 Samples compares saved preview retention and original input QC medians across supplied metadata, including donor/condition columns when present. `/qc/samples` aligns preview rows by cell ID and reports up to 200 display groups, without subsampling group calculations. Labels are supplied, never inferred; metrics are identified as before gene filtering.
 
@@ -171,7 +171,8 @@ Hosts are restricted to localhost, 127.0.0.1 and testserver. Cross-origin mutati
 | static/controls.js | Shared explicit/adaptive/Off controls |
 | static/plots.js | Local SVG charts, viewport controls, hover, fullscreen and export |
 | static/app.js; static/qc.js | Setup and dedicated QC/advice UI |
-| static/review.js | Accessible QC views, saved overview, metadata comparisons and export shortcuts |
+| static/review.js | Accessible QC views, filter drawer, saved overview, metadata comparisons and export shortcuts |
+| static/theme.js | Initial system theme, persisted light/dark toggle, CSS palette and redraw notifications |
 | compose.yaml; Dockerfile; docker/ | Deployment, local gateway and optional model setup |
 
 The original architecture/GUI/doublet implementation added tests without execution, as instructed. A subsequent Bad Gateway report identified a startup `SyntaxError` in the doublet HTML table's list comprehension. The fix separates the rows and HTML composition and adds coverage for labels, counts, missing thresholds, warnings, escaping and Off mode.
@@ -185,6 +186,10 @@ A later checkpoint error was traced to FastAPI 0.163.1 versus 0.163.2, with reco
 The subsequent Scanpy `cannot cache function ... no locator available` error was caused by absent writable cache configuration in the read-only container. After setting the paths above, **six doublet tests passed** through `docker compose run` with its actual nonroot/read-only/tmpfs configuration, mounting the repository for tests and redirecting the run root to ignored test results. The new test performs real Scrublet scoring on a seeded 120-cell/600-gene sparse matrix and checks score validity, identifier alignment and input-count preservation. It is a computational regression, not a biological accuracy benchmark. No dependencies were installed or updated. The six checkpoint-compatibility tests subsequently passed in the GUI regression suite.
 
 For the 2026-11-18 GUI redesign, **69 Python tests, 29 JavaScript unit tests and one real Chrome regression passed**. Browser coverage includes five-view navigation, real saved counts, linked threshold/rule previews without persisted edits, gene inspection, keyboard tabs, fullscreen fallback and desktop/mobile overflow. Screenshots are in ignored `results/gui-review`. Run the optional browser test with `SC_GUI_BROWSER=1` and `node --test tests/test_review_browser.js` only when execution is authorised; it uses the installed Chrome, a repository-local profile and an existing saved preview. It does not submit revisions or exports. The image was rebuilt with cached dependencies and the app recreated for verification.
+
+The 2026-11-19 makeover adds a persistent Dark mode toggle to both pages. `theme.js` runs before styles to apply `data-theme`, uses `sc_analyst_theme` in localStorage, follows the OS until an explicit preference exists, handles blocked storage and synchronises tabs. Shared CSS tokens cover surfaces, forms, tables and plot colours. SVG/canvas redraw on `sc-theme-change` without requesting analysis or changing view bounds; PNG/SVG exports use the current background and text palette. Technical downloads, abundant-gene suggestions and detailed summaries are disclosed on demand.
+
+For this makeover the user authorised adding/updating tests **but not running them**. Theme persistence/system/storage handling, modal navigation and real-browser theme/chart checks were added or updated; no tests, builds, application or browser checks were executed. Docker was stopped and was left stopped. Earlier passing counts/screenshots belong to the previous GUI, so visual validation of this version remains outstanding.
 
 Known limits: matrices/metric tables fit in RAM; CSV/TSV import is dense; progress is stage-based without a heartbeat or mid-stage pause; pagination can leave an unclosed-reader ResourceWarning; dependency ranges and image tags are not release-pinned. These remain follow-up work.
 

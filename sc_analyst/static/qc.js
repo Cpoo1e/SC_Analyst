@@ -115,12 +115,15 @@ function renderRun() {
   $("script").textContent = run.code || "Filtering code has not been generated yet.";
   $("model-details").textContent = run.decision?.engine ? `QC engine: ${run.decision.engine} · template: ${run.decision.template_version} · no model inference` : run.decision?.model ? `Legacy local-model policy: ${run.decision.model.name} · template: ${run.decision.template_version}` : "Curated QC rules; optional advice is separate from analysis.";
   $("files").replaceChildren();
+  $("technical-files").replaceChildren();
+  const downloads = {"export/filtered_counts.h5ad": "Filtered count matrix (.h5ad)", "export/report.html": "QC report (.html)",
+    "export/provenance.json": "Analysis provenance (.json)", "preview/cells.tsv": "Cell metrics (.tsv)", "preview/genes.tsv": "Gene metrics (.tsv)"};
   for (const artifact of run.artifacts) {
     const link = document.createElement("a");
     link.href = `/api/runs/${run.id}/artifacts/${artifact.split("/").map(encodeURIComponent).join("/")}`;
-    link.textContent = artifact;
+    link.textContent = downloads[artifact] || artifact;
     link.download = artifact.split("/").at(-1);
-    $("files").append(link);
+    $(downloads[artifact] ? "files" : "technical-files").append(link);
   }
   const {metrics, preview, decision, code, resolved_thresholds, artifacts, ...manifest} = run;
   QCWorkspace.update(run, report);
@@ -187,6 +190,7 @@ async function searchGenes() {
   try { result = await api(`/api/runs/${runId}/qc/genes?${new URLSearchParams({query, limit: "12"})}`); }
   catch (error) { if (request === geneSearchRequest) throw error; return; }
   if (request !== geneSearchRequest) return;
+  if (query) $("gene-suggestions").open = true;
   $("gene-results").replaceChildren();
   for (const gene of result.genes) {
     const button = document.createElement("button"); button.type = "button"; button.className = "gene-result"; button.dataset.geneId = gene.id;
@@ -200,6 +204,7 @@ async function searchGenes() {
 }
 
 async function selectGene(gene, scroll = false) {
+  $("gene-suggestions").open = false;
   selectedGene = {id: gene.id, symbol: gene.symbol || gene.id};
   QCWorkspace.selectGene(selectedGene);
   for (const button of $("gene-results").querySelectorAll("button[data-gene-id]")) button.setAttribute("aria-pressed", String(button.dataset.geneId === gene.id));
@@ -413,6 +418,7 @@ function clearAdvice() {
 $("qc-settings").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (revising) return;
+  if ($("filter-dialog").open) $("filter-dialog").close();
   revising = true;
   renderRun();
   try {

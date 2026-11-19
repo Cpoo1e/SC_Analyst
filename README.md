@@ -47,24 +47,26 @@ Pause takes effect at a stage boundary. Continue uses saved settings; changes cr
 
 ## Interactive plots and genes
 
-The QC report has five views:
+The QC report uses one navigation with five views:
 
 | View | Contents |
 | --- | --- |
 | Overview | Saved sample retention, leading rule failures and what was not assessed |
-| Cell QC | Linked cell plot and two distributions, draft thresholds, rule/unique-failure highlighting and doublet results |
-| Gene QC | Gene search, expression, prevalence, abundant genes and gene-filter effects |
+| Cells | Primary cell plot, optional related distributions, draft filters and doublet results |
+| Genes | Gene search, expression, prevalence, abundant genes and gene-filter effects |
 | Samples | Saved sample retention, input QC medians and supplied donor/condition comparisons |
-| Methods & export | Rationale, warnings, exact parameters, records and downloads |
+| Methods | Rationale, warnings, exact parameters, records and downloads |
 
-Use **Review settings** for filters or **View methods** for the recorded rationale. Overview counts describe saved results; Cell QC labels unsaved draft retention separately. Rule selection investigates cells without removing them. Completed-run controls live in Methods; active runs keep pause/resume controls visible. The shared sample selector applies to Overview, gene inspection and the default cell-plot scope; plot options can explicitly choose all samples.
+In **Cells**, use **Edit filters** to open the sample/global filter drawer; **Apply filters** creates a revision. Related distributions and selection details open on demand. Overview counts describe saved results; draft retention is labelled separately. Rule selection investigates cells without removing them. Completed-run controls and technical files live in Methods; active-run controls remain visible.
+
+The **Dark mode** toggle is available on setup and QC pages. It initially follows the operating system, then remembers an explicit light/dark choice in this browser. Charts redraw without resetting their view; SVG/PNG downloads follow the selected theme.
 
 
-**What am I removing?** connects cell scatter/density plots, retained/excluded colours, sample/metadata/gene/doublet colours and exact click/rectangle/lasso selections. Choose a sample to drag its existing threshold lines or edit bounds; **Apply as a revision** saves the draft and pauses before export. Blank disables that sample's bound; **Use global rules for this sample** restores inheritance. Zoom, pan, fullscreen and PNG download affect the view. Large views automatically aggregate; point mode displays at most 12,000 sampled points. Selection summaries always use every matching cell, including cells outside the zoomed view.
+The **Cells** workspace connects cell scatter/density plots, retained/excluded colours, sample/metadata/gene/doublet colours and exact click/rectangle/lasso selections. Choose a sample to drag its existing threshold lines or edit bounds; **Apply filters** saves the draft and pauses before export. Blank disables that sample's bound; **Inherit global rules** restores inheritance. Zoom, pan, fullscreen and PNG download affect the view. Large views automatically aggregate; point mode displays at most 12,000 sampled points. Selection summaries always use every matching cell, including cells outside the zoomed view.
 
 The selection panel reports QC medians, overlapping failures, samples and supplied labels. Request a cancellable gene summary to compare raw-count detection with unselected cells within shared samples. Ranking uses selected-cell-weighted within-sample differences; samples without both populations are omitted. These are exploratory summaries, not differential-expression tests or inferred cell identities.
 
-**Optional doublets:** under Filter settings choose **Off** (default), **Score only**, or **Remove predicted doublets**. [Scanpy Scrublet](https://scanpy.readthedocs.io/en/1.11.x/api/generated/scanpy.pp.scrublet.html) runs on original counts separately per capture/library metadata group. Use `sample` only if it identifies independent capture libraries. The expected rate starts at an editable 0.05; a blank threshold uses the simulated-score minimum when identifiable. Scoring adds time and always pauses for review. Inspect observed/simulated distributions, thresholds, coverage and warnings. Failed/unscored cells have an explicit unresolved status and are not removed by the doublet rule. Doublet removal precedes retained-cell gene prevalence. Changing only removal mode/threshold reuses compatible scores; changing grouping/rate reruns scoring.
+**Optional doublets:** open **Cells → Edit filters → Global rules & doublets**, then choose **Off** (default), **Score only**, or **Remove predicted doublets**. [Scanpy Scrublet](https://scanpy.readthedocs.io/en/1.11.x/api/generated/scanpy.pp.scrublet.html) runs on original counts separately per capture/library metadata group. Use `sample` only if it identifies independent capture libraries. The expected rate starts at an editable 0.05; a blank threshold uses the simulated-score minimum when identifiable. Scoring adds time and always pauses for review. Inspect observed/simulated distributions, thresholds, coverage and warnings. Failed/unscored cells have an explicit unresolved status and are not removed by the doublet rule. Doublet removal precedes retained-cell gene prevalence. Changing only removal mode/threshold reuses compatible scores; changing grouping/rate reruns scoring.
 
 Browser QC plots have **Expand**, zoom, reset and **SVG download** controls. Zoom with the buttons, or focus a plot and scroll; Ctrl/⌘ + scroll also zooms. After zooming, drag to pan. Keyboard controls are +/−, arrow keys and 0 to reset; Escape closes an expanded chart. Click histogram legends to hide/show series. These interactions change the view, not filtering settings. SVG exports include the visible view and legend; downloaded HTML reports remain static.
 
@@ -102,4 +104,6 @@ There is no artificial cell-count cap or runtime limit. Import/filtering and opt
 
 Use the [10x PBMC3K filtered matrix](https://cf.10xgenomics.com/samples/cell/pbmc3k/pbmc3k_filtered_gene_bc_matrices.tar.gz) from the [10x dataset page](https://www.10xgenomics.com/datasets/3-k-pbm-cs-from-a-healthy-donor-1-standard-1-1-0). Extract it under `data` and select its `hg19` folder. It contains already cell-called barcodes.
 
-With permission for the GUI change, **69 Python tests, 29 JavaScript unit tests and one real-browser regression passed**. Coverage includes full-data rule/unique-failure selection, linked distributions, saved metadata comparisons, checkpoint compatibility, doublet scoring/export, tab navigation and unchanged saved results after draft edits. Chrome checked desktop/mobile layouts, keyboard tabs, gene inspection and fullscreen fallback; screenshots are in ignored `results/gui-review`. Real Scrublet executes on synthetic counts in the suite; biological accuracy and other browser engines remain unverified. The existing pagination-reader warning, in-memory scaling limits and floating dependency/image versions remain follow-up work.
+For the previous GUI version, **69 Python tests, 29 JavaScript unit tests and one real-browser regression passed**. Coverage includes full-data rule/unique-failure selection, linked distributions, saved metadata comparisons, checkpoint compatibility, doublet scoring/export, tab navigation and unchanged saved results after draft edits. Chrome checked desktop/mobile layouts, keyboard tabs, gene inspection and fullscreen fallback; screenshots are in ignored `results/gui-review`. Real Scrublet executes on synthetic counts in the suite; biological accuracy and other browser engines remain unverified. The existing pagination-reader warning, in-memory scaling limits and floating dependency/image versions remain follow-up work.
+
+The subsequent simplified-layout/dark-mode change adds or updates preference, drawer, chart-theme and browser regression coverage. **Those tests, builds and browser checks have not been run**, as instructed; the earlier results and screenshots do not validate this makeover.

@@ -3,43 +3,39 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SC_Analyst · Quality control</title>
+  <script src="/static/theme.js"></script>
   <link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/qc.css">
   <script src="/static/controls.js" defer></script><script src="/static/plots.js" defer></script>
   <script src="/static/workspace.js" defer></script><script src="/static/review.js" defer></script><script src="/static/qc.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to results</a>
-  <header class="topbar"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true">sc</span><span>sc analyst</span></a><div class="topbar-context"><span id="dataset-name">Local analysis</span><span aria-hidden="true">/</span><span>Quality control</span></div><span id="status" class="badge">Loading</span></header>
-  <aside class="sidebar">
-    <p class="sidebar-label">WORKSPACE</p>
-    <nav class="workspace-nav" aria-label="Workspace"><a id="edit-run" href="/"><span aria-hidden="true">⊞</span> Import data</a><a href="#overview" aria-current="page"><span aria-hidden="true">◇</span> Quality control</a><a href="#methods" data-view="methods" data-section="provenance"><span aria-hidden="true">▤</span> Exports</a></nav>
-    <div class="sidebar-context"><strong id="sidebar-dataset">Saved analysis</strong><p id="sidebar-run"></p><a id="parent-report" target="_blank" rel="noopener" hidden>Open parent revision ↗</a></div>
-    <p class="local-note"><span class="status-dot" aria-hidden="true"></span> Runs on your computer<br><span>Counts and results stay local.</span></p>
-  </aside>
-  <main id="main-content" class="report-main">
-    <header class="page-header"><div><p class="eyebrow">QUALITY CONTROL</p><h1>Review your results</h1><p class="subtitle">Explore your data and understand the effect of your filters.</p></div><div class="actions"><button type="button" id="review-settings">Review settings</button><button type="button" id="export-results" class="primary" disabled>Export results</button></div></header>
-    <div id="message" role="alert" hidden></div>
-    <nav class="review-tabs" role="tablist" aria-label="Quality control views">
+  <header class="topbar"><a class="brand" href="/" aria-label="SC Analyst home"><span class="brand-mark" aria-hidden="true">sc</span><span>SC Analyst</span></a><div class="topbar-context"><span>Quality control</span><span aria-hidden="true">/</span><strong id="dataset-name">Local analysis</strong></div><div class="topbar-actions"><span id="status" class="badge">Loading</span><button id="theme-toggle" class="theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false">Dark mode</button><button id="export-results" type="button" class="primary" disabled>Export</button></div></header>
+  <aside class="sidebar"><p class="sidebar-label">ANALYSIS</p><nav class="review-tabs" role="tablist" aria-label="Quality control views" aria-orientation="vertical">
       <button type="button" id="tab-overview" role="tab" aria-selected="true" aria-controls="view-overview" data-view="overview">Overview</button>
-      <button type="button" id="tab-cell-qc" role="tab" aria-selected="false" aria-controls="view-cell-qc" tabindex="-1" data-view="cell-qc">Cell QC</button>
-      <button type="button" id="tab-gene-qc" role="tab" aria-selected="false" aria-controls="view-gene-qc" tabindex="-1" data-view="gene-qc">Gene QC</button>
+      <button type="button" id="tab-cell-qc" role="tab" aria-selected="false" aria-controls="view-cell-qc" tabindex="-1" data-view="cell-qc">Cells</button>
+      <button type="button" id="tab-gene-qc" role="tab" aria-selected="false" aria-controls="view-gene-qc" tabindex="-1" data-view="gene-qc">Genes</button>
       <button type="button" id="tab-samples" role="tab" aria-selected="false" aria-controls="view-samples" tabindex="-1" data-view="samples">Samples</button>
-      <button type="button" id="tab-methods" role="tab" aria-selected="false" aria-controls="view-methods" tabindex="-1" data-view="methods">Methods & export</button>
-    </nav>
-    <div class="review-context"><label id="sample-context">Sample<select id="sample-select" aria-label="Sample for review"></select></label><span id="report-phase">Waiting for metrics</span><span id="run-title">Loading saved analysis…</span></div>
+      <button type="button" id="tab-methods" role="tab" aria-selected="false" aria-controls="view-methods" tabindex="-1" data-view="methods">Methods</button>
+    </nav><div class="sidebar-footer"><a id="edit-run" href="/">← Import data</a><span>Local workspace</span></div></aside>
+  <main id="main-content" class="report-main">
+    <header class="page-header"><div><h1 id="view-title">Overview</h1><p id="view-description" class="subtitle">Saved quality-control results.</p></div><div class="actions"><label id="sample-context">Sample<select id="sample-select" aria-label="Sample for review"></select></label><button type="button" id="review-settings" hidden>Edit filters</button></div></header>
+    <div id="message" role="alert" hidden></div>
+
+
     <div id="active-run-controls"><section class="run-checkpoint" aria-label="Analysis controls"><div class="runbar"><p id="progress-detail" role="status"></p><div class="actions"><button id="resume" class="primary">Continue analysis</button><button id="pause">Pause</button><button id="cancel" class="danger">Cancel</button><a id="revise-run" class="text-link" href="/">Edit input settings</a></div></div><details><summary>Run checkpoints</summary><div id="stages" class="stages"></div><p class="hint">Pause finishes the current stage. Continuing uses saved settings; filter changes create a revision.</p></details></section></div>
     <section id="view-overview" role="tabpanel" aria-labelledby="tab-overview">
       <section id="overview"><div id="stats" class="stats overview-stats"></div><div class="overview-grid">
-        <article class="panel"><div class="section-heading"><div><h2>Cell retention</h2><p class="hint">Result of the saved filters</p></div><span id="overview-sample" class="feature-tag"></span></div><div id="retention"></div><div class="card-footer"><button class="text-button" type="button" data-view="cell-qc">Explore the cell filters →</button></div></article>
-        <article class="panel"><div class="section-heading"><div><h2>Cells failing a rule</h2><p class="hint">A cell can fail multiple rules</p></div></div><div id="overview-rules"></div><p id="rule-scale-note" class="hint">Rule counts overlap.</p></article>
+        <article class="panel"><div class="section-heading"><div><h2>Retention</h2></div><span id="overview-sample" class="sr-only"></span></div><div id="retention"></div><div class="card-footer"><button class="text-button" type="button" data-view="cell-qc">Explore the cell filters →</button></div></article>
+        <article class="panel"><div class="section-heading"><div><h2>Filter impact</h2></div></div><div id="overview-rules"></div><p id="rule-scale-note" class="hint">Rule counts overlap.</p></article>
       </div><div class="assessment-strip"><strong>Not assessed</strong><span id="not-assessed">Waiting for the saved assessment.</span><button class="text-button" type="button" data-view="methods">View methods →</button></div><div id="overview-alerts" role="status"></div></section>
     </section>
     <section id="view-cell-qc" role="tabpanel" aria-labelledby="tab-cell-qc" hidden>
       <section id="cell-workspace" class="panel">
-      <div class="section-heading"><div><p class="eyebrow">SELECT · INVESTIGATE · REFINE</p><h2>What am I removing?</h2></div><span class="feature-tag">Draft cell-filter preview</span></div>
-      <p class="section-description">Inspect original cell metrics and proposed exclusions together. Selecting cells investigates them. Apply a revision to save filtering changes.</p>
-      <div id="cell-rule-picker" class="rule-picker" aria-label="Choose a filtering rule"></div><div class="rule-focus"><p id="rule-impact" role="status">Choose a rule to highlight affected cells.</p><label class="check"><input id="rule-only" type="checkbox"> Only cells failing this rule alone</label></div><details class="plot-options"><summary>Plot options <span class="summary-note">Axes, colours & display</span></summary><div class="fields workspace-controls">
-        <label>Plot scope<select id="ws-sample"><option value="">All samples</option></select></label>
+
+
+      <label class="rule-picker">Inspect<select id="cell-rule-select" aria-label="Inspect a filtering rule"><option value="">All cells</option></select></label><div class="rule-focus"><p id="rule-impact" role="status">Choose a rule to highlight affected cells.</p><label id="rule-only-label" class="check" hidden><input id="rule-only" type="checkbox"> Only cells failing this rule alone</label></div><details class="plot-options"><summary>Chart settings</summary><div class="fields workspace-controls">
+
         <label>X-axis<select id="ws-x"><option value="total_counts">Total counts</option><option value="n_genes">Detected genes</option><option value="pct_mt">Mitochondrial %</option><option value="pct_ribo">Ribosomal %</option><option value="pct_hb">Haemoglobin %</option></select></label>
         <label>Y-axis<select id="ws-y"><option value="n_genes">Detected genes</option><option value="pct_mt">Mitochondrial %</option><option value="total_counts">Total counts</option><option value="pct_ribo">Ribosomal %</option><option value="pct_hb">Haemoglobin %</option></select></label>
         <label>Colour<select id="ws-color"><option value="retention">Draft retained / excluded</option><option value="sample">Sample</option><option value="gene">Selected gene · raw counts</option><option value="doublet_score">Doublet score</option></select></label>
@@ -48,45 +44,40 @@
       <div class="actions"><label class="check"><input id="ws-log-x" type="checkbox" checked> log10(X + 1)</label><label class="check"><input id="ws-log-y" type="checkbox" checked> log10(Y + 1)</label><span id="ws-gene-name" class="hint">Select an exact gene in the Gene inspector to colour by expression.</span></div>
       </details><div class="workspace-layout">
         <div id="ws-plot-card" class="workspace-plot-card">
-          <div class="actions workspace-toolbar"><label>Interaction<select id="ws-tool"><option value="pan">Pan / click cell</option><option value="rectangle">Rectangle selection</option><option value="lasso">Lasso selection</option><option value="threshold">Drag threshold</option></select></label><button id="ws-zoom-in" type="button" aria-label="Zoom in">+</button><button id="ws-zoom-out" type="button" aria-label="Zoom out">−</button><button id="ws-reset-view" type="button">Reset view</button><button id="ws-fullscreen" type="button">Expand</button><button id="ws-export" type="button">PNG ↓</button></div>
+          <div class="workspace-toolbar"><label>Interaction<select id="ws-tool"><option value="pan">Pan / click cell</option><option value="rectangle">Rectangle selection</option><option value="lasso">Lasso selection</option><option value="threshold">Drag threshold</option></select></label><div class="actions"><button id="ws-zoom-in" type="button" aria-label="Zoom in">+</button><button id="ws-zoom-out" type="button" aria-label="Zoom out">−</button><button id="ws-reset-view" type="button">Reset</button><button id="ws-fullscreen" type="button">Expand</button><details class="chart-menu"><summary>More</summary><div><button id="ws-export" type="button" disabled>Download PNG</button></div></details></div></div>
           <canvas id="ws-canvas" tabindex="0" aria-label="Interactive cell QC plot. Use the interaction menu to pan, select a region or drag a threshold. Plus and minus zoom; arrow keys pan; zero resets."></canvas>
-          <div id="ws-tooltip" class="workspace-tooltip" hidden></div><div id="ws-legend" class="workspace-legend"></div><p id="ws-display-note" class="hint"></p>
+          <div id="ws-tooltip" class="workspace-tooltip" hidden></div><div id="ws-legend" class="workspace-legend"></div><details class="chart-notes"><summary>About this plot</summary><p id="ws-display-note" class="hint"></p><p id="ws-basis" class="hint"></p></details>
         </div>
-        <aside class="workspace-inspector"><div id="draft-retention" class="draft-retention" aria-live="polite"></div><details open><summary>Adjust thresholds for the selected sample</summary><p class="hint">Choose one sample to edit its bounds. Drag a visible line or edit a value below. Blank disables that bound for this sample. Other samples keep their settings. Counts and gene prevalence controls are also available under Filter settings.</p><div id="ws-bounds" class="fields"></div></details><details id="selection-inspector"><summary>Investigate selected cells</summary><div class="section-heading"><h3 id="ws-selection-title">Cells in scope</h3><button id="ws-clear-selection" type="button">Clear selection</button></div><div id="ws-summary"></div><details open><summary>Rules failed</summary><div id="ws-failures"></div></details><details><summary>Samples & supplied labels</summary><div id="ws-labels"></div></details></details></aside>
+        <aside class="workspace-inspector"><div id="draft-retention" class="draft-retention" aria-live="polite"></div><details id="selection-inspector"><summary id="selection-summary">Selection details</summary><div class="section-heading"><h3 id="ws-selection-title">Cells in scope</h3><button id="ws-clear-selection" type="button">Clear selection</button></div><div id="ws-summary"></div><details open><summary>Rules failed</summary><div id="ws-failures"></div></details><details><summary>Samples & supplied labels</summary><div id="ws-labels"></div></details></details></aside>
       </div>
-      <div class="linked-charts"><div id="linked-primary"></div><div id="linked-secondary"></div></div><p id="ws-status" class="hint" role="status">Available after QC metrics.</p><div id="ws-warnings"></div>
+      <details class="section-disclosure"><summary>Related distributions</summary><div class="linked-charts"><div id="linked-primary"></div><div id="linked-secondary"></div></div></details><p id="ws-status" class="hint" role="status">Available after QC metrics.</p><div id="ws-warnings"></div>
 
-      <div class="actions"><button id="ws-apply" type="button" class="primary" disabled>Apply as a revision</button><button id="ws-inherit-bounds" type="button">Use global rules for this sample</button><button id="ws-reset-draft" type="button">Reset draft to saved settings</button><span id="ws-draft-note" class="hint">No saved results are changed by exploration.</span></div>
+      <div id="draft-actions" class="actions" hidden><button id="ws-apply" type="button" class="primary" disabled>Apply filters</button><button id="ws-inherit-bounds" type="button">Inherit global rules</button><button id="ws-reset-draft" type="button">Discard changes</button><span id="ws-draft-note" class="hint">No saved results are changed by exploration.</span></div>
       <details><summary>Genes detected more frequently in the selection</summary><p class="hint">Exploratory detection summaries from raw counts, compared within the same samples. This does not perform differential-expression testing or infer cell types. Calculations use all matching cells and can take time.</p><div class="actions"><button id="ws-compare-genes" type="button" disabled>Calculate selected-gene summary</button><button id="ws-cancel-genes" type="button" disabled>Cancel calculation</button></div><p id="ws-gene-status" class="hint" role="status"></p><div id="ws-selection-genes"></div></details>
     </section>
-      <section id="filter-settings" class="panel"><div class="section-heading"><div><h2>Global filters & doublet settings</h2><p class="hint">Sample-specific edits above override these global bounds.</p></div><button class="text-button" type="button" data-view="methods" data-section="decisions">View rationale →</button></div><details class="filter-editor"><summary>Adjust filtering rules <span class="summary-note">Preview changes in a revision</span></summary>
-        <form id="qc-settings"><div id="thresholds" class="thresholds"></div><div id="doublet-settings"></div>
-          <details><summary>Adaptive rule settings</summary><div class="fields"><label>MAD multiplier<input id="mad-multiplier" type="number" value="5" min="0" step="any" required></label><label>Counts / genes transformation<select id="mad-transform"><option value="log1p">log1p</option><option value="identity">Untransformed</option></select></label></div><p class="hint">Per-sample median ± multiplier × unscaled MAD. Mitochondrial percentage stays untransformed. Gene bounds round outward. Zero MAD requires review.</p></details>
-          <p class="hint">New rules start Off. Outliers do not prove poor quality or doublets. A preview preserves this run and pauses before export.</p><button id="preview-settings" type="submit" class="primary" disabled>Preview these filters in a revision</button>
-        </form>
-      </details></section>
+
       <details class="section-disclosure"><summary>Saved distributions & additional diagnostics</summary><section id="distributions" class="panel">
-      <div class="section-heading"><div><p class="eyebrow">ALL CELLS CONTRIBUTE</p><h2>QC distributions</h2></div></div>
+      <div class="section-heading"><div><h2>QC distributions</h2></div></div>
       <p id="after-basis" class="hint"></p>
       <div class="plot-key"><span class="key-input">All input cells</span><span class="key-retained">Retained cells</span><span class="key-threshold">Filtering bounds</span></div>
       <div id="metric-charts" class="diagnostic-charts"></div>
       <details><summary>Distribution statistics</summary><div id="metric-summary"></div></details>
       <div class="diagnostic-charts"><div id="complexity"></div><div id="ranked-counts"></div></div>
     </section></details>
-      <section id="doublet-results" class="panel"><div class="section-heading"><div><p class="eyebrow">OPTIONAL · PER CAPTURE LIBRARY</p><h2>Doublet analysis</h2></div></div><p class="section-description">Predictions require review. High counts alone are not a doublet diagnosis. Configure scoring or removal under Filter settings.</p><div id="doublet-summary"></div><div id="doublet-charts" class="diagnostic-charts"></div></section>
+      <section id="doublet-results" class="panel"><div class="section-heading"><div><h2>Doublet analysis</h2></div></div><p class="section-description">Predictions require review. High counts alone are not a doublet diagnosis. Configure scoring or removal under Filter settings.</p><div id="doublet-summary"></div><div id="doublet-charts" class="diagnostic-charts"></div></section>
       <details class="section-disclosure"><summary>Saved exclusions & exact rule combinations</summary><section id="removals" class="panel">
-      <div class="section-heading"><div><p class="eyebrow">MEASURED EFFECTS</p><h2>Cell exclusions</h2></div></div>
+      <div class="section-heading"><div><h2>Cell exclusions</h2></div></div>
       <p class="section-description">Rule totals can overlap. These are failed criteria, not confirmed biological identities.</p><div id="reason-summary"></div><details><summary>Exact combinations of failed rules</summary><div id="reason-combinations"></div></details>
     </section></details>
     </section>
     <section id="view-gene-qc" role="tabpanel" aria-labelledby="tab-gene-qc" hidden>
       <div id="gene-summary-stats" class="stats overview-stats"></div>
       <section id="gene-inspector" class="panel">
-      <div class="section-heading"><div><p class="eyebrow">FOLLOW THE FEATURES YOU CARE ABOUT</p><h2>Gene inspector</h2></div><span class="feature-tag">Read-only exploration</span></div>
+      <div class="section-heading"><div><h2>Gene inspector</h2></div><span class="feature-tag">Read-only exploration</span></div>
       <p class="section-description">Find a gene, inspect its raw expression and pin it for quick comparisons. Click a gene ID in the tables below to open it here.</p>
       <form id="gene-search" class="gene-search"><label>Gene symbol or ID<input id="gene-query" type="search" maxlength="200" autocomplete="off" placeholder="Search a symbol or feature ID…" disabled></label><button id="gene-search-button" type="submit" disabled>Find gene</button></form>
       <div id="pinned-genes" class="pinned-genes" aria-label="Pinned genes"></div>
-      <div id="gene-results" class="gene-results" aria-label="Matching genes"></div><p id="gene-search-note" class="hint">Suggestions are ranked by global input counts. Symbols matching multiple IDs remain separate.</p>
+      <details id="gene-suggestions"><summary>Browse abundant genes</summary><div id="gene-results" class="gene-results" aria-label="Matching genes"></div><p id="gene-search-note" class="hint">Ranked by input counts. Matching symbols keep their separate gene IDs.</p></details>
       <p id="gene-status" class="hint" role="status">Gene exploration is available after QC metrics.</p>
       <div id="gene-profile" hidden>
         <div class="section-heading gene-profile-heading"><div><h3 id="gene-title"></h3><p id="gene-sample-name" class="muted"></p></div><button id="pin-gene" type="button">Pin gene</button></div>
@@ -95,34 +86,40 @@
         <div class="diagnostic-charts"><div id="gene-map"></div><div id="gene-histogram"></div></div><p id="gene-basis" class="hint"></p>
       </div>
     </section>
-      <section id="genes" class="panel">
-      <div class="section-heading"><div><p class="eyebrow">COMPOSITION & DETECTION</p><h2>Gene composition</h2></div></div>
+      <details class="section-disclosure"><summary>Gene composition & filtering</summary><section id="genes" class="panel">
+      <div class="section-heading"><div><h2>Gene composition</h2></div></div>
       <p class="section-description">Symbol-pattern groups are descriptive. Category membership does not trigger removal.</p><div id="gene-groups"></div><div id="gene-prevalence"></div>
-      <div class="table-grid"><div><h3>Highest-count removed genes</h3><p class="hint">Top 25 by input counts. Click an ID to inspect its original expression.</p><div id="removed-genes"></div></div><div><h3>Most abundant input genes</h3><div id="abundant-genes"></div></div></div>
-    </section>
+      <div class="table-grid"><div><h3>Removed genes</h3><p class="hint">Top 25 by input counts. Click an ID to inspect its original expression.</p><div id="removed-genes"></div></div><div><h3>Most abundant input genes</h3><div id="abundant-genes"></div></div></div>
+    </section></details>
     </section>
     <section id="view-samples" role="tabpanel" aria-labelledby="tab-samples" hidden>
-      <section class="panel"><div class="section-heading"><div><p class="eyebrow">ACROSS ALL SAMPLES</p><h2>Sample retention & QC</h2></div></div><div id="sample-summary"></div><div id="sample-retention" class="sample-retention"></div></section>
+      <details class="section-disclosure"><summary>Count totals by sample</summary><section class="panel"><div class="section-heading"><div><h2>Sample retention & QC</h2></div></div><div id="sample-summary"></div></section></details>
       <section class="panel"><div class="section-heading"><div><h2>Compare supplied metadata</h2><p class="hint">Descriptive comparisons using saved results. Labels are not inferred.</p></div><label class="inline-control">Group by<select id="sample-group"><option value="">Sample</option></select></label></div><p id="sample-comparison-status" class="hint" role="status">Available after QC metrics.</p><div id="sample-comparison"></div></section>
-      <section id="annotations" class="panel"><div class="section-heading"><div><p class="eyebrow">EXISTING METADATA</p><h2>Supplied cell types</h2></div></div><p class="section-description">Retention by labels you supplied. Cell types are not inferred at this stage.</p><div id="annotation-summary"></div></section>
+      <details class="section-disclosure"><summary>Supplied cell-type labels</summary><section id="annotations" class="panel"><div class="section-heading"><div><h2>Supplied cell types</h2></div></div><p class="section-description">Retention by labels you supplied. Cell types are not inferred at this stage.</p><div id="annotation-summary"></div></section></details>
     </section>
-    <section id="view-methods" role="tabpanel" aria-labelledby="tab-methods" hidden><div id="saved-run-controls"></div>
-      <section class="panel"><div class="section-heading"><div><p class="eyebrow">SAVED METHODS</p><h2>Warnings & interpretation</h2></div></div><div id="warnings"></div></section>
-      <section id="decisions" class="panel">
-      <div class="section-heading"><div><p class="eyebrow">EXPLICIT, REPRODUCIBLE RULES</p><h2>Filter settings & decisions</h2></div></div>
+    <section id="view-methods" role="tabpanel" aria-labelledby="tab-methods" hidden><details class="section-disclosure"><summary>Analysis details</summary><strong id="sidebar-dataset"></strong><p id="sidebar-run"></p><p id="run-title"></p><p id="report-phase"></p><a id="parent-report" target="_blank" rel="noopener" hidden>Parent revision ↗</a></details><div id="saved-run-controls"></div>
+      <section class="panel"><div class="section-heading"><div><h2>Warnings & interpretation</h2></div></div><div id="warnings"></div></section>
+      <details class="section-disclosure"><summary>Threshold rationale</summary><section id="decisions" class="panel">
+      <div class="section-heading"><div><h2>Filter settings & decisions</h2></div></div>
       <p id="methodology" class="explanation"></p><div id="information-requests"></div>
 
       <div id="thresholds-report"></div><details><summary>Dataset context & recorded explanation</summary><pre id="dataset-context"></pre><p id="explanation" class="explanation"></p></details><details id="legacy-evidence" hidden><summary>Legacy model evidence requests</summary><pre id="evidence-trace"></pre></details>
-    </section>
+    </section></details>
       <section id="scope" class="panel"><details><summary>Coverage, matching rules & limitations</summary><div id="coverage"></div><details><summary>Exact gene-symbol matching rules</summary><pre id="gene-rules"></pre></details><ul id="report-notes" class="report-notes"></ul></details></section>
-      <section id="provenance" class="panel"><div class="section-heading"><div><p class="eyebrow">TAKE YOUR RESULTS WITH YOU</p><h2>Downloads & reproducibility</h2></div></div><details><summary>Matrix &amp; count totals</summary><div id="matrix-summary"></div></details><p id="model-details" class="hint"></p><div id="files" class="file-list"></div><details><summary>Executed filtering code</summary><pre><code id="script"></code></pre></details><details><summary>Saved run manifest</summary><pre id="manifest"></pre></details></section>
+      <section id="provenance" class="panel"><div class="section-heading"><div><h2>Downloads & reproducibility</h2></div></div><details><summary>Matrix &amp; count totals</summary><div id="matrix-summary"></div></details><p id="model-details" class="hint"></p><div id="files" class="file-list"></div><details><summary>All analysis files</summary><div id="technical-files" class="file-list"></div></details><details><summary>Executed filtering code</summary><pre><code id="script"></code></pre></details><details><summary>Saved run manifest</summary><pre id="manifest"></pre></details></section>
       <details class="section-disclosure"><summary>Inspect exact cell & gene records</summary><section id="records" class="panel">
-      <div class="section-heading"><div><p class="eyebrow">EXACT CELL & FEATURE RECORDS</p><h2>Record explorer</h2></div></div>
+      <div class="section-heading"><div><h2>Record explorer</h2></div></div>
       <form id="record-filters" class="record-filters"><label>Records<select id="record-kind"><option value="cells">Cells</option><option value="genes">Genes</option></select></label><label>Retention<select id="record-state"><option value="all">All</option><option value="removed">Removed</option><option value="retained">Retained</option></select></label><label>Sample<select id="record-sample"><option value="">All samples</option></select></label><label>Failed criterion<select id="record-reason"><option value="">Any</option><option value="min_genes">Low genes</option><option value="max_genes">High genes</option><option value="min_counts">Low counts</option><option value="max_counts">High counts</option><option value="max_pct_mt">High mitochondrial %</option><option value="min_cells_per_gene">Low gene prevalence</option></select></label><label>Search identifiers<input id="record-query" placeholder="Cell ID, gene ID or symbol"></label><button type="submit">Apply filters</button></form>
       <div id="record-table"></div><div class="actions pagination"><button id="previous-records">← Previous</button><span id="record-position" class="muted"></span><button id="next-records">Next →</button></div><p class="hint">50 records per page limits display only. Calculations use all cells.</p>
     </section></details>
       <section id="adviser" class="panel"><details><summary>Optional local adviser <span class="summary-note">Advice only · never changes settings</span></summary><p class="hint">Ask about the selected sample and latest saved checkpoint. Model advice may be wrong; review any suggestion in the filtering controls.</p><div class="model-row"><label>Local model<select id="advice-model"><option value="">Select a model for advice</option></select></label><button id="load-advice-models" type="button">Load installed models</button></div><p id="advice-status" class="hint" role="status">No model is contacted until you load models or ask. Chat is held in page memory.</p><div id="advice-messages" aria-live="polite"></div><form id="advice-form"><label>Question<textarea id="advice-question" maxlength="2000" rows="3" required placeholder="Which rules removed the most cells from this sample?"></textarea></label><div class="actions"><button id="ask-advice" type="submit" disabled>Ask local adviser</button><button id="clear-advice" type="button">Clear chat</button></div></form></details></section>
     </section>
   </main>
+<dialog id="filter-dialog" class="settings-drawer" aria-labelledby="filter-dialog-title"><header><h2 id="filter-dialog-title">Filters</h2><button type="button" id="close-filters" aria-label="Close filters">Close</button></header><p class="hint">Edits update the draft. Apply to save a new revision.</p><label>Sample<select id="ws-sample"><option value="">All samples</option></select></label><details open class="sample-filter-editor"><summary>Sample thresholds</summary><p class="hint">Blank disables a bound for this sample. Other samples keep their settings.</p><div id="ws-bounds" class="fields"></div></details><section id="filter-settings" class="panel"><details class="filter-editor"><summary>Global rules &amp; doublets</summary>
+        <form id="qc-settings"><div id="thresholds" class="thresholds"></div><div id="doublet-settings"></div>
+          <details><summary>Adaptive rule settings</summary><div class="fields"><label>MAD multiplier<input id="mad-multiplier" type="number" value="5" min="0" step="any" required></label><label>Counts / genes transformation<select id="mad-transform"><option value="log1p">log1p</option><option value="identity">Untransformed</option></select></label></div><p class="hint">Per-sample median ± multiplier × unscaled MAD. Mitochondrial percentage stays untransformed. Gene bounds round outward. Zero MAD requires review.</p></details>
+          <p class="hint">New rules start Off. Outliers do not prove poor quality or doublets. A preview preserves this run and pauses before export.</p><button id="preview-settings" type="submit" class="primary" disabled>Preview these filters in a revision</button>
+        </form>
+      </details></section><div class="drawer-footer"><p id="drawer-status" class="hint" role="status"></p><button id="drawer-apply" type="button" class="primary" disabled>Apply filters</button><p class="hint">Creates a new revision.</p></div></dialog>
 </body>
 </html>

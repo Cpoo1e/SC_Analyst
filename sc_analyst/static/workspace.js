@@ -41,7 +41,7 @@ const QCWorkspace = (() => {
     controller?.abort();
     loading = true;
     valid = false;
-    el("ws-apply").disabled = el("ws-compare-genes").disabled = el("ws-export").disabled = true;
+    el("ws-apply").disabled = el("drawer-apply").disabled = el("ws-compare-genes").disabled = el("ws-export").disabled = true;
     clearTimeout(timer);
     timer = setTimeout(load, 250);
   }
@@ -53,7 +53,8 @@ const QCWorkspace = (() => {
     loading = true;
     valid = false;
     el("ws-status").textContent = "Calculating the draft and selection across all cells in scope…";
-    el("ws-apply").disabled = el("ws-compare-genes").disabled = el("ws-export").disabled = true;
+    el("drawer-status").textContent = "Updating preview…";
+    el("ws-apply").disabled = el("drawer-apply").disabled = el("ws-compare-genes").disabled = el("ws-export").disabled = true;
     try {
       const response = await fetch(`/api/runs/${run.id}/qc/workspace`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(selectionRequest()), signal: controller.signal});
       const result = await response.json();
@@ -61,29 +62,37 @@ const QCWorkspace = (() => {
       if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : JSON.stringify(result.detail));
       data = result; viewport = result.view;
       render();
-      el("ws-status").textContent = result.basis;
+      el("ws-status").textContent = result.doublets_pending ? "Preview excludes pending doublet analysis." : dirty ? "Draft updated. Apply filters to save a revision." : "Saved settings loaded.";
+      el("drawer-status").textContent = dirty ? "Preview updated." : "";
       loading = false;
       valid = true;
       el("ws-export").disabled = false;
       el("ws-apply").disabled = ["running", "pause_requested", "cancelling"].includes(run.status);
+      el("drawer-apply").disabled = el("ws-apply").disabled || !dirty;
       el("ws-compare-genes").disabled = !result.selection_active || !result.summary.selected_cells;
     } catch (error) {
       if (ownVersion === version && error.name !== "AbortError") {
         loading = false;
         el("ws-status").textContent = error.message;
-        el("ws-apply").disabled = el("ws-compare-genes").disabled = el("ws-export").disabled = true;
+        el("drawer-status").textContent = error.message;
+        el("ws-apply").disabled = el("drawer-apply").disabled = el("ws-compare-genes").disabled = el("ws-export").disabled = true;
       }
     }
   }
 
   function render() {
     const summary = data.summary;
-    el("draft-retention").innerHTML = `<span class="eyebrow">UNSAVED CELL-FILTER PREVIEW</span><strong>${number(summary.scope_retained)} <small>/ ${number(summary.scope_cells)} retained</small></strong><p>${number(summary.scope_cells - summary.scope_retained)} excluded · ${escapeHtml(el("ws-sample").value || "all samples")}</p>`;
-    el("selection-inspector").open = data.selection_active;
+    el("draft-retention").innerHTML = `<span>Draft retention</span><strong>${number(summary.scope_retained)} <small>/ ${number(summary.scope_cells)} retained</small></strong><p>${number(summary.scope_cells - summary.scope_retained)} excluded · ${escapeHtml(el("ws-sample").value || "all samples")}</p>`;
+    el("selection-summary").textContent = `Selection details · ${number(summary.selected_cells)} cells`;
+    el("draft-actions").hidden = !dirty;
+    el("ws-basis").textContent = data.basis;
     const focused = summary.rules.find((item) => item.rule === focusedRule);
     el("rule-impact").textContent = focused ? `${ruleLabels[focusedRule]}: ${number(focused.scope_cells)} cells fail · ${number(focused.unique_cells)} fail this rule alone · ${number(summary.selected_cells)} highlighted.` : "Click a rule to highlight affected cells. Selecting cells does not remove them.";
     el("rule-only").disabled = !focusedRule;
-    el("cell-rule-picker").innerHTML = summary.rules.map((item) => `<button type="button" data-focus-rule="${escapeHtml(item.rule)}" aria-pressed="${item.rule === focusedRule}">${escapeHtml(ruleLabels[item.rule])}<span>${number(item.scope_cells)}</span></button>`).join("");
+    el("rule-only-label").hidden = !focusedRule;
+    el("cell-rule-select").replaceChildren(new Option("All cells", ""));
+    for (const item of summary.rules) el("cell-rule-select").add(new Option(`${ruleLabels[item.rule]} · ${number(item.scope_cells)}`, item.rule));
+    el("cell-rule-select").value = focusedRule || "";
     el("ws-selection-title").textContent = data.selection_active ? "Selected cells" : "All cells in scope";
     const stats = [[number(summary.selected_cells), "Cells"], [number(summary.selected_percent) + "%", "Of sample scope"], [number(summary.selected_retained), "Draft retained"], [number(summary.selected_excluded), "Draft excluded"], [number(summary.medians.total_counts), "Median counts"], [number(summary.medians.n_genes), "Median genes"], [number(summary.medians.pct_mt) + "%", "Median mitochondrial"]];
     if (summary.doublets) stats.push([number(summary.doublets.median_score), "Median doublet score"], [number(summary.doublets.predicted_cells), "Predicted doublets"], [number(summary.doublets.unassessed_cells), "Without a doublet call"]);
@@ -166,6 +175,14 @@ const QCWorkspace = (() => {
     if (commit) schedule();
   }
 
+  function applyDraft() {
+    if (loading) return;
+    const form = el("qc-settings"), drawer = el("filter-dialog");
+    if (!form.checkValidity()) { if (!drawer.open) drawer.showModal(); form.reportValidity(); return; }
+    if (drawer.open) drawer.close();
+    form.requestSubmit();
+  }
+
   function plotValue(value, axis) {
     return el("ws-log-" + axis).checked ? Math.log10(value + 1) : value;
   }
@@ -183,10 +200,11 @@ const QCWorkspace = (() => {
   function draw() {
     if (!data) return;
     const canvas = el("ws-canvas"), ratio = window.devicePixelRatio || 1;
+    const theme = SCTheme.colors();
     const width = Math.max(300, canvas.clientWidth), height = Math.max(320, canvas.clientHeight);
     canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio);
     const ctx = canvas.getContext("2d");
-    ctx.scale(ratio, ratio); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, width, height);
+    ctx.scale(ratio, ratio); ctx.fillStyle = theme.background; ctx.fillRect(0, 0, width, height);
     const left = 64, top = 24, right = width - 24, bottom = height - 56;
     const view = viewport || data.view;
     const sx = (x) => left + (x - view[0]) / (view[1] - view[0]) * (right - left);
@@ -197,8 +215,8 @@ const QCWorkspace = (() => {
     ctx.font = "12px system-ui"; ctx.textAlign = "right";
     for (let tick = 0; tick <= 5; tick++) {
       const x = view[0] + tick / 5 * (view[1] - view[0]), y = view[2] + tick / 5 * (view[3] - view[2]);
-      ctx.strokeStyle = "#edf0f5"; ctx.beginPath(); ctx.moveTo(sx(x), top); ctx.lineTo(sx(x), bottom); ctx.moveTo(left, sy(y)); ctx.lineTo(right, sy(y)); ctx.stroke();
-      ctx.fillStyle = "#53647b"; ctx.textAlign = "center"; ctx.fillText(number(x), sx(x), bottom + 20);
+      ctx.strokeStyle = theme.grid; ctx.beginPath(); ctx.moveTo(sx(x), top); ctx.lineTo(sx(x), bottom); ctx.moveTo(left, sy(y)); ctx.lineTo(right, sy(y)); ctx.stroke();
+      ctx.fillStyle = theme.muted; ctx.textAlign = "center"; ctx.fillText(number(x), sx(x), bottom + 20);
       ctx.textAlign = "right"; ctx.fillText(number(y), left - 9, sy(y) + 4);
     }
     ctx.save(); ctx.beginPath(); ctx.rect(left, top, right - left, bottom - top); ctx.clip();
@@ -207,14 +225,14 @@ const QCWorkspace = (() => {
       ctx.globalAlpha = 0.35 + 0.65 * Math.min(1, Math.log1p(tile.cells) / Math.log1p(peak));
       ctx.fillStyle = tile.color || pointColor(tile.value);
       ctx.fillRect(sx(tile.x0), sy(tile.y1), sx(tile.x1) - sx(tile.x0) + 0.5, sy(tile.y0) - sy(tile.y1) + 0.5);
-      if (data.selection_active && tile.selected) { ctx.globalAlpha = 1; ctx.strokeStyle = "#16233a"; ctx.strokeRect(sx(tile.x0), sy(tile.y1), sx(tile.x1) - sx(tile.x0), sy(tile.y0) - sy(tile.y1)); }
+      if (data.selection_active && tile.selected) { ctx.globalAlpha = 1; ctx.strokeStyle = theme.selection; ctx.strokeRect(sx(tile.x0), sy(tile.y1), sx(tile.x1) - sx(tile.x0), sy(tile.y0) - sy(tile.y1)); }
     }
     ctx.globalAlpha = 1;
     for (const point of data.points) {
       ctx.fillStyle = point.color || pointColor(point.value);
       ctx.globalAlpha = data.selection_active && !point.selected ? 0.2 : 0.8;
       ctx.beginPath(); ctx.arc(sx(point.x), sy(point.y), data.points.length > 4000 ? 2 : 3, 0, Math.PI * 2); ctx.fill();
-      if (data.selection_active && point.selected) { ctx.strokeStyle = "#172a45"; ctx.stroke(); }
+      if (data.selection_active && point.selected) { ctx.strokeStyle = theme.selection; ctx.stroke(); }
     }
     ctx.globalAlpha = 1;
     const samples = el("ws-sample").value ? [el("ws-sample").value] : Object.keys(data.thresholds);
@@ -229,10 +247,10 @@ const QCWorkspace = (() => {
         const pixel = axis === "x" ? sx(value) : sy(value);
         if (pixel < (axis === "x" ? left : top) || pixel > (axis === "x" ? right : bottom)) continue;
         geometry.lines.push({axis, rule, pixel});
-        ctx.strokeStyle = "#b97718"; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]); ctx.beginPath();
+        ctx.strokeStyle = theme.threshold; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]); ctx.beginPath();
         if (axis === "x") { ctx.moveTo(pixel, top); ctx.lineTo(pixel, bottom); }
         else { ctx.moveTo(left, pixel); ctx.lineTo(right, pixel); }
-        ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = "#83520a"; ctx.font = "10px system-ui";
+        ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = theme.threshold; ctx.font = "10px system-ui";
         const upper = axis === "x" && rule.startsWith("max_");
         ctx.textAlign = upper ? "right" : "left";
         ctx.fillText(`${el("ws-sample").value ? "" : sample + ": "}${ruleLabels[rule]} ${number(bound)}`, axis === "x" ? pixel + (upper ? -4 : 4) : left + 6, axis === "x" ? top + 15 : pixel - 5);
@@ -241,10 +259,10 @@ const QCWorkspace = (() => {
     const shape = gesture?.mode === "rectangle" ? rectangle(gesture.start, gesture.last).map(([x, y]) => [geometry.dx(x), geometry.dy(y)]) : gesture?.mode === "lasso" ? gesture.path.map(([x, y]) => [geometry.dx(x), geometry.dy(y)]) : polygon;
     if (shape.length) {
       ctx.beginPath(); shape.forEach(([x, y], index) => index ? ctx.lineTo(sx(x), sy(y)) : ctx.moveTo(sx(x), sy(y))); ctx.closePath();
-      ctx.fillStyle = "#2563eb18"; ctx.fill(); ctx.strokeStyle = "#2563eb"; ctx.setLineDash([4, 3]); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = theme.selectionFill; ctx.fill(); ctx.strokeStyle = theme.selection; ctx.setLineDash([4, 3]); ctx.stroke(); ctx.setLineDash([]);
     }
-    ctx.restore(); ctx.lineWidth = 1; ctx.strokeStyle = "#a4afbf"; ctx.strokeRect(left, top, right - left, bottom - top);
-    ctx.fillStyle = "#34445e"; ctx.textAlign = "center";
+    ctx.restore(); ctx.lineWidth = 1; ctx.strokeStyle = theme.border; ctx.strokeRect(left, top, right - left, bottom - top);
+    ctx.fillStyle = theme.text; ctx.textAlign = "center";
     ctx.fillText((el("ws-log-x").checked ? "log10(" : "") + labels[el("ws-x").value] + (el("ws-log-x").checked ? " + 1)" : ""), (left + right) / 2, height - 12);
     ctx.save(); ctx.translate(16, (top + bottom) / 2); ctx.rotate(-Math.PI / 2);
     ctx.fillText((el("ws-log-y").checked ? "log10(" : "") + labels[el("ws-y").value] + (el("ws-log-y").checked ? " + 1)" : ""), 0, 0); ctx.restore();
@@ -321,12 +339,13 @@ const QCWorkspace = (() => {
     for (const id of ["ws-sample", "ws-x", "ws-y", "ws-log-x", "ws-log-y"]) el(id).addEventListener("change", () => { invalidateSelection(); el("ws-bounds").dataset.sample = "pending"; schedule(true); });
     for (const id of ["ws-color", "ws-display"]) el(id).addEventListener("change", () => schedule());
     el("qc-settings").addEventListener("change", (event) => { dirty = true; if (["doublet-mode", "doublet-batch", "doublet-rate"].includes(event.target.id) && el("ws-color").value === "doublet_score") el("ws-color").value = "retention"; cancelGenes("Draft changed; calculate again for the current settings."); schedule(); });
-    el("cell-rule-picker").addEventListener("click", (event) => { const button = event.target.closest("[data-focus-rule]"); if (button) focusRule(button.dataset.focusRule === focusedRule ? null : button.dataset.focusRule); });
+    el("cell-rule-select").addEventListener("change", () => focusRule(el("cell-rule-select").value || null));
     el("rule-only").addEventListener("change", () => focusRule(focusedRule, el("rule-only").checked));
     el("ws-clear-selection").addEventListener("click", () => { invalidateSelection(); schedule(); });
     el("ws-reset-draft").addEventListener("click", () => { overrides = structuredClone(run.request.sample_overrides || {}); fillThresholdSettings(run.request); dirty = false; cancelGenes(""); schedule(); });
     el("ws-inherit-bounds").addEventListener("click", () => { const sample = el("ws-sample").value; if (sample) { delete overrides[sample]; dirty = true; cancelGenes(""); schedule(); } });
-    el("ws-apply").addEventListener("click", () => { if (!loading && el("qc-settings").reportValidity()) el("qc-settings").requestSubmit(); });
+    el("ws-apply").addEventListener("click", applyDraft);
+    el("drawer-apply").addEventListener("click", applyDraft);
     el("ws-compare-genes").addEventListener("click", compareGenes);
     el("ws-cancel-genes").addEventListener("click", () => { cancelGenes(); el("ws-compare-genes").disabled = loading || !data?.selection_active; });
     el("ws-zoom-in").addEventListener("click", () => zoom(0.7));
@@ -346,13 +365,14 @@ const QCWorkspace = (() => {
       const width = source.width / ratio, height = source.height / ratio;
       const legends = data.legend.length ? data.legend.map((item) => ({...item, text: item.label})) : [{text: `${el("ws-color").value === "gene" ? "Raw expression" : "Doublet score"}: ${number(data.color_range[0])} (pale) to ${number(data.color_range[1])} (blue); grey = unassessed.`}];
       output.width = source.width; output.height = source.height + (102 + legends.length * 19) * ratio;
-      const context = output.getContext("2d"); context.scale(ratio, ratio); context.fillStyle = "white"; context.fillRect(0, 0, width, output.height / ratio);
-      context.fillStyle = "#24334a"; context.font = "12px system-ui";
+      const theme = SCTheme.colors();
+      const context = output.getContext("2d"); context.scale(ratio, ratio); context.fillStyle = theme.background; context.fillRect(0, 0, width, output.height / ratio);
+      context.fillStyle = theme.text; context.font = "12px system-ui";
       context.fillText(`QC draft · ${el("ws-sample").value || "All samples"} · ${el("ws-color").selectedOptions[0].textContent}${el("ws-color").value === "gene" ? " [" + gene.id + "]" : ""}`, 12, 20, width - 24);
       context.drawImage(source, 0, 32, width, height);
       context.fillText(`Run ${run.id} · selected ${number(data.summary.selected_cells)} / ${number(data.summary.scope_cells)} · draft excluded ${number(data.summary.scope_cells - data.summary.scope_retained)}`, 12, height + 50, width - 24);
       context.fillText(`${data.density ? "Aggregated density" : data.sampled ? "Sampled points" : "Individual cells"} · ${number(data.visible_cells)} visible cells · selection summaries use all matching cells.`, 12, height + 69, width - 24);
-      legends.forEach((item, index) => { if (item.color) { context.fillStyle = item.color; context.fillRect(12, height + 80 + index * 19, 10, 10); } context.fillStyle = "#24334a"; context.fillText(item.text, item.color ? 28 : 12, height + 90 + index * 19, width - 40); });
+      legends.forEach((item, index) => { if (item.color) { context.fillStyle = item.color; context.fillRect(12, height + 80 + index * 19, 10, 10); } context.fillStyle = theme.text; context.fillText(item.text, item.color ? 28 : 12, height + 90 + index * 19, width - 40); });
       if (data.legend_note) context.fillText(data.legend_note, 12, height + 90 + legends.length * 19, width - 24);
       const link = document.createElement("a"); link.download = `qc-cells-${run.id.slice(0, 8)}.png`; link.href = output.toDataURL("image/png"); link.click();
     });
@@ -425,6 +445,7 @@ const QCWorkspace = (() => {
     if (!initialized) initialize();
     if (first) overrides = structuredClone(run.request.sample_overrides || {});
     el("ws-apply").disabled = loading || !valid || !data || ["running", "pause_requested", "cancelling"].includes(run.status);
+    el("drawer-apply").disabled = el("ws-apply").disabled || !dirty;
     if (!report) return;
     checkpoint = run.completed.join("|");
     const previous = el("ws-sample").value;
@@ -453,5 +474,6 @@ const QCWorkspace = (() => {
   }
 
   document.addEventListener("qc-view-change", () => { requestAnimationFrame(() => { draw(); if (data) renderLinkedPlots(); }); });
+  document.addEventListener("sc-theme-change", () => requestAnimationFrame(draw));
   return {update, settings, selectGene, focusRule};
 })();

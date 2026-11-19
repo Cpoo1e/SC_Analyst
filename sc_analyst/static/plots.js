@@ -9,6 +9,9 @@ const QCPlots = (() => {
   const mounted = new Set();
   const views = new WeakMap();
   let resizeTimer = null;
+  if (typeof document !== "undefined") document.addEventListener("sc-theme-change", () => {
+    for (const plot of mounted) if (plot.card.isConnected) plot.schedule();
+  });
   if (typeof window !== "undefined") window.addEventListener("resize", () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
@@ -97,6 +100,7 @@ const QCPlots = (() => {
     }
 
     function redraw() {
+      const theme = SCTheme.colors();
       const expanded = document.fullscreenElement === card || card.closest(".plot-dialog");
       width = Math.max(320, surface.clientWidth || 640);
       height = expanded ? Math.max(280, surface.clientHeight || 500) : Math.max(270, Math.min(400, width * .56));
@@ -113,11 +117,11 @@ const QCPlots = (() => {
       };
       for (const value of ticks(...view.x)) {
         const x = sx(value);
-        axes += `<line x1="${x}" x2="${x}" y1="${pad.top}" y2="${pad.top + plotHeight}" stroke="#e8edf3"/><text x="${x}" y="${pad.top + plotHeight + 23}" text-anchor="middle">${escape(labelX(value))}</text>`;
+        axes += `<line x1="${x}" x2="${x}" y1="${pad.top}" y2="${pad.top + plotHeight}" stroke="${theme.grid}"/><text x="${x}" y="${pad.top + plotHeight + 23}" text-anchor="middle">${escape(labelX(value))}</text>`;
       }
       for (const value of ticks(...view.y)) {
         const y = sy(value);
-        axes += `<line x1="${pad.left}" x2="${pad.left + plotWidth}" y1="${y}" y2="${y}" stroke="#e8edf3"/><text x="${pad.left - 12}" y="${y + 4}" text-anchor="end">${escape(labelY(value))}</text>`;
+        axes += `<line x1="${pad.left}" x2="${pad.left + plotWidth}" y1="${y}" y2="${y}" stroke="${theme.grid}"/><text x="${pad.left - 12}" y="${y + 4}" text-anchor="end">${escape(labelY(value))}</text>`;
       }
       if (spec.type === "histogram") {
         for (let seriesIndex = 0; seriesIndex < spec.series.length; seriesIndex++) {
@@ -133,7 +137,7 @@ const QCPlots = (() => {
           }
         }
         for (const limit of spec.limits || []) if (limit.value !== null && limit.value !== undefined) {
-          marks += `<line x1="${sx(limit.value)}" x2="${sx(limit.value)}" y1="${pad.top}" y2="${pad.top + plotHeight}" stroke="#d97706" stroke-width="2" stroke-dasharray="6 4"/><text x="${sx(limit.value) + 6}" y="${pad.top + 14}" fill="#a85c04">${escape(limit.label)} ${escape(number(limit.value))}</text>`;
+          marks += `<line x1="${sx(limit.value)}" x2="${sx(limit.value)}" y1="${pad.top}" y2="${pad.top + plotHeight}" stroke="${theme.threshold}" stroke-width="2" stroke-dasharray="6 4"/><text x="${sx(limit.value) + 6}" y="${pad.top + 14}" fill="${theme.threshold}">${escape(limit.label)} ${escape(number(limit.value))}</text>`;
         }
       } else if (spec.type === "density") {
         const peak = spec.colorMax ?? Math.max(...spec.values.flat(), 0);
@@ -148,7 +152,7 @@ const QCPlots = (() => {
         marks += `<polyline points="${spec.points.map((point) => `${sx(point.x)},${sy(point.y)}`).join(" ")}" fill="none" stroke="#2563eb" stroke-width="2.3"/>`;
         for (const point of spec.points) marks += mark(`<circle cx="${sx(point.x)}" cy="${sy(point.y)}" r="5" fill="#2563eb" fill-opacity=".04" stroke="none"/>`, point.label || `${spec.xLabel}: ${number(point.x)}\n${spec.yLabel}: ${number(point.y)}`);
       }
-      svg.innerHTML = `<title>${escape(spec.title)}</title><desc>${escape(spec.caption || "")}</desc><defs><clipPath id="${id}"><rect x="${pad.left}" y="${pad.top}" width="${plotWidth}" height="${plotHeight}"/></clipPath></defs><rect width="${width}" height="${height}" fill="#fff"/><g font-family="system-ui,sans-serif" font-size="11" fill="#66758b">${axes}<path d="M${pad.left} ${pad.top}V${pad.top + plotHeight}H${pad.left + plotWidth}" fill="none" stroke="#c5cfdb"/><text x="${pad.left + plotWidth / 2}" y="${height - 10}" text-anchor="middle" fill="#34445b" font-size="12">${escape(spec.xLabel)}</text><text transform="translate(18 ${pad.top + plotHeight / 2}) rotate(-90)" text-anchor="middle" fill="#34445b" font-size="12">${escape(spec.yLabel)}</text><g clip-path="url(#${id})">${marks}</g></g>`;
+      svg.innerHTML = `<title>${escape(spec.title)}</title><desc>${escape(spec.caption || "")}</desc><defs><clipPath id="${id}"><rect x="${pad.left}" y="${pad.top}" width="${plotWidth}" height="${plotHeight}"/></clipPath></defs><rect width="${width}" height="${height}" fill="${theme.background}"/><g font-family="system-ui,sans-serif" font-size="11" fill="${theme.muted}">${axes}<path d="M${pad.left} ${pad.top}V${pad.top + plotHeight}H${pad.left + plotWidth}" fill="none" stroke="${theme.border}"/><text x="${pad.left + plotWidth / 2}" y="${height - 10}" text-anchor="middle" fill="${theme.text}" font-size="12">${escape(spec.xLabel)}</text><text transform="translate(18 ${pad.top + plotHeight / 2}) rotate(-90)" text-anchor="middle" fill="${theme.text}" font-size="12">${escape(spec.yLabel)}</text><g clip-path="url(#${id})">${marks}</g></g>`;
     }
 
     function schedule() {
@@ -169,9 +173,10 @@ const QCPlots = (() => {
     button("Zoom out", "−", () => zoom(1 / 1.6));
     button("Reset view", "Reset", reset);
     button("Download current view as SVG", "SVG ↓", () => {
+      const theme = SCTheme.colors();
       const copy = svg.cloneNode(true); copy.setAttribute("xmlns", "http://www.w3.org/2000/svg"); copy.removeAttribute("tabindex");
       copy.setAttribute("viewBox", `0 0 ${width} ${height + 90}`);
-      let key = `<rect x="0" y="${height}" width="${width}" height="90" fill="white"/><g font-family="system-ui,sans-serif" font-size="12" fill="#34445b"><text x="${pad.left}" y="${height + 22}">${escape(spec.title)}</text>`;
+      let key = `<rect x="0" y="${height}" width="${width}" height="90" fill="${theme.background}"/><g font-family="system-ui,sans-serif" font-size="12" fill="${theme.text}"><text x="${pad.left}" y="${height + 22}">${escape(spec.title)}</text>`;
       const legendColumns = Math.max(1, Math.floor((width - pad.left - pad.right) / 210));
       if (spec.series) key += spec.series.map((series, index) => ({series, index})).filter(({index}) => !hidden.has(index)).map(({series, index}, position) => `<rect x="${pad.left + position % legendColumns * 210}" y="${height + 38 + Math.floor(position / legendColumns) * 18}" width="12" height="12" fill="${series.color || colors[index]}"/><text x="${pad.left + 20 + position % legendColumns * 210}" y="${height + 49 + Math.floor(position / legendColumns) * 18}">${escape(series.name)}</text>`).join("");
       if (spec.type === "density") {

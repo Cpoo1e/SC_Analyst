@@ -41,7 +41,7 @@ test("overview rule impact never mixes counts from other samples", () => {
 
 test("view navigation switches accessible panels and resolves old section links", () => {
   const fields = {};
-  const element = () => ({hidden: false, tabIndex: -1, attributes: {}, parentElement: null, setAttribute(name, value) { this.attributes[name] = value; }, scrollIntoView() {}});
+  const element = () => ({hidden: false, open: false, tabIndex: -1, attributes: {}, parentElement: null, setAttribute(name, value) { this.attributes[name] = value; }, scrollIntoView() {}, showModal() { this.open = true; }, close() { this.open = false; }});
   const context = vm.createContext({$: (id) => fields[id] ||= element(), document: {addEventListener() {}, dispatchEvent() {}}, window: {dispatchEvent() {}}, Event: class {}, location: {hash: ""}, history: {pushState() {}}, requestAnimationFrame: (callback) => callback()});
   new vm.Script(source).runInContext(context);
   const review = vm.runInContext("QCReview", context);
@@ -53,4 +53,9 @@ test("view navigation switches accessible panels and resolves old section links"
   review.show("methods");
   assert.equal(fields["sample-context"].hidden, true);
   assert.equal(fields["view-gene-qc"].hidden, true);
+  review.show("cell-qc", "filter-settings");
+  assert.equal(fields["filter-dialog"].open, true);
+  assert.equal(fields["view-title"].textContent, "Cell quality");
+  review.show("overview");
+  assert.equal(fields["filter-dialog"].open, false);
 });
