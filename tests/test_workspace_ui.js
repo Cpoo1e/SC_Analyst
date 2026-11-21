@@ -65,3 +65,37 @@ test("a compact workspace keeps pending doublet coverage visible", async () => {
   assert.equal(fields["ws-status"].textContent, "Preview excludes pending doublet analysis.");
   assert.equal(context.valid, true);
 });
+
+function exclusionSummary(selectionActive, dirty = false) {
+  const source = fs.readFileSync(path.join(__dirname, "..", "sc_analyst", "static", "workspace.js"), "utf8");
+  const fields = {}, tables = [];
+  const context = vm.createContext({
+    data: {selection_active: selectionActive, summary: {scope_cells: 100, rules: [
+      {rule: "min_genes", scope_cells: 40, unique_cells: 30, cells: 2},
+      {rule: "max_pct_mt", scope_cells: 20, unique_cells: 10, cells: 1}
+    ]}}, dirty, ruleLabels: {min_genes: "Minimum genes", max_pct_mt: "Maximum mitochondrial %"}, number: String,
+    el: (id) => fields[id] ||= {value: "sample_a"},
+    table: (columns, rows) => { tables.push(JSON.parse(JSON.stringify({columns, rows}))); return "Rendered table"; }
+  });
+  const start = source.indexOf("  function renderExclusions()");
+  const end = source.indexOf("\n  function focusRule", start);
+  new vm.Script(source.slice(start, end)).runInContext(context);
+  context.renderExclusions();
+  return {fields, tables};
+}
+
+test("one exclusion table shows full-scope failures and unique failures without duplicate selected counts", () => {
+  const {fields, tables} = exclusionSummary(false);
+  assert.equal(tables.length, 1);
+  assert.deepEqual(tables[0].columns, ["Rule", "Cells failing", "Failing this rule alone"]);
+  assert.deepEqual(tables[0].rows, [["Minimum genes", "40", "30"], ["Maximum mitochondrial %", "20", "10"]]);
+  assert.match(fields["ws-exclusion-basis"].textContent, /Current filters · sample_a · 100 cells/);
+});
+
+test("draft exclusions keep selected failures distinct from totals across the full scope", () => {
+  const {fields, tables} = exclusionSummary(true, true);
+  assert.equal(tables[0].columns.at(-1), "Selected cells failing");
+  assert.deepEqual(tables[0].rows[0], ["Minimum genes", "40", "30", "2"]);
+  assert.deepEqual(tables[0].rows[1], ["Maximum mitochondrial %", "20", "10", "1"]);
+  assert.match(fields["ws-exclusion-basis"].textContent, /Draft filters/);
+});

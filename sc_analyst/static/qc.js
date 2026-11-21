@@ -6,7 +6,6 @@ const number = (value) => value === null || value === undefined ? "—" : Number
 const percent = (part, whole) => part === null || part === undefined || !whole ? "—" : number(100 * part / whole) + "%";
 const empty = (text) => `<p class="empty-state">${escapeHtml(text)}</p>`;
 const names = {n_genes: "Detected genes / cell", total_counts: "Counts / cell", pct_mt: "Mitochondrial %", pct_ribo: "Ribosomal %", pct_hb: "Haemoglobin %"};
-const ruleNames = {min_genes: "Low detected-gene count", max_genes: "High detected-gene count", min_counts: "Low total count", max_counts: "High total count", max_pct_mt: "High mitochondrial fraction", min_cells_per_gene: "Low gene prevalence", doublet: "Predicted doublet"};
 const stages = {import: "Import counts", metrics: "QC metrics", doublets: "Doublet scoring", plan: "Build QC rules", preview: "Filtering preview", export: "Export results"};
 const runId = location.pathname.split("/").filter(Boolean).at(-1);
 let run = null;
@@ -263,7 +262,6 @@ function renderDecisions() {
   const rules = report.thresholds || [];
   if (!rules.length) {
     $("thresholds-report").innerHTML = empty("Thresholds have not been resolved yet. If paused after metrics, continue to threshold decisions above.");
-    $("reason-summary").innerHTML = empty("Cell exclusion counts will appear after the filtering preview.");
     return;
   }
   const cards = rules.map((rule) => {
@@ -275,14 +273,13 @@ function renderDecisions() {
     return `<article class="threshold-decision"><h3>${escapeHtml(rule.sample)} · ${escapeHtml(rule.label)}</h3><div class="source">${escapeHtml(rule.source)} · ${escapeHtml(rule.method || "not recorded")} · ${escapeHtml(rule.parameter)} ${threshold}</div><p>${escapeHtml(rule.rationale)}</p><div class="evidence">${impact}</div>${percentile}${evidence}${missing}</article>`;
   });
   $("thresholds-report").innerHTML = '<div class="threshold-cards">' + cards.join("") + "</div>";
-  $("reason-summary").innerHTML = report.filtered ? table(["Sample", "Criterion", "Cells failing", "% of sample", "Only this criterion"], rules.filter((rule) => rule.parameter !== "min_cells_per_gene").map((rule) => [rule.sample, rule.label, number(rule.failed_cells), percent(rule.failed_cells, rule.sample_cells), number(rule.unique_failures)])) : empty("Exclusion counts become available after previewing filters.");
 }
 
 function renderDoublets() {
   const result = report?.doublets;
   $("doublet-charts").replaceChildren();
   if (!result || result.mode === "off") {
-    $("doublet-summary").innerHTML = empty(run.request.doublets?.mode && run.request.doublets.mode !== "off" ? "Doublet analysis is selected and has not completed yet." : "Doublet analysis is Off. Enable Score only or Remove predicted doublets under Filter settings and create a revision.");
+    $("doublet-summary").innerHTML = empty(run.request.doublets?.mode && run.request.doublets.mode !== "off" ? "Doublet analysis is selected and has not completed yet." : "Doublet analysis is Off. Enable Score only or Remove predicted doublets under Edit filters and create a revision.");
     return;
   }
   $("doublet-summary").innerHTML = `<p class="hint">${escapeHtml(result.basis)} Mode: ${escapeHtml(result.mode)}. Expected rate: ${number(result.expected_rate)} · grouping column: ${escapeHtml(result.batch_key)}.</p>` + table(["Library", "Input cells", "Scored cells", "Threshold", "Threshold source", "Predicted doublets", "Without a call"], Object.entries(result.groups).map(([group, row]) => [group, number(row.input_cells), number(row.scored_cells), number(row.threshold), row.threshold_source, number(row.predicted_doublets), number(row.unassessed_cells)])) + result.warnings.map((warning) => `<p class="warning">${escapeHtml(warning)}</p>`).join("");
@@ -303,7 +300,7 @@ function renderReport() {
   if (!run.qc_engine_version) $("warnings").innerHTML += '<p class="warning">Legacy run: any recorded model explanations are unverified. Review all filtering modes when creating a revision; unset Auto choices become Off.</p>';
   if (!report) {
     $("stats").innerHTML = empty("No metrics checkpoint yet. This page will update as the analysis progresses.");
-    for (const id of ["thresholds-report", "metric-charts", "reason-summary", "gene-groups", "annotation-summary", "coverage"]) $(id).innerHTML = empty("Available after the corresponding QC checkpoint.");
+    for (const id of ["thresholds-report", "metric-charts", "gene-groups", "annotation-summary", "coverage"]) $(id).innerHTML = empty("Available after the corresponding QC checkpoint.");
     QCReview.render(run, report);
     return;
   }
@@ -326,7 +323,6 @@ function renderReport() {
   renderDoublets();
   QCWorkspace.update(run, report);
   QCReview.render(run, report);
-  $("reason-combinations").innerHTML = report.filtered ? table(["Failed criteria (exact combination)", "Removed cells"], report.reason_combinations.map((item) => [item.reasons.split(";").map((key) => ruleNames[key] || key).join(" + "), number(item.cells)])) : empty("Filtering has not run yet.");
   $("gene-groups").innerHTML = table(["Symbol group", "Input genes", "Retained genes", "Removed genes", "Input counts", "% input counts", "Final counts"], report.gene_categories.map((group) => [group.label, number(group.before), number(group.retained), number(group.removed), number(group.input_counts), percent(group.input_counts, totals.input_counts), number(group.final_counts)]));
   mountHistogram($("gene-prevalence"), report.gene_prevalence, "Cells detecting each gene", null, null, {yLabel: "Genes"});
   if (!report.filtered) $("removed-genes").innerHTML = empty("Removed genes will be listed after the filtering preview.");

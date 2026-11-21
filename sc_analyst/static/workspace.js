@@ -88,9 +88,7 @@ const QCWorkspace = (() => {
     const stats = [[number(summary.selected_cells), "Cells"], [number(summary.selected_percent) + "%", "Of sample scope"], [number(summary.selected_retained), "Draft retained"], [number(summary.selected_excluded), "Draft excluded"], [number(summary.medians.total_counts), "Median counts"], [number(summary.medians.n_genes), "Median genes"], [number(summary.medians.pct_mt) + "%", "Median mitochondrial"]];
     if (summary.doublets) stats.push([number(summary.doublets.median_score), "Median doublet score"], [number(summary.doublets.predicted_cells), "Predicted doublets"], [number(summary.doublets.unassessed_cells), "Without a doublet call"]);
     el("ws-summary").innerHTML = '<div class="stats selection-stats">' + stats.map(([value, label]) => `<div class="stat"><strong>${escapeHtml(value)}</strong><span>${escapeHtml(label)}</span></div>`).join("") + `</div><p class="hint">Draft retention across scope: ${number(summary.scope_retained)} / ${number(summary.scope_cells)} cells. Rules can overlap.</p>`;
-    el("ws-failures").innerHTML = table(["Rule", "Selected cells failing"], summary.rules.map((item) => [ruleLabels[item.rule] || item.rule, number(item.cells)]));
-    el("ws-labels").innerHTML = table(["Sample", "Selected cells"], summary.samples.map((item) => [item.sample, number(item.cells)])) + table(["Metadata", "Label", "Selected cells"], summary.annotations.map((item) => [item.column, item.label, number(item.cells)]));
-    if (summary.annotation_groups_truncated.length) el("ws-labels").innerHTML += `<p class="hint">${escapeHtml(summary.annotation_groups_truncated.join(", "))}: showing the 30 largest labels; remaining labels are grouped with their exact combined cell count.</p>`;
+    renderExclusions();
     const warnings = [...data.warnings, ...(data.doublets.warnings || [])];
     for (const name of new Set([el("ws-x").value, el("ws-y").value])) if (metricAvailability[name] === false || name === "pct_mt" && !data.mt_available) warnings.push(`${labels[name]} is unavailable: no matching genes were identified. Stored zeros do not establish biological absence.`);
     el("ws-warnings").innerHTML = warnings.map((text) => `<p class="warning">${escapeHtml(text)}</p>`).join("");
@@ -102,6 +100,15 @@ const QCWorkspace = (() => {
     el("ws-draft-note").textContent = `${dirty ? "Unsaved threshold changes. " : ""}Sample overrides: ${Object.keys(overrides).join(", ") || "none"}. Apply creates a revision and pauses before export.`;
     syncBounds();
     draw();
+  }
+
+  function renderExclusions() {
+    const summary = data.summary;
+    const columns = ["Rule", "Cells failing", "Failing this rule alone"];
+    if (data.selection_active) columns.push("Selected cells failing");
+    const rows = summary.rules.map((item) => [ruleLabels[item.rule] || item.rule, number(item.scope_cells), number(item.unique_cells), ...(data.selection_active ? [number(item.cells)] : [])]);
+    el("ws-failures").innerHTML = table(columns, rows);
+    el("ws-exclusion-basis").textContent = `${dirty ? "Draft" : "Current"} filters · ${el("ws-sample").value || "all samples"} · ${number(summary.scope_cells)} cells. Counts use the full scope; rules can overlap.`;
   }
 
   function focusRule(rule, alone = false) {
