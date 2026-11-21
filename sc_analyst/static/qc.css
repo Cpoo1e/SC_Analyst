@@ -42,7 +42,6 @@
 .section-disclosure { border-top:1px solid var(--border); margin:24px 0 0; }
 .section-disclosure>summary { font-size:13px; padding:16px 0; }
 .section-disclosure .panel { border:0; padding:12px 0; background:transparent; }
-#cell-workspace { border:0; padding:0; background:transparent; }
 .rule-picker { display:flex; align-items:center; gap:10px; font-size:12px; font-weight:400; color:var(--muted); }
 .rule-picker select { margin:0; width:auto; min-width:180px; padding:8px 30px 8px 10px; font-size:12px; }
 .rule-focus { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:12px 0 20px; color:var(--muted); font-size:11px; }
@@ -79,11 +78,13 @@
 .draft-retention .retention-label { font-size:11px; }
 .workspace-plot-footer { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:8px 16px; }
 .chart-display { font-size:10px; color:var(--muted); }
-#selection-inspector .section-heading { margin-top:24px; }
+#selection-inspector .section-heading { margin-top:0; }
 #selection-inspector .section-heading h3 { margin:0; }
 #ws-status { margin:0 0 16px; }
 #ws-status:empty { display:none; }
-.qc-review-section { margin:32px 0 0; padding-top:24px; border-top:1px solid var(--border); min-width:0; }
+.qc-disclosure { margin:0; border-top:1px solid var(--border); min-width:0; scroll-margin-top:84px; }
+.qc-disclosure>summary { padding:18px 0; font-size:14px; font-weight:550; }
+.qc-section-body { padding:0 0 24px; }
 .selection-stats { grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
 .selection-stats .stat { padding:12px; }
 .selection-stats strong { font-size:20px; }
@@ -92,7 +93,6 @@
 #draft-actions button { padding:8px 12px; font-size:12px; }
 .linked-qc { background:var(--surface); }
 .linked-qc-header { position:relative; min-height:36px; margin-bottom:22px; }
-.linked-qc-header h2 { padding:8px 140px 0 0; }
 .overview-distribution { margin-top:32px; min-width:0; }
 .overview-distribution .section-heading { align-items:center; }
 .metric-picker { display:flex; align-items:center; gap:10px; color:var(--muted); font-size:12px; }

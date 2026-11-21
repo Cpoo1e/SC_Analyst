@@ -3,7 +3,7 @@
 const QCReview = (() => {
   const views = ["overview", "cell-qc", "gene-qc", "samples", "methods"];
   const titles = {overview: ["Overview", "Saved quality-control results."], "cell-qc": ["Cell quality", "Explore the effect of your filters."], "gene-qc": ["Gene quality", "Inspect expression and gene filtering."], samples: ["Samples", "Compare retention and supplied metadata."], methods: ["Methods & export", "Review the recorded analysis and download results."]};
-  const sections = {"cell-workspace": "cell-qc", distributions: "cell-qc", "doublet-results": "cell-qc", removals: "cell-qc", "filter-settings": "cell-qc", "gene-inspector": "gene-qc", genes: "gene-qc", annotations: "samples", decisions: "methods", records: "methods", provenance: "methods", scope: "methods", adviser: "methods"};
+  const sections = {"cell-workspace": "cell-qc", distributions: "cell-qc", "distribution-statistics": "cell-qc", "selection-inspector": "cell-qc", "doublet-results": "cell-qc", removals: "cell-qc", "filter-settings": "cell-qc", "gene-inspector": "gene-qc", genes: "gene-qc", annotations: "samples", decisions: "methods", records: "methods", provenance: "methods", scope: "methods", adviser: "methods"};
   let currentRun = null, currentReport = null, comparisonVersion = 0, initialized = false, sampleSynced = false;
 
   function show(name, section = null, updateHash = true) {
@@ -26,7 +26,7 @@ const QCReview = (() => {
     } else if (section) {
       const target = $(section);
       if (target) {
-        for (let ancestor = target.parentElement; ancestor; ancestor = ancestor.parentElement) if (ancestor.tagName === "DETAILS") ancestor.open = true;
+        for (let ancestor = target; ancestor; ancestor = ancestor.parentElement) if (ancestor.tagName === "DETAILS") ancestor.open = true;
         requestAnimationFrame(() => target.scrollIntoView({block: "start"}));
       }
     }

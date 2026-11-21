@@ -58,6 +58,13 @@ test("view navigation switches accessible panels and resolves old section links"
   assert.equal(fields["view-title"].textContent, "Cell quality");
   review.show("overview");
   assert.equal(fields["filter-dialog"].open, false);
+  fields.distributions = {...element(), tagName: "DETAILS"};
+  review.show("distributions", "distributions");
+  assert.equal(fields.distributions.open, true);
+  assert.equal(fields["view-cell-qc"].hidden, false);
+  fields["distribution-statistics"] = {...element(), tagName: "DETAILS"};
+  review.show("distribution-statistics", "distribution-statistics");
+  assert.equal(fields["distribution-statistics"].open, true);
 });
 
 function overviewDistribution(report, metric = "total_counts", sample = "a") {

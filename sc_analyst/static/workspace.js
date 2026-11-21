@@ -72,7 +72,7 @@ const QCWorkspace = (() => {
   function render() {
     const summary = data.summary;
     el("draft-retention").innerHTML = `<span class="retention-label">${dirty ? "Draft filters" : "Current filters"}</span><strong>${number(summary.scope_retained)} <small>/ ${number(summary.scope_cells)} retained</small></strong><span>${number(summary.scope_cells - summary.scope_retained)} excluded</span>`;
-    el("selection-summary").textContent = data.selection_active ? `Inspect selection · ${number(summary.selected_cells)} cells` : "Inspect cells";
+    el("selection-summary").textContent = data.selection_active ? `Inspect cells · ${number(summary.selected_cells)} selected` : "Inspect cells";
     el("draft-actions").hidden = !dirty;
     el("ws-basis").textContent = data.basis;
     el("ws-scatter-title").textContent = `${labels[el("ws-y").value]} vs ${labels[el("ws-x").value]}`;
@@ -104,16 +104,17 @@ const QCWorkspace = (() => {
 
   function renderExclusions() {
     const summary = data.summary;
-    const columns = ["Rule", "Cells failing", "Failing this rule alone"];
-    if (data.selection_active) columns.push("Selected cells failing");
-    const rows = summary.rules.map((item) => [ruleLabels[item.rule] || item.rule, number(item.scope_cells), number(item.unique_cells), ...(data.selection_active ? [number(item.cells)] : [])]);
+    const count = (value, total) => `${number(value)} (${total ? number(100 * value / total) + "%" : "—"})`;
+    const columns = ["Rule", "Cells failing (% of scope)", "Failing this rule alone (% of scope)"];
+    if (data.selection_active) columns.push("Selected cells failing (% of selection)");
+    const rows = summary.rules.map((item) => [ruleLabels[item.rule] || item.rule, count(item.scope_cells, summary.scope_cells), count(item.unique_cells, summary.scope_cells), ...(data.selection_active ? [count(item.cells, summary.selected_cells)] : [])]);
     el("ws-failures").innerHTML = table(columns, rows);
-    el("ws-exclusion-basis").textContent = `${dirty ? "Draft" : "Current"} filters · ${el("ws-sample").value || "all samples"} · ${number(summary.scope_cells)} cells. Counts use the full scope; rules can overlap.`;
+    el("ws-exclusion-basis").textContent = `${dirty ? "Draft" : "Current"} filters · ${el("ws-sample").value || "all samples"} · ${number(summary.scope_cells)} cells. Percentages use the full scope.${data.selection_active ? " The selected column uses selected cells." : ""} Rules can overlap.`;
   }
 
   function focusRule(rule, alone = false) {
     focusedRule = rule; onlyRule = Boolean(rule && alone); polygon = []; cellId = null;
-    if (rule) el("selection-inspector").open = true;
+    if (rule) for (const id of ["selection-inspector", "cell-workspace", "removals"]) el(id).open = true;
     el("rule-only").checked = onlyRule;
     schedule();
   }

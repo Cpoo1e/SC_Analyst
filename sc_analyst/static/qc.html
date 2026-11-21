@@ -36,11 +36,11 @@
       </section>
     </section>
     <section id="view-cell-qc" role="tabpanel" aria-labelledby="tab-cell-qc" hidden>
-      <section id="cell-workspace" class="panel">
-        <div class="cell-summary-bar"><div id="draft-retention" class="draft-retention" aria-live="polite"></div><div id="draft-actions" class="actions" hidden><button id="ws-apply" type="button" class="primary" disabled>Apply filters</button><button id="ws-reset-draft" type="button">Discard changes</button></div></div>
+      <div class="cell-summary-bar"><div id="draft-retention" class="draft-retention" aria-live="polite"></div><div id="draft-actions" class="actions" hidden><button id="ws-apply" type="button" class="primary" disabled>Apply filters</button><button id="ws-reset-draft" type="button">Discard changes</button></div></div>
         <p id="ws-status" class="hint" role="status">Available after QC metrics.</p><div id="ws-warnings"></div>
-        <section id="linked-qc" class="linked-qc" aria-labelledby="linked-qc-title">
-          <header class="linked-qc-header"><div><h2 id="linked-qc-title">Explore cells</h2></div><details id="plot-settings" class="plot-options"><summary>Plot settings</summary><div class="plot-settings-panel"><div class="fields workspace-controls">
+      <details id="selection-inspector" class="qc-disclosure"><summary id="selection-summary">Inspect cells</summary><div class="qc-section-body"><div class="section-heading"><h3 id="ws-selection-title">Cells in scope</h3><button id="ws-clear-selection" type="button">Clear selection</button></div><div id="ws-summary"></div></div></details>
+      <details id="cell-workspace" class="qc-disclosure" open><summary id="linked-qc-title">Explore cells</summary><div class="qc-section-body"><section id="linked-qc" class="linked-qc" aria-labelledby="linked-qc-title">
+          <header class="linked-qc-header"><details id="plot-settings" class="plot-options"><summary>Plot settings</summary><div class="plot-settings-panel"><div class="fields workspace-controls">
 
         <label>X-axis<select id="ws-x"><option value="total_counts">Total counts</option><option value="n_genes">Detected genes</option><option value="pct_mt">Mitochondrial %</option><option value="pct_ribo">Ribosomal %</option><option value="pct_hb">Haemoglobin %</option></select></label>
         <label>Y-axis<select id="ws-y"><option value="n_genes">Detected genes</option><option value="pct_mt">Mitochondrial %</option><option value="total_counts">Total counts</option><option value="pct_ribo">Ribosomal %</option><option value="pct_hb">Haemoglobin %</option></select></label>
@@ -55,22 +55,22 @@
           <div id="ws-tooltip" class="workspace-tooltip" hidden></div><div class="workspace-plot-footer"><div id="ws-legend" class="workspace-legend"></div><span id="ws-display-summary" class="chart-display"></span></div>
         </div>
           <details class="plot-details"><summary>About this plot</summary><p id="ws-display-note" class="hint"></p><p id="ws-basis" class="hint"></p></details>
-        </section>
-      </section>
-      <section id="removals" class="qc-review-section" aria-labelledby="exclusion-title"><div class="section-heading"><h2 id="exclusion-title">Cell exclusions</h2></div><p id="ws-exclusion-basis" class="hint">Available after QC metrics. Rule totals can overlap.</p>
-        <label class="rule-picker">Highlight rule<select id="cell-rule-select" aria-label="Inspect a filtering rule"><option value="">All cells</option></select></label><div class="rule-focus"><p id="rule-impact" role="status">Choose a rule to highlight affected cells.</p><label id="rule-only-label" class="check" hidden><input id="rule-only" type="checkbox"> Only cells failing this rule alone</label></div>
-        <div id="ws-failures"></div>
-        <details id="selection-inspector" class="section-disclosure"><summary id="selection-summary">Inspect cells</summary><div class="section-heading"><h3 id="ws-selection-title">Cells in scope</h3><button id="ws-clear-selection" type="button">Clear selection</button></div><div id="ws-summary"></div></details>
-      </section>
-      <section id="distributions" class="qc-review-section">
-      <div class="section-heading"><div><h2>Distributions</h2></div></div>
+        </section></div></details>
+      <details id="distributions" class="qc-disclosure"><summary>Distributions</summary><div class="qc-section-body">
+
       <p id="after-basis" class="hint"></p>
       <div class="plot-key"><span class="key-input">All input cells</span><span class="key-retained">Retained cells</span><span class="key-threshold">Filtering bounds</span></div>
       <div id="metric-charts" class="diagnostic-charts"></div>
-      <details><summary>Distribution statistics</summary><div id="metric-summary"></div></details>
+
       <div class="diagnostic-charts"><div id="complexity"></div><div id="ranked-counts"></div></div>
-    </section>
-      <section id="doublet-results" class="qc-review-section"><div class="section-heading"><div><h2>Doublet results</h2></div></div><p class="section-description">Predictions require review. High counts alone are not a doublet diagnosis. Use Edit filters to configure scoring or removal.</p><div id="doublet-summary"></div><div id="doublet-charts" class="diagnostic-charts"></div></section>
+    </div></details>
+      <details id="distribution-statistics" class="qc-disclosure"><summary>Distribution statistics</summary><div class="qc-section-body"><p class="hint">Saved checkpoint statistics for the selected sample.</p><div id="metric-summary"></div></div></details>
+      <details id="doublet-results" class="qc-disclosure"><summary>Doublets</summary><div class="qc-section-body"><p class="section-description">Predictions require review. High counts alone are not a doublet diagnosis. Use Edit filters to configure scoring or removal.</p><div id="doublet-summary"></div><div id="doublet-charts" class="diagnostic-charts"></div></div></details>
+      <details id="removals" class="qc-disclosure"><summary id="exclusion-title">Cell exclusions</summary><div class="qc-section-body"><p id="ws-exclusion-basis" class="hint">Available after QC metrics. Rule totals can overlap.</p>
+        <label class="rule-picker">Highlight rule<select id="cell-rule-select" aria-label="Inspect a filtering rule"><option value="">All cells</option></select></label><div class="rule-focus"><p id="rule-impact" role="status">Choose a rule to highlight affected cells.</p><label id="rule-only-label" class="check" hidden><input id="rule-only" type="checkbox"> Only cells failing this rule alone</label></div>
+        <div id="ws-failures"></div>
+
+      </div></details>
     </section>
     <section id="view-gene-qc" role="tabpanel" aria-labelledby="tab-gene-qc" hidden>
       <div id="gene-summary-stats" class="stats overview-stats"></div>
