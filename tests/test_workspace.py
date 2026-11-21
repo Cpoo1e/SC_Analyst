@@ -60,6 +60,7 @@ class WorkspaceTests(unittest.TestCase):
         zoom = workspace_view(self.run, self.selection.model_copy(update={"viewport": (0., 5., 0., 3.)}))
         self.assertEqual(zoom["visible_cells"], 2)
         self.assertEqual(zoom["summary"], points["summary"])
+        self.assertEqual(zoom["distribution"], points["distribution"])
 
     def test_rule_selection_and_unique_failures_use_full_population(self) -> None:
         """Link rule highlighting and distributions without changing the filtering policy."""
@@ -72,14 +73,33 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual((rule["scope_cells"], rule["unique_cells"]), (2, 1))
         self.assertEqual(view["summary"]["scope_retained"], 0)
         self.assertEqual(sum(tile["selected"] for tile in view["tiles"]), 1)
-        self.assertEqual(view["metrics"]["total_counts"]["selected"]["n"], 1)
-        for name in ("total_counts", "n_genes", "pct_mt"):
-            metric = view["metrics"][name]
-            self.assertEqual(sum(metric["before"]["histogram"]["counts"]), 4)
-            self.assertEqual(sum(metric["after"]["histogram"]["counts"]), 0)
-            self.assertEqual(sum(metric["selected"]["histogram"]["counts"]), 1)
+        metric = view["distribution"]
+        self.assertEqual(metric["selected"]["n"], 1)
+        self.assertEqual(sum(metric["before"]["histogram"]["counts"]), 4)
+        self.assertEqual(sum(metric["after"]["histogram"]["counts"]), 0)
+        self.assertEqual(sum(metric["selected"]["histogram"]["counts"]), 1)
         with self.assertRaisesRegex(ValueError, "unavailable"):
             workspace_view(self.run, WorkspaceRequest(rule="doublet"))
+
+    def test_distribution_matches_shared_axis_and_sample_scope(self) -> None:
+        """Bin every scoped cell on the selected axis without changing raw metrics."""
+        original = (self.run / "metrics" / "cells.tsv").read_bytes()
+        for name in ("total_counts", "n_genes", "pct_mt", "pct_ribo", "pct_hb"):
+            for logged in (False, True):
+                with self.subTest(metric=name, log=logged):
+                    request = WorkspaceRequest(x=name, log_x=logged, sample="a", cell_id="001")
+                    view = workspace_view(self.run, request)
+                    metric = view["distribution"]
+                    values = self.cells.loc[self.cells["sample"].eq("a"), name].to_numpy(dtype=float)
+                    expected = np.log10(values + 1) if logged else values
+                    self.assertEqual((metric["metric"], metric["log"]), (name, logged))
+                    self.assertAlmostEqual(metric["before"]["quantiles"]["median"], float(np.median(expected)))
+                    self.assertEqual(sum(metric["before"]["histogram"]["counts"]), 2)
+                    self.assertEqual(sum(metric["after"]["histogram"]["counts"]), 1)
+                    self.assertEqual(sum(metric["selected"]["histogram"]["counts"]), 1)
+                    self.assertEqual(metric["before"]["histogram"]["edges"], metric["after"]["histogram"]["edges"])
+                    self.assertEqual(metric["before"]["histogram"]["edges"], metric["selected"]["histogram"]["edges"])
+        self.assertEqual((self.run / "metrics" / "cells.tsv").read_bytes(), original)
 
     def test_metadata_comparisons_use_saved_retention_and_exact_cell_ids(self) -> None:
         """Compare supplied conditions without substituting unsaved draft thresholds."""

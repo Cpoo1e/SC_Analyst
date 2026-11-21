@@ -52,12 +52,12 @@ The sidebar links to five QC views. Collapse it with the header button; on narro
 | View | Contents |
 | --- | --- |
 | Overview | Saved sample retention, leading rule failures and what was not assessed |
-| Cell QC | Three linked QC distributions, cell plot, draft filters and doublet results |
+| Cell QC | Linked histogram and cell plot, shared settings, draft filters and doublet results |
 | Gene QC | Gene search, expression, prevalence, abundant genes and gene-filter effects |
 | Samples | Saved sample retention, input QC medians and supplied donor/condition comparisons |
 | Methods & export | Rationale, warnings, exact parameters, records and downloads |
 
-In **Cell QC**, total counts, detected genes and mitochondrial percentage have a permanent row above the cell plot. These interactive distributions compare input, draft-retained and selected cells using original metrics; they update with filter edits and selections. **Edit filters** opens the sample/global filter drawer; **Apply filters** creates a revision. **Inspect cells** groups rule highlighting and selection summaries. **Additional diagnostics** contains saved checkpoint distributions, doublet results and exclusion reports. Axes, colour and display settings open below the cell plot. Overview counts describe saved results; active-run controls and warnings remain visible.
+In **Cell QC**, one histogram and one cell scatter/density plot share the **Explore cells** section. **Plot settings** controls their shared X-axis metric and log scale; Y-axis, colour and density settings apply to the scatter plot. The histogram compares all input, draft-retained and selected cells across the full sample scope, independently of zoom or display sampling. Sample, filter and selection changes update both figures. Each figure has its own zoom and fullscreen controls; narrow screens stack them. **Edit filters** opens threshold editing; **Apply filters** creates a revision. **Inspect cells** contains rule highlighting and selection summaries. **Additional diagnostics** retains saved distributions, doublet results and exclusions.
 
 The sidebar's **Dark mode** toggle initially follows the operating system, then remembers an explicit light/dark choice in this browser. Sidebar collapse is also remembered. Charts redraw without resetting their view; SVG/PNG downloads follow the selected theme.
 
@@ -106,4 +106,4 @@ Use the [10x PBMC3K filtered matrix](https://cf.10xgenomics.com/samples/cell/pbm
 
 At design checkpoint `a17d979`, **69 Python tests, 34 JavaScript unit tests and one real Chrome regression passed**. Coverage includes QC/doublet/export behavior, theme persistence, sidebar collapse, mobile keyboard/focus handling, direct history navigation, blank setup, revision links and unchanged saved settings after draft edits. Desktop/mobile screenshots are in ignored `results/gui-review`. The local image was rebuilt using cached dependencies. Biological accuracy and other browser engines remain unverified; the existing pagination-reader warning, in-memory scaling limits and floating dependency/image versions remain follow-up work.
 
-The later Cell QC changes update coverage for compact controls, three visible linked distributions, missing mitochondrial measurements, section links and pending-doublet notices; obsolete selection gene-comparison tests were removed with the feature. **These changes have not been run, built or browser-verified**, as instructed; the earlier results/screenshots describe `a17d979`.
+The later Cell QC changes update coverage for paired figures, shared metrics/log scales, full-scope histograms, unavailable measurements, section links and pending-doublet notices; obsolete selection gene-comparison tests were removed with the feature. **These changes have not been run, built or browser-verified**, as instructed; the earlier results/screenshots describe `a17d979`.

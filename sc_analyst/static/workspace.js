@@ -6,7 +6,7 @@ const QCWorkspace = (() => {
   const ruleLabels = {min_genes: "Minimum genes", max_genes: "Maximum genes", min_counts: "Minimum counts", max_counts: "Maximum counts", max_pct_mt: "Maximum mitochondrial %", doublet: "Predicted doublet"};
   const axisRules = {n_genes: ["min_genes", "max_genes"], total_counts: ["min_counts", "max_counts"], pct_mt: ["max_pct_mt"]};
   let run = null, data = null, overrides = {}, gene = null, viewport = null, polygon = [], cellId = null;
-  let focusedRule = null, onlyRule = false;
+  let focusedRule = null, onlyRule = false, metricAvailability = {};
   let version = 0, loading = false, initialized = false, timer = null, gesture = null, hovered = null, checkpoint = null;
   let controller = null, geometry = null, dirty = false, valid = false, sampleInitialized = false;
 
@@ -90,7 +90,7 @@ const QCWorkspace = (() => {
     el("ws-labels").innerHTML = table(["Sample", "Selected cells"], summary.samples.map((item) => [item.sample, number(item.cells)])) + table(["Metadata", "Label", "Selected cells"], summary.annotations.map((item) => [item.column, item.label, number(item.cells)]));
     if (summary.annotation_groups_truncated.length) el("ws-labels").innerHTML += `<p class="hint">${escapeHtml(summary.annotation_groups_truncated.join(", "))}: showing the 30 largest labels; remaining labels are grouped with their exact combined cell count.</p>`;
     const warnings = [...data.warnings, ...(data.doublets.warnings || [])];
-    if (!data.mt_available && [el("ws-x").value, el("ws-y").value].includes("pct_mt")) warnings.push("No mitochondrial genes matched. These mitochondrial percentages do not establish cell quality; check the matching prefix.");
+    for (const name of new Set([el("ws-x").value, el("ws-y").value])) if (metricAvailability[name] === false || name === "pct_mt" && !data.mt_available) warnings.push(`${labels[name]} is unavailable: no matching genes were identified. Stored zeros do not establish biological absence.`);
     el("ws-warnings").innerHTML = warnings.map((text) => `<p class="warning">${escapeHtml(text)}</p>`).join("");
     el("ws-display-note").textContent = data.density ? `Aggregated density: all ${number(data.visible_cells)} cells in this viewport contribute. Tile category colour shows the dominant category; hover for its share. Continuous colour is the mean of available values. Region selections use exact cell coordinates.` : data.sampled ? `Sampled display: ${number(data.drawn_points)} of ${number(data.visible_cells)} visible cells. Region selections and summaries still use every matching cell. Click selects only the clicked cell.` : `Individual cells: ${number(data.drawn_points)} visible points. Click a point or draw a region; zoom does not change the selection.`;
     el("ws-display-summary").textContent = data.density ? `Density · all ${number(data.visible_cells)} visible cells` : data.sampled ? `Sampled · ${number(data.drawn_points)} of ${number(data.visible_cells)} visible cells` : `${number(data.drawn_points)} individual cells`;
@@ -100,20 +100,24 @@ const QCWorkspace = (() => {
     el("ws-draft-note").textContent = `${dirty ? "Unsaved threshold changes. " : ""}Sample overrides: ${Object.keys(overrides).join(", ") || "none"}. Apply creates a revision and pauses before export.`;
     syncBounds();
     draw();
-    renderLinkedPlots();
+    renderLinkedPlot();
   }
 
-  function renderLinkedPlots() {
-    for (const [id, name] of [["ws-dist-counts", "total_counts"], ["ws-dist-genes", "n_genes"], ["ws-dist-mt", "pct_mt"]]) {
-      if (!data.mt_available && name === "pct_mt") { el(id).innerHTML = empty("Mitochondrial percentage is unavailable: no matching genes were identified."); continue; }
-      const item = data.metrics[name], before = item.before.histogram, after = item.after.histogram;
-      const series = [{name: "All input cells", counts: before.counts, color: "#c6d0d8"}, {name: "Draft retained", counts: after.counts, color: "#559896"}];
-      if (data.selection_active) series.push({name: "Highlighted cells", counts: item.selected.histogram.counts, color: "#c18b3f"});
-      const sample = el("ws-sample").value, bounds = sample ? data.thresholds[sample] : {};
-      const limits = (axisRules[name] || []).map((rule) => ({label: ruleLabels[rule], value: bounds[rule]}));
-      QCPlots.mount(el(id), {type: "histogram", title: labels[name], edges: before.edges, series, x: [Math.max(0, before.edges[0]), before.edges.at(-1)],
-        y: [0, Math.max(1, ...before.counts) * 1.06], xLabel: labels[name], yLabel: "Cells", limits});
-    }
+  function renderLinkedPlot() {
+    const item = data.distribution, name = item.metric;
+    const available = metricAvailability[name] ?? (name !== "pct_mt" || data.mt_available);
+    const host = el("ws-distribution");
+    if (!available) { host.innerHTML = empty(`${labels[name]} is unavailable: no matching genes were identified.`); return; }
+    const before = item.before.histogram, after = item.after.histogram;
+    const series = [{name: "All input cells", counts: before.counts, color: "#c6d0d8"}, {name: "Draft retained", counts: after.counts, color: "#559896"}];
+    if (data.selection_active) series.push({name: "Highlighted cells", counts: item.selected.histogram.counts, color: "#c18b3f"});
+    const sample = el("ws-sample").value, bounds = sample ? data.thresholds[sample] : {};
+    const limits = (axisRules[name] || []).map((rule) => ({label: ruleLabels[rule],
+      value: bounds[rule] == null ? null : item.log ? Math.log10(bounds[rule] + 1) : bounds[rule], displayValue: bounds[rule]}));
+    QCPlots.mount(host, {type: "histogram", title: labels[name] + " distribution", edges: before.edges, series,
+      x: [Math.max(0, before.edges[0]), before.edges.at(-1)], y: [0, Math.max(1, ...before.counts) * 1.06],
+      xLabel: item.log ? "log10(" + labels[name] + " + 1)" : labels[name], yLabel: "Cells", limits,
+      rangeFormat: item.log ? (left, right) => `${number(Math.max(0, 10 ** left - 1))} – ${number(Math.max(0, 10 ** right - 1))} (${labels[name]})` : null});
   }
 
   function focusRule(rule, alone = false) {
@@ -306,6 +310,9 @@ const QCWorkspace = (() => {
 
   function initialize() {
     initialized = true;
+    const plotSettings = el("plot-settings");
+    document.addEventListener("click", (event) => { if (plotSettings.open && !plotSettings.contains(event.target)) plotSettings.open = false; });
+    plotSettings.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.preventDefault(); plotSettings.open = false; plotSettings.querySelector("summary").focus(); } });
     for (const id of ["ws-sample", "ws-x", "ws-y", "ws-log-x", "ws-log-y"]) el(id).addEventListener("change", () => { invalidateSelection(); el("ws-bounds").dataset.sample = "pending"; schedule(true); });
     for (const id of ["ws-color", "ws-display"]) el(id).addEventListener("change", () => schedule());
     el("qc-settings").addEventListener("change", (event) => { dirty = true; if (["doublet-mode", "doublet-batch", "doublet-rate"].includes(event.target.id) && el("ws-color").value === "doublet_score") el("ws-color").value = "retention"; schedule(); });
@@ -415,6 +422,7 @@ const QCWorkspace = (() => {
     el("ws-apply").disabled = loading || !valid || !data || ["running", "pause_requested", "cancelling"].includes(run.status);
     el("drawer-apply").disabled = el("ws-apply").disabled || !dirty;
     if (!report) return;
+    metricAvailability = report.metric_availability || {};
     checkpoint = run.completed.join("|");
     const previous = el("ws-sample").value;
     el("ws-sample").replaceChildren(new Option("All samples", ""));
@@ -441,7 +449,7 @@ const QCWorkspace = (() => {
     if (el("ws-color").value === "gene") schedule();
   }
 
-  document.addEventListener("qc-view-change", () => { requestAnimationFrame(() => { draw(); if (data) renderLinkedPlots(); }); });
+  document.addEventListener("qc-view-change", () => { el("plot-settings").open = false; requestAnimationFrame(() => { draw(); if (data) renderLinkedPlot(); }); });
   document.addEventListener("sc-theme-change", () => requestAnimationFrame(draw));
   return {update, settings, selectGene, focusRule};
 })();

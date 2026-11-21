@@ -137,7 +137,7 @@ const QCPlots = (() => {
           }
         }
         for (const limit of spec.limits || []) if (limit.value !== null && limit.value !== undefined) {
-          marks += `<line x1="${sx(limit.value)}" x2="${sx(limit.value)}" y1="${pad.top}" y2="${pad.top + plotHeight}" stroke="${theme.threshold}" stroke-width="2" stroke-dasharray="6 4"/><text x="${sx(limit.value) + 6}" y="${pad.top + 14}" fill="${theme.threshold}">${escape(limit.label)} ${escape(number(limit.value))}</text>`;
+          marks += `<line x1="${sx(limit.value)}" x2="${sx(limit.value)}" y1="${pad.top}" y2="${pad.top + plotHeight}" stroke="${theme.threshold}" stroke-width="2" stroke-dasharray="6 4"/><text x="${sx(limit.value) + 6}" y="${pad.top + 14}" fill="${theme.threshold}">${escape(limit.label)} ${escape(number(limit.displayValue ?? limit.value))}</text>`;
         }
       } else if (spec.type === "density") {
         const peak = spec.colorMax ?? Math.max(...spec.values.flat(), 0);

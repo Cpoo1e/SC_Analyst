@@ -66,42 +66,63 @@ test("a compact workspace keeps pending doublet coverage visible", async () => {
   assert.equal(context.valid, true);
 });
 
-function linkedDistributions(mtAvailable = true) {
+function linkedDistribution({metric = "total_counts", log = false, available = true, bounds = {}} = {}) {
   const source = fs.readFileSync(path.join(__dirname, "..", "sc_analyst", "static", "workspace.js"), "utf8");
   const fields = {}, plots = [];
-  const histogram = {edges: [0, 1, 2], counts: [2, 3]};
-  const metrics = Object.fromEntries(["total_counts", "n_genes", "pct_mt"].map((name) => [name, {
-    before: {histogram, n: 5}, after: {histogram: {counts: [1, 1]}, n: 2}, selected: {histogram: {counts: [0, 1]}}
-  }]));
   const context = vm.createContext({
-    data: {metrics, mt_available: mtAvailable, selection_active: true, thresholds: {a: {min_counts: 1, max_counts: 9, min_genes: 2, max_genes: 8, max_pct_mt: 10}}},
-    labels: {total_counts: "Total counts", n_genes: "Detected genes", pct_mt: "Mitochondrial %"},
+    data: {distribution: {metric, log, before: {histogram: {edges: [0, 1, 2], counts: [2, 3]}},
+      after: {histogram: {counts: [1, 1]}}, selected: {histogram: {counts: [0, 1]}}},
+      mt_available: available, selection_active: true, thresholds: {a: {min_counts: 1, max_counts: 9, min_genes: 2, max_genes: 8, max_pct_mt: 10, ...bounds}}},
+    metricAvailability: {[metric]: available},
+    number: String,
+    labels: {total_counts: "Total counts", n_genes: "Detected genes", pct_mt: "Mitochondrial %", pct_ribo: "Ribosomal %", pct_hb: "Haemoglobin %"},
     ruleLabels: {min_counts: "Min counts", max_counts: "Max counts", min_genes: "Min genes", max_genes: "Max genes", max_pct_mt: "Max mt"},
     axisRules: {total_counts: ["min_counts", "max_counts"], n_genes: ["min_genes", "max_genes"], pct_mt: ["max_pct_mt"]},
     el: (id) => fields[id] ||= {id, value: "a"}, empty: (text) => text,
     QCPlots: {mount: (host, spec) => plots.push({id: host.id, spec})}
   });
-  const start = source.indexOf("  function renderLinkedPlots()");
+  const start = source.indexOf("  function renderLinkedPlot()");
   const end = source.indexOf("\n  function focusRule", start);
   new vm.Script(source.slice(start, end)).runInContext(context);
-  context.renderLinkedPlots();
+  context.renderLinkedPlot();
   return {plots, fields};
 }
 
-test("three primary distributions link input, draft and selected cells to their own bounds", () => {
-  const {plots} = linkedDistributions();
-  assert.deepEqual(plots.map(({id}) => id), ["ws-dist-counts", "ws-dist-genes", "ws-dist-mt"]);
-  for (const {spec} of plots) {
-    assert.equal(spec.series.length, 3);
-    assert.deepEqual(Array.from(spec.series[0].counts), [2, 3]);
-    assert.deepEqual(Array.from(spec.series[1].counts), [1, 1]);
-    assert.deepEqual(Array.from(spec.series[2].counts), [0, 1]);
-  }
-  assert.deepEqual(plots.map(({spec}) => Array.from(spec.limits, (limit) => limit.value)), [[1, 9], [2, 8], [10]]);
+test("one distribution links input, draft and highlighted cells to the shared metric", () => {
+  const {plots} = linkedDistribution();
+  assert.equal(plots.length, 1);
+  assert.equal(plots[0].id, "ws-distribution");
+  const {spec} = plots[0];
+  assert.deepEqual(Array.from(spec.series[0].counts), [2, 3]);
+  assert.deepEqual(Array.from(spec.series[1].counts), [1, 1]);
+  assert.deepEqual(Array.from(spec.series[2].counts), [0, 1]);
+  assert.deepEqual(Array.from(spec.limits, (limit) => limit.value), [1, 9]);
 });
 
-test("unavailable mitochondrial measurements show an explanation rather than a zero-valued plot", () => {
-  const {plots, fields} = linkedDistributions(false);
-  assert.equal(plots.length, 2);
-  assert.match(fields["ws-dist-mt"].innerHTML, /unavailable: no matching genes/);
+test("changing the shared metric replaces the histogram and its matching bounds", () => {
+  for (const [metric, title, limits] of [["n_genes", "Detected genes", 2], ["pct_mt", "Mitochondrial %", 1], ["pct_ribo", "Ribosomal %", 0], ["pct_hb", "Haemoglobin %", 0]]) {
+    const {spec} = linkedDistribution({metric}).plots[0];
+    assert.equal(spec.title, title + " distribution");
+    assert.equal(spec.xLabel, title);
+    assert.equal(spec.limits.length, limits);
+  }
+});
+
+test("histogram thresholds use the shared log scale and preserve zero and disabled bounds", () => {
+  const {spec} = linkedDistribution({log: true}).plots[0];
+  assert.equal(spec.xLabel, "log10(Total counts + 1)");
+  assert.deepEqual(Array.from(spec.edges), [0, 1, 2]);
+  assert.deepEqual(Array.from(spec.limits, (limit) => limit.value), [Math.log10(2), 1]);
+  assert.deepEqual(Array.from(spec.limits, (limit) => limit.displayValue), [1, 9]);
+  assert.equal(spec.rangeFormat(0, 1), "0 – 9 (Total counts)");
+  const disabled = linkedDistribution({log: true, bounds: {min_counts: 0, max_counts: null}}).plots[0].spec;
+  assert.deepEqual(Array.from(disabled.limits, (limit) => limit.value), [0, null]);
+});
+
+test("unavailable percentage metrics explain missing measurements without drawing zeros", () => {
+  for (const metric of ["pct_mt", "pct_ribo", "pct_hb"]) {
+    const {plots, fields} = linkedDistribution({metric, available: false});
+    assert.equal(plots.length, 0);
+    assert.match(fields["ws-distribution"].innerHTML, /unavailable: no matching genes/);
+  }
 });
