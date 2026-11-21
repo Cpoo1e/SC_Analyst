@@ -1,13 +1,11 @@
 """Serve the local browser interface and durable QC project API."""
 
-import asyncio
 import os
 import re
 from copy import deepcopy
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from threading import Event
 from typing import Any
 
 import pandas as pd
@@ -16,7 +14,6 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from starlette.concurrency import run_in_threadpool
 
 from sc_analyst.contracts import AdviceRequest, RunRequest, WorkspaceRequest, validate_code
 from sc_analyst.doublets import attach_doublets
@@ -26,7 +23,7 @@ from sc_analyst.runs import RunManager
 from sc_analyst.reporting import build_report, threshold_rows
 from sc_analyst.storage import STAGES, read_json
 from sc_analyst.worker import input_path, read_cells
-from sc_analyst.workspace import sample_comparison, selection_genes, workspace_view
+from sc_analyst.workspace import sample_comparison, workspace_view
 
 STATIC = Path(__file__).parent / "static"
 manager: RunManager | None = None
@@ -232,31 +229,6 @@ def qc_samples(run_id: str, group_by: str = "", sample: str = "") -> dict[str, A
     if "metrics" not in jobs().get(run_id)["completed"]:
         raise ValueError("Calculate QC metrics before comparing samples.")
     return sample_comparison(jobs().path(run_id), group_by, sample)
-
-
-@app.post("/api/runs/{run_id}/qc/workspace/genes")
-async def qc_selection_genes(run_id: str, selection: WorkspaceRequest, request: Request) -> dict[str, Any]:
-    """Compute exploratory detection summaries and stop between blocks after cancellation."""
-    if "metrics" not in jobs().get(run_id)["completed"]:
-        raise ValueError("Calculate QC metrics before comparing selected cells.")
-    cancelled = Event()
-    future = asyncio.create_task(run_in_threadpool(selection_genes, jobs().path(run_id), selection, cancelled))
-    try:
-        while True:
-            done, _ = await asyncio.wait({future}, timeout=0.2)
-            if done:
-                return future.result()
-            if await request.is_disconnected():
-                cancelled.set()
-                try:
-                    await future
-                except ValueError:
-                    pass
-                raise HTTPException(499, "Gene comparison cancelled.")
-    finally:
-        cancelled.set()
-        if not future.done():
-            future.cancel()
 
 
 @app.get("/api/runs/{run_id}/qc/gene")

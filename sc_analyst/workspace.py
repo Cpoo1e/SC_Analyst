@@ -2,7 +2,6 @@
 
 from functools import lru_cache
 from pathlib import Path
-from threading import Event
 from typing import Any
 
 import anndata as ad
@@ -254,66 +253,6 @@ def workspace_view(run: Path, request: WorkspaceRequest) -> dict[str, Any]:
             "warnings": population["policy"]["warnings"], "mt_available": bool(population["metrics"]["mt_genes"]),
             "selection_active": bool(request.polygon or request.cell_id is not None or request.rule is not None),
             "basis": "Original input QC metrics. Threshold drafts affect cell retention only; gene prevalence is evaluated when the revision runs. Selections and summaries include every matching cell, independent of display sampling, density bins or zoom."}
-
-
-def selection_genes(run: Path, request: WorkspaceRequest, cancelled: Event) -> dict[str, Any]:
-    """Compare exact gene detection with the unselected cells within each shared sample."""
-    if cancelled.is_set():
-        raise ValueError("Gene comparison cancelled.")
-    population = workspace_population(run, request)
-    cells, scope, selected = (population[key] for key in ("cells", "scope", "selected"))
-    if not request.polygon and request.cell_id is None and request.rule is None:
-        raise ValueError("Select a cell or draw a region before comparing gene detection.")
-    comparisons = []
-    comparable = np.zeros(len(cells), dtype=bool)
-    weights = np.zeros(len(cells), dtype=float)
-    for sample, frame in cells.loc[scope].groupby("sample", sort=True):
-        rows = cells.index.get_indexer(frame.index)
-        selected_rows, reference_rows = rows[selected[rows]], rows[~selected[rows]]
-        n_selected, n_reference = len(selected_rows), len(reference_rows)
-        if n_selected and n_reference:
-            comparable[rows] = True
-            weights[selected_rows], weights[reference_rows] = 1.0, -n_selected / n_reference
-            comparisons.append({"sample": str(sample), "selected_cells": n_selected, "reference_cells": n_reference})
-    if not comparisons:
-        raise ValueError("A comparison needs selected and unselected cells within at least one shared sample.")
-    data = ad.read_h5ad(run / "import" / "counts.h5ad", backed="r")
-    try:
-        positions = cells.index.get_indexer(data.obs_names)
-        if (positions < 0).any() or not cells.index.is_unique or len(cells) != data.n_obs:
-            raise ValueError("QC cell IDs do not match the imported matrix.")
-        effect = np.zeros(data.n_vars)
-        selected_detection = np.zeros(data.n_vars, dtype=np.int64)
-        reference_detection = np.zeros(data.n_vars, dtype=np.int64)
-        selected_total = sum(entry["selected_cells"] for entry in comparisons)
-        reference_total = sum(entry["reference_cells"] for entry in comparisons)
-        weights /= selected_total
-        for start in range(0, data.n_obs, 2048):
-            if cancelled.is_set():
-                raise ValueError("Gene comparison cancelled.")
-            indexes = positions[start:start + 2048]
-            group_rows = comparable[indexes]
-            if not group_rows.any():
-                continue
-            detected = sparse.csr_matrix(data.X[start:start + 2048]) > 0
-            selected_detection += np.asarray(detected[group_rows & selected[indexes]].sum(axis=0)).ravel().astype(np.int64)
-            reference_detection += np.asarray(detected[group_rows & ~selected[indexes]].sum(axis=0)).ravel().astype(np.int64)
-            effect += np.asarray(detected.T @ weights[indexes]).ravel()
-        details = [{**entry, "weight": entry["selected_cells"] / selected_total} for entry in comparisons]
-        ranked = np.lexsort((np.arange(data.n_vars), -selected_detection, -effect))
-        ranked = [int(index) for index in ranked if effect[index] > 1e-12 and selected_detection[index] > 0][:25]
-        symbols = data.var.get("gene_symbols", pd.Series(data.var_names, index=data.var_names)).astype(str)
-        genes = [{"gene_id": str(data.var_names[index]), "symbol": str(symbols.iloc[index]),
-                  "selected_detected": int(selected_detection[index]), "selected_cells": selected_total,
-                  "reference_detected": int(reference_detection[index]), "reference_cells": reference_total,
-                  "selected_percent": 100 * int(selected_detection[index]) / selected_total,
-                  "reference_percent": 100 * int(reference_detection[index]) / reference_total,
-                  "within_sample_difference_pp": 100 * float(effect[index])} for index in ranked]
-        return {"genes": genes, "comparisons": details, "selection_cells": int(selected.sum()),
-                "compared_selected_cells": selected_total, "compared_reference_cells": reference_total,
-                "basis": "Exploratory raw-count detection (>0), not differential-expression testing or inferred cell identities. Ranking uses selected-cell-weighted within-sample detection differences. Pooled percentages are descriptive and may differ from the weighted difference. Samples lacking either selected or reference cells are omitted. Every matching cell in comparable samples contributes; no plot subsampling is used."}
-    finally:
-        data.file.close()
 
 
 def sample_comparison(run: Path, group_by: str, sample: str) -> dict[str, Any]:

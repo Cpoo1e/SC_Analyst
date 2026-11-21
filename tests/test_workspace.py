@@ -1,10 +1,9 @@
-"""Exact selections, draft parity and exploratory within-sample gene summaries."""
+"""Exact selections, linked QC distributions and read-only draft previews."""
 
 import hashlib
 import tempfile
 import unittest
 from pathlib import Path
-from threading import Event
 from unittest.mock import Mock, patch
 
 import anndata as ad
@@ -17,7 +16,7 @@ from sc_analyst.contracts import QC_ENGINE_VERSION, RunRequest, Thresholds, Work
 from sc_analyst.qc import build_policy
 from sc_analyst.science import calculate_metrics, execute_filters
 from sc_analyst.storage import read_json, write_json
-from sc_analyst.workspace import polygon_mask, sample_comparison, selection_genes, workspace_population, workspace_view
+from sc_analyst.workspace import polygon_mask, sample_comparison, workspace_population, workspace_view
 
 
 class WorkspaceTests(unittest.TestCase):
@@ -74,9 +73,11 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(view["summary"]["scope_retained"], 0)
         self.assertEqual(sum(tile["selected"] for tile in view["tiles"]), 1)
         self.assertEqual(view["metrics"]["total_counts"]["selected"]["n"], 1)
-        self.assertEqual(sum(view["metrics"]["n_genes"]["before"]["histogram"]["counts"]), 4)
-        genes = selection_genes(self.run, WorkspaceRequest(rule="min_counts"), Event())
-        self.assertEqual(genes["compared_selected_cells"], 2)
+        for name in ("total_counts", "n_genes", "pct_mt"):
+            metric = view["metrics"][name]
+            self.assertEqual(sum(metric["before"]["histogram"]["counts"]), 4)
+            self.assertEqual(sum(metric["after"]["histogram"]["counts"]), 0)
+            self.assertEqual(sum(metric["selected"]["histogram"]["counts"]), 1)
         with self.assertRaisesRegex(ValueError, "unavailable"):
             workspace_view(self.run, WorkspaceRequest(rule="doublet"))
 
@@ -113,28 +114,6 @@ class WorkspaceTests(unittest.TestCase):
         for path, expected in before.items():
             self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), expected)
         self.assertEqual(set(before), {path for path in self.run.rglob("*") if path.is_file()})
-
-    def test_gene_detection_is_within_sample_and_keeps_exact_feature_ids(self) -> None:
-        """Compare all selected cells with same-sample references using original counts."""
-        result = selection_genes(self.run, self.selection, Event())
-        self.assertEqual(result["compared_selected_cells"], 2)
-        self.assertEqual(result["compared_reference_cells"], 2)
-        self.assertEqual([row["gene_id"] for row in result["genes"]], ["g02"])
-        gene = result["genes"][0]
-        self.assertEqual(gene["symbol"], "DUP")
-        self.assertEqual((gene["selected_detected"], gene["reference_detected"]), (2, 0))
-        self.assertEqual(gene["within_sample_difference_pp"], 100)
-        self.assertEqual([row["sample"] for row in result["comparisons"]], ["a", "b"])
-        cancelled = Event()
-        cancelled.set()
-        with self.assertRaisesRegex(ValueError, "cancelled"):
-            selection_genes(self.run, self.selection, cancelled)
-
-    def test_whole_sample_selection_cannot_masquerade_as_gene_enrichment(self) -> None:
-        """Require within-sample reference cells rather than comparing different samples."""
-        request = WorkspaceRequest(sample="a", x="total_counts", y="n_genes", log_x=False, polygon=[(0., 0.), (20., 0.), (20., 5.), (0., 5.)])
-        with self.assertRaisesRegex(ValueError, "shared sample"):
-            selection_genes(self.run, request, Event())
 
     def test_click_identity_annotations_and_gene_colours(self) -> None:
         """Preserve zero-prefixed cell IDs and include zero expression in tile means."""

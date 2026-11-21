@@ -86,6 +86,9 @@ test("QC views, linked drafts and responsive layout work in a real browser", {sk
     assert.equal(await evaluate("document.querySelector('#ws-status').textContent"), "");
     assert.ok(await evaluate("document.querySelector('#ws-canvas').getBoundingClientRect().top - document.querySelector('#ws-plot-card').getBoundingClientRect().top < 90"), "Plot controls push the chart too far down.");
     assert.match(await evaluate("document.querySelector('#ws-display-summary').textContent"), /individual cells|Density|Sampled/);
+    assert.equal(await evaluate("document.querySelector('#ws-compare-genes')"), null);
+    assert.ok(await evaluate("[...document.querySelectorAll('.linked-charts .interactive-plot')].every(plot => plot.getClientRects().length > 0 && !plot.closest('details'))"), "Primary distributions are hidden.");
+    assert.ok(await evaluate("document.querySelector('.primary-distributions').getBoundingClientRect().top < document.querySelector('#ws-plot-card').getBoundingClientRect().top"));
     await capture("cell-qc-saved");
     await evaluate("document.querySelector('.plot-options > summary').click()");
     assert.ok(await evaluate("document.querySelector('#ws-x').getClientRects().length > 0"));
@@ -97,8 +100,8 @@ test("QC views, linked drafts and responsive layout work in a real browser", {sk
     assert.equal(await evaluate("document.querySelector('#filter-dialog').open"), true);
     await waitFor("document.querySelector('#ws-bound-min_genes') && !document.querySelector('#ws-export').disabled");
     await capture("filters-desktop");
-    assert.equal(await evaluate("document.querySelectorAll('.linked-charts .interactive-plot').length"), 2);
-    assert.equal(await evaluate("document.querySelector('#linked-primary svg > rect').getAttribute('fill') === SCTheme.colors().background"), true);
+    assert.equal(await evaluate("document.querySelectorAll('.linked-charts .interactive-plot').length"), 3);
+    assert.equal(await evaluate("document.querySelector('#ws-dist-counts svg > rect').getAttribute('fill') === SCTheme.colors().background"), true);
     await evaluate("for (const id of ['ws-bound-min_genes', 'ws-bound-max_genes']) { document.getElementById(id).value = '0'; document.getElementById(id).dispatchEvent(new Event('change')); }");
     await waitFor("!document.querySelector('#ws-export').disabled && /^0\\s/.test(document.querySelector('#draft-retention strong').textContent)");
     await evaluate("document.querySelector('#close-filters').click(); document.querySelector('#cell-rule-select').value = 'max_genes'; document.querySelector('#cell-rule-select').dispatchEvent(new Event('change'))");
@@ -149,6 +152,7 @@ test("QC views, linked drafts and responsive layout work in a real browser", {sk
     await evaluate("document.querySelector('#toggle-navigation').click(); document.querySelector('#close-navigation').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))");
     assert.equal(await evaluate("document.activeElement.id"), "toggle-navigation");
     assert.ok(await evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "The mobile Cell QC view overflows horizontally.");
+    assert.ok(await evaluate("[...document.querySelectorAll('.linked-charts .interactive-plot')].every(plot => plot.getClientRects().length > 0)"));
     await capture("cell-qc-mobile");
     await call("Emulation.setDeviceMetricsOverride", {width: 1440, height: 1050, deviceScaleFactor: 1, mobile: false});
     await call("Page.navigate", {url: "http://127.0.0.1:8000/"});

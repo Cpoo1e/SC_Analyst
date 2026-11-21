@@ -8,7 +8,7 @@ const QCWorkspace = (() => {
   let run = null, data = null, overrides = {}, gene = null, viewport = null, polygon = [], cellId = null;
   let focusedRule = null, onlyRule = false;
   let version = 0, loading = false, initialized = false, timer = null, gesture = null, hovered = null, checkpoint = null;
-  let controller = null, geneController = null, geneVersion = 0, geometry = null, dirty = false, valid = false, sampleInitialized = false;
+  let controller = null, geometry = null, dirty = false, valid = false, sampleInitialized = false;
 
   function settings() { return {sample_overrides: structuredClone(overrides)}; }
 
@@ -18,20 +18,10 @@ const QCWorkspace = (() => {
       color: el("ws-color").value, gene_id: gene?.id || null, polygon, cell_id: cellId, viewport, display: el("ws-display").value, rule: focusedRule, rule_only: onlyRule};
   }
 
-  function cancelGenes(note = "Calculation cancelled.") {
-    geneVersion++;
-    if (geneController) geneController.abort();
-    geneController = null;
-    el("ws-cancel-genes").disabled = true;
-    el("ws-gene-status").textContent = note;
-    el("ws-selection-genes").replaceChildren();
-  }
-
   function invalidateSelection() {
     polygon = []; cellId = null;
     focusedRule = null; onlyRule = false;
     el("rule-only").checked = false;
-    cancelGenes("");
   }
 
   function schedule(resetView = false) {
@@ -41,7 +31,7 @@ const QCWorkspace = (() => {
     controller?.abort();
     loading = true;
     valid = false;
-    el("ws-apply").disabled = el("drawer-apply").disabled = el("ws-compare-genes").disabled = el("ws-export").disabled = true;
+    el("ws-apply").disabled = el("drawer-apply").disabled = el("ws-export").disabled = true;
     clearTimeout(timer);
     timer = setTimeout(load, 250);
   }
@@ -54,7 +44,7 @@ const QCWorkspace = (() => {
     valid = false;
     el("ws-status").textContent = "Calculating the draft and selection across all cells in scope…";
     el("drawer-status").textContent = "Updating preview…";
-    el("ws-apply").disabled = el("drawer-apply").disabled = el("ws-compare-genes").disabled = el("ws-export").disabled = true;
+    el("ws-apply").disabled = el("drawer-apply").disabled = el("ws-export").disabled = true;
     try {
       const response = await fetch(`/api/runs/${run.id}/qc/workspace`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(selectionRequest()), signal: controller.signal});
       const result = await response.json();
@@ -69,13 +59,12 @@ const QCWorkspace = (() => {
       el("ws-export").disabled = false;
       el("ws-apply").disabled = ["running", "pause_requested", "cancelling"].includes(run.status);
       el("drawer-apply").disabled = el("ws-apply").disabled || !dirty;
-      el("ws-compare-genes").disabled = !result.selection_active || !result.summary.selected_cells;
     } catch (error) {
       if (ownVersion === version && error.name !== "AbortError") {
         loading = false;
         el("ws-status").textContent = error.message;
         el("drawer-status").textContent = error.message;
-        el("ws-apply").disabled = el("drawer-apply").disabled = el("ws-compare-genes").disabled = el("ws-export").disabled = true;
+        el("ws-apply").disabled = el("drawer-apply").disabled = el("ws-export").disabled = true;
       }
     }
   }
@@ -115,9 +104,7 @@ const QCWorkspace = (() => {
   }
 
   function renderLinkedPlots() {
-    const metric = focusedRule?.includes("counts") ? "total_counts" : focusedRule?.includes("genes") ? "n_genes" : "pct_mt";
-    const secondary = metric === "n_genes" ? "total_counts" : "n_genes";
-    for (const [id, name] of [["linked-primary", metric], ["linked-secondary", secondary]]) {
+    for (const [id, name] of [["ws-dist-counts", "total_counts"], ["ws-dist-genes", "n_genes"], ["ws-dist-mt", "pct_mt"]]) {
       if (!data.mt_available && name === "pct_mt") { el(id).innerHTML = empty("Mitochondrial percentage is unavailable: no matching genes were identified."); continue; }
       const item = data.metrics[name], before = item.before.histogram, after = item.after.histogram;
       const series = [{name: "All input cells", counts: before.counts, color: "#c6d0d8"}, {name: "Draft retained", counts: after.counts, color: "#559896"}];
@@ -125,8 +112,7 @@ const QCWorkspace = (() => {
       const sample = el("ws-sample").value, bounds = sample ? data.thresholds[sample] : {};
       const limits = (axisRules[name] || []).map((rule) => ({label: ruleLabels[rule], value: bounds[rule]}));
       QCPlots.mount(el(id), {type: "histogram", title: labels[name], edges: before.edges, series, x: [Math.max(0, before.edges[0]), before.edges.at(-1)],
-        y: [0, Math.max(1, ...before.counts) * 1.06], xLabel: labels[name], yLabel: "Cells", limits,
-        caption: `Draft cell filtering · original input metrics · ${number(item.after.n)} / ${number(item.before.n)} retained. Gene filtering is evaluated in the saved revision.`});
+        y: [0, Math.max(1, ...before.counts) * 1.06], xLabel: labels[name], yLabel: "Cells", limits});
     }
   }
 
@@ -134,7 +120,7 @@ const QCWorkspace = (() => {
     focusedRule = rule; onlyRule = Boolean(rule && alone); polygon = []; cellId = null;
     if (rule) el("selection-inspector").open = true;
     el("rule-only").checked = onlyRule;
-    cancelGenes(""); schedule();
+    schedule();
   }
 
   function syncBounds() {
@@ -173,7 +159,7 @@ const QCWorkspace = (() => {
     overrides[sample] ||= {};
     overrides[sample][rule] = value;
     dirty = true;
-    cancelGenes("Selection changed; calculate again for the current draft.");
+
     if (commit) schedule();
   }
 
@@ -318,40 +304,18 @@ const QCWorkspace = (() => {
     tip.hidden = !tip.textContent;
   }
 
-  async function compareGenes() {
-    cancelGenes("");
-    const ownVersion = geneVersion;
-    geneController = new AbortController();
-    el("ws-cancel-genes").disabled = false; el("ws-compare-genes").disabled = true;
-    el("ws-gene-status").textContent = "Comparing all selected and reference cells within shared samples…";
-    try {
-      const response = await fetch(`/api/runs/${run.id}/qc/workspace/genes`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(selectionRequest()), signal: geneController.signal});
-      const result = await response.json();
-      if (ownVersion !== geneVersion) return;
-      if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : JSON.stringify(result.detail));
-      el("ws-selection-genes").innerHTML = table(["Gene ID", "Symbol", "Selected detection", "Reference detection", "Within-sample difference (pp)"], result.genes.map((item) => [{gene: item.gene_id, text: item.gene_id}, item.symbol, `${number(item.selected_detected)} / ${number(item.selected_cells)} (${number(item.selected_percent)}%)`, `${number(item.reference_detected)} / ${number(item.reference_cells)} (${number(item.reference_percent)}%)`, number(item.within_sample_difference_pp)])) + table(["Compared sample", "Selected", "Reference", "Weight"], result.comparisons.map((item) => [item.sample, number(item.selected_cells), number(item.reference_cells), number(item.weight)]));
-      el("ws-gene-status").textContent = `${number(result.compared_selected_cells)} of ${number(result.selection_cells)} selected cells had within-sample reference cells. ${result.basis}`;
-    } catch (error) {
-      if (ownVersion === geneVersion && error.name !== "AbortError") el("ws-gene-status").textContent = error.message;
-    } finally {
-      if (ownVersion === geneVersion) { geneController = null; el("ws-cancel-genes").disabled = true; el("ws-compare-genes").disabled = loading || !data?.selection_active; }
-    }
-  }
-
   function initialize() {
     initialized = true;
     for (const id of ["ws-sample", "ws-x", "ws-y", "ws-log-x", "ws-log-y"]) el(id).addEventListener("change", () => { invalidateSelection(); el("ws-bounds").dataset.sample = "pending"; schedule(true); });
     for (const id of ["ws-color", "ws-display"]) el(id).addEventListener("change", () => schedule());
-    el("qc-settings").addEventListener("change", (event) => { dirty = true; if (["doublet-mode", "doublet-batch", "doublet-rate"].includes(event.target.id) && el("ws-color").value === "doublet_score") el("ws-color").value = "retention"; cancelGenes("Draft changed; calculate again for the current settings."); schedule(); });
+    el("qc-settings").addEventListener("change", (event) => { dirty = true; if (["doublet-mode", "doublet-batch", "doublet-rate"].includes(event.target.id) && el("ws-color").value === "doublet_score") el("ws-color").value = "retention"; schedule(); });
     el("cell-rule-select").addEventListener("change", () => focusRule(el("cell-rule-select").value || null));
     el("rule-only").addEventListener("change", () => focusRule(focusedRule, el("rule-only").checked));
     el("ws-clear-selection").addEventListener("click", () => { invalidateSelection(); schedule(); });
-    el("ws-reset-draft").addEventListener("click", () => { overrides = structuredClone(run.request.sample_overrides || {}); fillThresholdSettings(run.request); dirty = false; cancelGenes(""); schedule(); });
-    el("ws-inherit-bounds").addEventListener("click", () => { const sample = el("ws-sample").value; if (sample) { delete overrides[sample]; dirty = true; cancelGenes(""); schedule(); } });
+    el("ws-reset-draft").addEventListener("click", () => { overrides = structuredClone(run.request.sample_overrides || {}); fillThresholdSettings(run.request); dirty = false; schedule(); });
+    el("ws-inherit-bounds").addEventListener("click", () => { const sample = el("ws-sample").value; if (sample) { delete overrides[sample]; dirty = true; schedule(); } });
     el("ws-apply").addEventListener("click", applyDraft);
     el("drawer-apply").addEventListener("click", applyDraft);
-    el("ws-compare-genes").addEventListener("click", compareGenes);
-    el("ws-cancel-genes").addEventListener("click", () => { cancelGenes(); el("ws-compare-genes").disabled = loading || !data?.selection_active; });
     el("ws-zoom-in").addEventListener("click", () => zoom(0.7));
     el("ws-zoom-out").addEventListener("click", () => zoom(1 / 0.7));
     el("ws-reset-view").addEventListener("click", () => schedule(true));
@@ -432,9 +396,9 @@ const QCWorkspace = (() => {
       const current = gesture; gesture = null;
       if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
       const distance = Math.hypot(current.last[0] - current.start[0], current.last[1] - current.start[1]);
-      if (current.mode === "pan" && distance < 4 && current.point) { polygon = []; cellId = current.point.id; cancelGenes(""); }
-      else if (current.mode === "rectangle" && distance > 4) { polygon = rectangle(current.start, current.last).map(([x, y]) => [geometry.dx(x), geometry.dy(y)]); cellId = null; cancelGenes(""); }
-      else if (current.mode === "lasso" && current.path.length >= 3) { polygon = current.path.map(([x, y]) => [geometry.dx(x), geometry.dy(y)]); cellId = null; cancelGenes(""); }
+      if (current.mode === "pan" && distance < 4 && current.point) { polygon = []; cellId = current.point.id; }
+      else if (current.mode === "rectangle" && distance > 4) { polygon = rectangle(current.start, current.last).map(([x, y]) => [geometry.dx(x), geometry.dy(y)]); cellId = null; }
+      else if (current.mode === "lasso" && current.path.length >= 3) { polygon = current.path.map(([x, y]) => [geometry.dx(x), geometry.dy(y)]); cellId = null; }
       schedule();
     });
     canvas.addEventListener("pointercancel", () => { gesture = null; draw(); schedule(); });
@@ -467,7 +431,7 @@ const QCWorkspace = (() => {
       if (option.value === "doublet_score") option.disabled = !run.completed.includes("doublets") || run.request.doublets?.mode === "off";
       if (option.value === "gene") option.disabled = !gene;
     }
-    if (changed) { cancelGenes(""); schedule(); }
+    if (changed) schedule();
   }
 
   function selectGene(nextGene) {

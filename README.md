@@ -52,19 +52,19 @@ The sidebar links to five QC views. Collapse it with the header button; on narro
 | View | Contents |
 | --- | --- |
 | Overview | Saved sample retention, leading rule failures and what was not assessed |
-| Cell QC | Primary cell plot, optional related distributions, draft filters and doublet results |
+| Cell QC | Three linked QC distributions, cell plot, draft filters and doublet results |
 | Gene QC | Gene search, expression, prevalence, abundant genes and gene-filter effects |
 | Samples | Saved sample retention, input QC medians and supplied donor/condition comparisons |
 | Methods & export | Rationale, warnings, exact parameters, records and downloads |
 
-In **Cell QC**, one toolbar sits above the plot and one retention line shows the current/draft filters. **Edit filters** opens the sample/global filter drawer; **Apply filters** creates a revision. **Inspect cells** groups rule highlighting, selection summaries and exploratory gene results. **Additional diagnostics** contains distributions, doublet results and exclusion reports. Axes, colour and display settings open below the plot. Overview counts describe saved results; active-run controls and warnings remain visible.
+In **Cell QC**, total counts, detected genes and mitochondrial percentage have a permanent row above the cell plot. These interactive distributions compare input, draft-retained and selected cells using original metrics; they update with filter edits and selections. **Edit filters** opens the sample/global filter drawer; **Apply filters** creates a revision. **Inspect cells** groups rule highlighting and selection summaries. **Additional diagnostics** contains saved checkpoint distributions, doublet results and exclusion reports. Axes, colour and display settings open below the cell plot. Overview counts describe saved results; active-run controls and warnings remain visible.
 
 The sidebar's **Dark mode** toggle initially follows the operating system, then remembers an explicit light/dark choice in this browser. Sidebar collapse is also remembered. Charts redraw without resetting their view; SVG/PNG downloads follow the selected theme.
 
 
 The **Cell QC** workspace connects cell scatter/density plots, retained/excluded colours, sample/metadata/gene/doublet colours and exact click/rectangle/lasso selections. Choose a sample to drag its existing threshold lines or edit bounds; **Apply filters** saves the draft and pauses before export. Blank disables that sample's bound; **Inherit global rules** restores inheritance. Zoom, pan, fullscreen and PNG download affect the view. Large views automatically aggregate; point mode displays at most 12,000 sampled points. Selection summaries always use every matching cell, including cells outside the zoomed view.
 
-The selection panel reports QC medians, overlapping failures, samples and supplied labels. Request a cancellable gene summary to compare raw-count detection with unselected cells within shared samples. Ranking uses selected-cell-weighted within-sample differences; samples without both populations are omitted. These are exploratory summaries, not differential-expression tests or inferred cell identities.
+The selection panel reports QC medians, overlapping failures, samples and supplied labels. Gene QC provides exact gene search, expression inspection and colouring the cell plot by a chosen gene.
 
 **Optional doublets:** open **Cell QC → Edit filters → Global rules & doublets**, then choose **Off** (default), **Score only**, or **Remove predicted doublets**. [Scanpy Scrublet](https://scanpy.readthedocs.io/en/1.11.x/api/generated/scanpy.pp.scrublet.html) runs on original counts separately per capture/library metadata group. Use `sample` only if it identifies independent capture libraries. The expected rate starts at an editable 0.05; a blank threshold uses the simulated-score minimum when identifiable. Scoring adds time and always pauses for review. Inspect observed/simulated distributions, thresholds, coverage and warnings. Failed/unscored cells have an explicit unresolved status and are not removed by the doublet rule. Doublet removal precedes retained-cell gene prevalence. Changing only removal mode/threshold reuses compatible scores; changing grouping/rate reruns scoring.
 
@@ -98,7 +98,7 @@ Compose directs [Numba's compiled cache](https://numba.readthedocs.io/en/stable/
 
 `docker compose stop` stops the default services; use `docker compose --profile assistant stop` to include optional Ollama. Ordinary `down` retains volumes; **`down -v` deletes saved analyses and models**. Back up host inputs and named volumes separately.
 
-There is no artificial cell-count cap or runtime limit. Import/filtering and optional doublet scoring currently load matrices into RAM; CSV/TSV import is dense. Workspace metrics are held in RAM; gene comparisons read sparse row blocks. This milestone does not implement FASTQ processing, ambient correction, empty-droplet calling or downstream analysis.
+There is no artificial cell-count cap or runtime limit. Import/filtering and optional doublet scoring currently load matrices into RAM; CSV/TSV import is dense. Workspace metrics are held in RAM; gene colouring reads sparse row blocks. This milestone does not implement FASTQ processing, ambient correction, empty-droplet calling or downstream analysis.
 
 ## Validation
 
@@ -106,4 +106,4 @@ Use the [10x PBMC3K filtered matrix](https://cf.10xgenomics.com/samples/cell/pbm
 
 At design checkpoint `a17d979`, **69 Python tests, 34 JavaScript unit tests and one real Chrome regression passed**. Coverage includes QC/doublet/export behavior, theme persistence, sidebar collapse, mobile keyboard/focus handling, direct history navigation, blank setup, revision links and unchanged saved settings after draft edits. Desktop/mobile screenshots are in ignored `results/gui-review`. The local image was rebuilt using cached dependencies. Biological accuracy and other browser engines remain unverified; the existing pagination-reader warning, in-memory scaling limits and floating dependency/image versions remain follow-up work.
 
-The subsequent Cell QC cleanup updates unit/browser coverage for compact controls, grouped diagnostics, section links and pending-doublet notices. **Those changes have not been run, built or browser-verified**, as instructed; the earlier results/screenshots describe `a17d979`.
+The later Cell QC changes update coverage for compact controls, three visible linked distributions, missing mitochondrial measurements, section links and pending-doublet notices; obsolete selection gene-comparison tests were removed with the feature. **These changes have not been run, built or browser-verified**, as instructed; the earlier results/screenshots describe `a17d979`.

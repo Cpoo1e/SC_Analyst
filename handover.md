@@ -6,7 +6,7 @@ Snapshot: 2026-11-21, design branch `design/clean-workspace`. App version: `0.1.
 
 The app performs local count-matrix QC through curated, user-configurable rules. An LLM is optional, read-only advice. No scientific stage requires model installation, inference or generated policy JSON.
 
-Implemented: count import, metrics, explicit/adaptive filtering, interactive cell selections and draft previews, exploratory gene summaries, optional Scrublet doublet scoring/removal, detailed diagnostics, review checkpoints, revisions and raw-count export. FASTQ processing, ambient correction, empty-droplet calling, normalization, clustering and annotation are not implemented. Supplied cell-type/condition labels can be summarized.
+Implemented: count import, metrics, explicit/adaptive filtering, interactive cell selections and draft previews, gene inspection, optional Scrublet doublet scoring/removal, detailed diagnostics, review checkpoints, revisions and raw-count export. FASTQ processing, ambient correction, empty-droplet calling, normalization, clustering and annotation are not implemented. Supplied cell-type/condition labels can be summarized.
 
 ## 2. Operation and deployment
 
@@ -100,7 +100,7 @@ Setup at `/` starts blank; recent-analysis links open `/qc/<run-id>` directly. `
 
 `static/review.js` manages tabs, sample-scoped saved summaries, assessment labels, metadata comparisons and export shortcuts. Overview shows three saved cell counts and the three largest overlapping rule failures, scaled to removed cells; all rules remain available in Cell QC. Completed-run controls move into Methods, while active-run controls remain visible. Edit filters opens a native modal drawer from Cells; Methods contains rationale/warnings. Gene figures and matrix/count totals remain accessible. Exact records and extra saved diagnostics are disclosed on demand.
 
-Cells prioritises the counts-versus-genes canvas, one compact toolbar and a current/draft retention line. Axes/colour/display controls expand below the plot; Reset view and PNG download are in More. Inspect cells groups rule highlighting, selection summaries and exploratory gene results; rule navigation opens it. Additional diagnostics groups linked/saved distributions, doublet results and exclusions. Loading/errors/pending-doublet messages remain visible, while routine success text is omitted. Sampling/density labels remain visible beside the legend; full methodology stays in display settings.
+Cells shows three fixed linked distributions first: total counts, detected genes and mitochondrial percentage. Input, draft-retained and selected series use original metrics and update with draft/selection changes. Missing mitochondrial measurements show an explanation. The scatter/density workspace follows under Explore cells, with one compact toolbar and current/draft retention above the charts. Axes/colour/display controls expand below the cell plot; Reset view and PNG download are in More. Inspect cells groups rule highlighting and selection summaries; rule navigation opens it. Additional diagnostics contains saved distributions, doublet results and exclusions. Loading/errors/pending-doublet messages and sampling/density labels remain visible.
 
 The sample/global threshold editors are in `filter-dialog`; validated draft changes can apply from its footer or the main workspace. Inherit global rules and revision details live in that drawer. Selecting a rule or its unique failures highlights full-population matches; rule totals remain scoped to all cells even while a subset is selected. Draft counts are explicitly separate from saved Overview counts. `WorkspaceRequest.rule`/`rule_only` affect selection only; responses include scope/unique failure counts and input/draft-retained/selected histograms. The shared sample selector sets the initial plot scope and gene inspector; explicit plot options can switch to all samples.
 
@@ -108,7 +108,7 @@ Samples compares saved preview retention and original input QC medians across su
 
 `workspace.py`/`static/workspace.js` provide **What am I removing?**: original-metric axes, point/density rendering, sample/metadata/gene/doublet colours, click/rectangle/lasso selection, zoom/pan/fullscreen/PNG and sample-specific draft bounds. Points are capped at 12,000 for display; auto density uses every visible cell. Polygon tests, QC medians, rule failures and label summaries use every matching cell in sample scope, independently of zoom/sampling. Density categories show the dominant label and its share; continuous tiles average available values, including expression zeros. Missing doublet scores remain unassessed. Drafts cannot change imported paths/layer/mitochondrial matching. Pending doublet settings are labelled incomplete until a revision scores them. Server previews use the same policy builder and inequalities as saved filtering; gene prevalence runs only in the revision. Browser stale responses/errors are ignored.
 
-Selected-gene summaries scan raw counts once in 2048-row sparse blocks, align cell IDs and compare detection against unselected cells within each shared sample. Rank by selected-cell-weighted within-sample detection difference; show exact numerators/denominators and omitted-sample coverage. This is exploratory, without significance tests or cell-type inference. Abort cancels the browser request and the server checks disconnection between blocks. One immutable metric snapshot is cached in RAM to avoid repeated TSV parsing during threshold edits; long calculations still depend on local resources. High-cardinality metadata summaries show the top 30 labels plus an exact combined remainder; legends show at most 32 labels and explicitly note repeated colours. These display limits do not subsample calculations. PNG exports include scope, colour legend and sampling information.
+One immutable metric snapshot is cached in RAM to avoid repeated TSV parsing during threshold edits; long calculations still depend on local resources. High-cardinality metadata summaries show the top 30 labels plus an exact combined remainder; legends show at most 32 labels and explicitly note repeated colours. These display limits do not subsample calculations. PNG exports include scope, colour legend and sampling information.
 
 Input/context/filter options are grouped in expandable panels; **Edit filters** opens report-page editing. Revisions link to their parent report for comparison in another tab.
 
@@ -152,7 +152,6 @@ The page displays replies as text, never executable HTML. Chat history is kept o
 | GET /api/runs/{id}/qc/gene | Exact gene_id, sample and all/retained/removed state; read-only profile |
 | GET /api/runs/{id}/qc/samples | Saved sample/metadata retention and original-metric medians |
 | POST /api/runs/{id}/qc/workspace | Read-only draft retention, geometry selection, summaries and bounded plot payload |
-| POST /api/runs/{id}/qc/workspace/genes | Cancellable full-selection, within-sample gene detection comparison |
 | POST /api/runs/{id}/qc/advice | Optional read-only chat |
 | GET /api/runs/{id}/artifacts/{stage}/{name} | Download a completed artifact |
 
@@ -167,7 +166,7 @@ Hosts are restricted to localhost, 127.0.0.1 and testserver. Cross-origin mutati
 | science.py | Import, metrics, immutable counts and filtering |
 | reporting.py | Diagnostics, threshold sources and portable HTML |
 | exploration.py | Read-only gene lookup, aligned raw expression and binned profiles |
-| workspace.py; static/workspace.js | Exact selections, draft previews, cell plots and exploratory comparisons |
+| workspace.py; static/workspace.js | Exact selections, draft previews, linked distributions, cell plots and metadata comparisons |
 | doublets.py | Library-wise Scrublet scoring, score alignment and explicit calls/unknown states |
 | worker.py; runs.py; storage.py | Stages, coordination, revisions and sealed persistence |
 | api.py | Local UI, reports, controls and optional advice endpoint |
@@ -198,7 +197,7 @@ For the 2026-11-21 design branch, fresh permission covered test updates and exec
 
 Known limits: matrices/metric tables fit in RAM; CSV/TSV import is dense; progress is stage-based without a heartbeat or mid-stage pause; pagination can leave an unclosed-reader ResourceWarning; dependency ranges and image tags are not release-pinned. These remain follow-up work.
 
-The subsequent Cell QC cleanup was authorised for test updates **without execution**. Browser coverage now checks compact plot controls, collapsed investigation/diagnostics, display-setting access and nested legacy section links; unit coverage retains pending-doublet notices and errors while clearing routine success text. No tests, builds or application/browser checks were run for this cleanup. The running image and existing screenshots still represent `a17d979`; the earlier 104 passing tests do not validate these later edits.
+The later Cell QC changes were authorised for test updates **without execution**. Selection gene comparison was removed completely: UI, cancellation state, API endpoint, backend calculation and its obsolete tests. Exact gene inspection/colouring and supplied labels remain. Unit coverage now checks the three primary distributions, their series/bounds and missing-mitochondrial handling; browser coverage checks default desktop/mobile visibility, compact controls, display settings and legacy section links. No tests, builds or application/browser checks were run for these changes. The running image and existing screenshots still represent `a17d979`; its earlier 104 passing tests do not validate later edits.
 
 ## 10. Backup and continuation
 
