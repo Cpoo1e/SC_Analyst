@@ -1,6 +1,6 @@
 # SC_Analyst handover
 
-Snapshot: 2026-11-19. App version: `0.1.0`; QC engine: `qc_rules_v1`; executable template: `qc_v2`. Repository: [Cpoo1e/SC_Analyst](https://github.com/Cpoo1e/SC_Analyst). Workspace: `D:\Coding_Projects\sc_ana`.
+Snapshot: 2026-11-21, design branch `design/clean-workspace`. App version: `0.1.0`; QC engine: `qc_rules_v1`; executable template: `qc_v2`. Repository: [Cpoo1e/SC_Analyst](https://github.com/Cpoo1e/SC_Analyst). Workspace: `D:\Coding_Projects\sc_ana`.
 
 ## 1. Purpose and scope
 
@@ -94,7 +94,9 @@ Exports preserve input `qc_*` metrics and include recalculated `qc_final_*` metr
 
 ## 6. UI and legacy compatibility
 
-Setup at `/` selects inputs, records context and configures rules/checkpoints. `/qc/<run-id>` has one accessible sidebar navigation: Overview, Cells, Genes, Samples and Methods. Hashes and original section links remain supported. Repeated navigation, duplicate sample-retention graphics and promotional headings have been removed; summaries are flat measures with fewer borders.
+Setup at `/` starts blank; recent-analysis links open `/qc/<run-id>` directly. `/?run=<run-id>` opens input settings for a revision. The QC sidebar contains Overview, Cell QC, Gene QC, Samples and Methods & export. Hashes and original section links remain supported. System fonts, neutral light/dark surfaces, readable spacing and restrained semantic colours are shared across setup and results.
+
+`static/navigation.js` controls the shared shell. Desktop collapse persists as `sc_analyst_sidebar`; mobile navigation uses an overlay, inert background, focus containment and Escape/close controls. Collapsed icons retain accessible names. Theme controls live in the sidebar; the main header holds dataset context, run status and export. Old `sc_analyst_run` auto-restore is no longer read or written; explicit revision URLs preserve navigation intent.
 
 `static/review.js` manages tabs, sample-scoped saved summaries, assessment labels, metadata comparisons and export shortcuts. Overview shows three saved cell counts and the three largest overlapping rule failures, scaled to removed cells; all rules remain available in Cell QC. Completed-run controls move into Methods, while active-run controls remain visible. Edit filters opens a native modal drawer from Cells; Methods contains rationale/warnings. Gene figures and matrix/count totals remain accessible. Exact records and extra saved diagnostics are disclosed on demand.
 
@@ -106,7 +108,7 @@ Samples compares saved preview retention and original input QC medians across su
 
 Selected-gene summaries scan raw counts once in 2048-row sparse blocks, align cell IDs and compare detection against unselected cells within each shared sample. Rank by selected-cell-weighted within-sample detection difference; show exact numerators/denominators and omitted-sample coverage. This is exploratory, without significance tests or cell-type inference. Abort cancels the browser request and the server checks disconnection between blocks. One immutable metric snapshot is cached in RAM to avoid repeated TSV parsing during threshold edits; long calculations still depend on local resources. High-cardinality metadata summaries show the top 30 labels plus an exact combined remainder; legends show at most 32 labels and explicitly note repeated colours. These display limits do not subsample calculations. PNG exports include scope, colour legend and sampling information.
 
-The GUI uses local system fonts, shared responsive styles and a section navigator. Input/context/filter options are grouped in expandable panels; “Adjust filtering rules” opens report-page editing. Revisions link to their parent report for comparison in another tab.
+Input/context/filter options are grouped in expandable panels; **Edit filters** opens report-page editing. Chart settings and rule selection sit inside the plot card. Revisions link to their parent report for comparison in another tab.
 
 `static/plots.js` renders interactive SVG histograms, density tiles and ranked curves. Each plot supports fullscreen (with a dialog fallback), bounded zoom/pan, reset, hover values, histogram-series toggles and current-view SVG download with a legend. Keyboard shortcuts and resize redraws are supported. Zoom and colour controls never change scientific settings. Static HTML report artifacts are unchanged.
 
@@ -173,6 +175,7 @@ Hosts are restricted to localhost, 127.0.0.1 and testserver. Cross-origin mutati
 | static/app.js; static/qc.js | Setup and dedicated QC/advice UI |
 | static/review.js | Accessible QC views, filter drawer, saved overview, metadata comparisons and export shortcuts |
 | static/theme.js | Initial system theme, persisted light/dark toggle, CSS palette and redraw notifications |
+| static/navigation.js | Persisted sidebar collapse and accessible mobile navigation |
 | compose.yaml; Dockerfile; docker/ | Deployment, local gateway and optional model setup |
 
 The original architecture/GUI/doublet implementation added tests without execution, as instructed. A subsequent Bad Gateway report identified a startup `SyntaxError` in the doublet HTML table's list comprehension. The fix separates the rows and HTML composition and adds coverage for labels, counts, missing thresholds, warnings, escaping and Off mode.
@@ -189,7 +192,7 @@ For the 2026-11-18 GUI redesign, **69 Python tests, 29 JavaScript unit tests and
 
 The 2026-11-19 makeover adds a persistent Dark mode toggle to both pages. `theme.js` runs before styles to apply `data-theme`, uses `sc_analyst_theme` in localStorage, follows the OS until an explicit preference exists, handles blocked storage and synchronises tabs. Shared CSS tokens cover surfaces, forms, tables and plot colours. SVG/canvas redraw on `sc-theme-change` without requesting analysis or changing view bounds; PNG/SVG exports use the current background and text palette. Technical downloads, abundant-gene suggestions and detailed summaries are disclosed on demand.
 
-For this makeover the user authorised adding/updating tests **but not running them**. Theme persistence/system/storage handling, modal navigation and real-browser theme/chart checks were added or updated; no tests, builds, application or browser checks were executed. Docker was stopped and was left stopped. Earlier passing counts/screenshots belong to the previous GUI, so visual validation of this version remains outstanding.
+For the 2026-11-21 design branch, fresh permission covered test updates and execution. **69 Python tests, 34 JavaScript unit tests and one real Chrome regression passed**. The browser additionally checks collapse persistence, accessible icon names, mobile focus wrapping/Escape, direct history links, blank setup, revision URLs and theme persistence. Saved request equality and absence of revise/resume/pause/cancel submissions guard exploration. Current screenshots in `results/gui-review` include light/dark Overview, collapsed navigation, cell/gene views, the filter drawer, setup and mobile layouts. The image was rebuilt using cached dependencies and app/gateway remain running at the canonical local URL. Scientific code and dependencies were unchanged.
 
 Known limits: matrices/metric tables fit in RAM; CSV/TSV import is dense; progress is stage-based without a heartbeat or mid-stage pause; pagination can leave an unclosed-reader ResourceWarning; dependency ranges and image tags are not release-pinned. These remain follow-up work.
 

@@ -70,7 +70,7 @@ function renderRun() {
   $("parent-report").hidden = !run.parent_id;
   $("parent-report").href = run.parent_id ? `/qc/${run.parent_id}` : "#";
   $("gene-query").disabled = $("gene-search-button").disabled = !run.completed.includes("metrics");
-  $("edit-run").href = $("revise-run").href = `/?run=${run.id}`;
+  $("revise-run").href = `/?run=${run.id}`;
   $("stages").innerHTML = Object.entries(stages).filter(([key]) => key !== "doublets" || run.request.doublets?.mode && run.request.doublets.mode !== "off").map(([key, label]) => `<div class="stage ${run.completed.includes(key) ? "done" : run.stage === key ? "running" : ""}">${run.completed.includes(key) ? "✓ " : ""}${label}</div>`).join("");
   const review = run.decision?.requires_review && run.completed.includes("plan") && !run.completed.includes("preview");
   const noFilters = run.request.doublets?.mode !== "remove" && run.resolved_thresholds && run.resolved_thresholds.min_cells === null && Object.values(run.resolved_thresholds.samples).every((bounds) => Object.values(bounds).every((value) => value === null));

@@ -156,7 +156,7 @@ const QCWorkspace = (() => {
         });
         field.append(input); host.append(field);
       }
-      if (!sample) host.textContent = "Choose a sample above to edit its thresholds. Global rules remain editable under Filter settings.";
+      if (!sample) host.textContent = "Choose a sample above to edit its thresholds, or open Global rules & doublets.";
     }
     if (sample && data.thresholds[sample]) for (const rule of Object.keys(ruleLabels)) {
       const input = el("ws-bound-" + rule);
@@ -251,9 +251,11 @@ const QCWorkspace = (() => {
         if (axis === "x") { ctx.moveTo(pixel, top); ctx.lineTo(pixel, bottom); }
         else { ctx.moveTo(left, pixel); ctx.lineTo(right, pixel); }
         ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = theme.threshold; ctx.font = "10px system-ui";
-        const upper = axis === "x" && rule.startsWith("max_");
-        ctx.textAlign = upper ? "right" : "left";
-        ctx.fillText(`${el("ws-sample").value ? "" : sample + ": "}${ruleLabels[rule]} ${number(bound)}`, axis === "x" ? pixel + (upper ? -4 : 4) : left + 6, axis === "x" ? top + 15 : pixel - 5);
+        const upper = rule.startsWith("max_");
+        ctx.textAlign = axis === "x" && upper ? "right" : "left";
+        const labelY = axis === "x" ? top + (upper ? 30 : 15) : Math.max(top + 14, pixel - 6);
+        const offset = axis === "y" && upper ? labelY < top + 28 ? 14 : -14 : 0;
+        ctx.fillText(`${el("ws-sample").value ? "" : sample + ": "}${ruleLabels[rule]} ${number(bound)}`, axis === "x" ? pixel + (upper ? -4 : 4) : left + 6, labelY + offset);
       }
     }
     const shape = gesture?.mode === "rectangle" ? rectangle(gesture.start, gesture.last).map(([x, y]) => [geometry.dx(x), geometry.dy(y)]) : gesture?.mode === "lasso" ? gesture.path.map(([x, y]) => [geometry.dx(x), geometry.dy(y)]) : polygon;
@@ -401,7 +403,7 @@ const QCWorkspace = (() => {
       if (mode === "threshold") {
         if (!el("ws-sample").value) { el("ws-status").textContent = "Choose one sample before dragging its thresholds."; return; }
         line = geometry.lines.find((item) => Math.abs(item.pixel - start[item.axis === "x" ? 0 : 1]) < 9);
-        if (!line) { el("ws-status").textContent = "Drag an existing amber threshold line, or add a bound using the numeric fields below."; return; }
+        if (!line) { el("ws-status").textContent = "Drag an existing amber threshold line, or use Edit filters to add a bound."; return; }
       }
       gesture = {mode, start, last: start, path: [start], view: [...viewport], line, point: hovered};
       canvas.setPointerCapture(event.pointerId); el("ws-tooltip").hidden = true;
