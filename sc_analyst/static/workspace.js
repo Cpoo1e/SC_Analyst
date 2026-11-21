@@ -62,7 +62,7 @@ const QCWorkspace = (() => {
       if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : JSON.stringify(result.detail));
       data = result; viewport = result.view;
       render();
-      el("ws-status").textContent = result.doublets_pending ? "Preview excludes pending doublet analysis." : dirty ? "Draft updated. Apply filters to save a revision." : "Saved settings loaded.";
+      el("ws-status").textContent = result.doublets_pending ? "Preview excludes pending doublet analysis." : "";
       el("drawer-status").textContent = dirty ? "Preview updated." : "";
       loading = false;
       valid = true;
@@ -82,8 +82,8 @@ const QCWorkspace = (() => {
 
   function render() {
     const summary = data.summary;
-    el("draft-retention").innerHTML = `<span>Draft retention</span><strong>${number(summary.scope_retained)} <small>/ ${number(summary.scope_cells)} retained</small></strong><p>${number(summary.scope_cells - summary.scope_retained)} excluded · ${escapeHtml(el("ws-sample").value || "all samples")}</p>`;
-    el("selection-summary").textContent = `Selection details · ${number(summary.selected_cells)} cells`;
+    el("draft-retention").innerHTML = `<span class="retention-label">${dirty ? "Draft filters" : "Current filters"}</span><strong>${number(summary.scope_retained)} <small>/ ${number(summary.scope_cells)} retained</small></strong><span>${number(summary.scope_cells - summary.scope_retained)} excluded</span>`;
+    el("selection-summary").textContent = data.selection_active ? `Inspect selection · ${number(summary.selected_cells)} cells` : "Inspect cells";
     el("draft-actions").hidden = !dirty;
     el("ws-basis").textContent = data.basis;
     const focused = summary.rules.find((item) => item.rule === focusedRule);
@@ -104,6 +104,7 @@ const QCWorkspace = (() => {
     if (!data.mt_available && [el("ws-x").value, el("ws-y").value].includes("pct_mt")) warnings.push("No mitochondrial genes matched. These mitochondrial percentages do not establish cell quality; check the matching prefix.");
     el("ws-warnings").innerHTML = warnings.map((text) => `<p class="warning">${escapeHtml(text)}</p>`).join("");
     el("ws-display-note").textContent = data.density ? `Aggregated density: all ${number(data.visible_cells)} cells in this viewport contribute. Tile category colour shows the dominant category; hover for its share. Continuous colour is the mean of available values. Region selections use exact cell coordinates.` : data.sampled ? `Sampled display: ${number(data.drawn_points)} of ${number(data.visible_cells)} visible cells. Region selections and summaries still use every matching cell. Click selects only the clicked cell.` : `Individual cells: ${number(data.drawn_points)} visible points. Click a point or draw a region; zoom does not change the selection.`;
+    el("ws-display-summary").textContent = data.density ? `Density · all ${number(data.visible_cells)} visible cells` : data.sampled ? `Sampled · ${number(data.drawn_points)} of ${number(data.visible_cells)} visible cells` : `${number(data.drawn_points)} individual cells`;
     el("ws-legend").innerHTML = data.legend.map((item) => `<span><svg width="12" height="12" aria-hidden="true"><rect width="12" height="12" fill="${escapeHtml(item.color)}"/></svg>${escapeHtml(item.label)}</span>`).join("");
     if (data.legend_note) el("ws-legend").innerHTML += `<span>${escapeHtml(data.legend_note)}</span>`;
     if (!data.legend.length) el("ws-legend").textContent = `${el("ws-color").value === "gene" ? "Raw counts per cell" : "Doublet score"}: ${number(data.color_range[0])} (pale) → ${number(data.color_range[1])} (blue). Grey: unassessed.`;
@@ -131,6 +132,7 @@ const QCWorkspace = (() => {
 
   function focusRule(rule, alone = false) {
     focusedRule = rule; onlyRule = Boolean(rule && alone); polygon = []; cellId = null;
+    if (rule) el("selection-inspector").open = true;
     el("rule-only").checked = onlyRule;
     cancelGenes(""); schedule();
   }

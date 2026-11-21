@@ -29,7 +29,7 @@ test("older workspace responses cannot overwrite the latest draft or selection",
   pending[0].resolve({ok: true, json: async () => ({basis: "stale draft"})});
   await first;
   assert.deepEqual(rendered, [latest]);
-  assert.equal(fields["ws-status"].textContent, "Saved settings loaded.");
+  assert.equal(fields["ws-status"].textContent, "");
   assert.equal(fields["ws-compare-genes"].disabled, false);
   assert.equal(context.valid, true);
 });
@@ -52,7 +52,16 @@ test("a stale workspace error does not replace the latest result", async () => {
   await second;
   pending[0].reject(new Error("old request failed"));
   await first;
-  assert.equal(fields["ws-status"].textContent, "Saved settings loaded.");
+  assert.equal(fields["ws-status"].textContent, "");
   assert.equal(context.data.basis, "current");
   assert.equal(fields["ws-apply"].disabled, false);
+});
+
+test("a compact workspace keeps pending doublet coverage visible", async () => {
+  const {context, pending, fields} = workspaceLoader();
+  const load = context.load();
+  pending[0].resolve({ok: true, json: async () => ({view: [0, 1, 0, 1], doublets_pending: true, selection_active: false, summary: {selected_cells: 4}})});
+  await load;
+  assert.equal(fields["ws-status"].textContent, "Preview excludes pending doublet analysis.");
+  assert.equal(context.valid, true);
 });

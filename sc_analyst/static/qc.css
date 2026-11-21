@@ -45,19 +45,16 @@
 #cell-workspace { border:0; padding:0; background:transparent; }
 .rule-picker { display:flex; align-items:center; gap:10px; font-size:12px; font-weight:400; color:var(--muted); }
 .rule-picker select { margin:0; width:auto; min-width:180px; padding:8px 30px 8px 10px; font-size:12px; }
-.rule-focus { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:0; color:var(--muted); font-size:11px; flex-basis:100%; order:3; }
+.rule-focus { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:12px 0 20px; color:var(--muted); font-size:11px; }
 .rule-focus p { margin:0; }
-.plot-context { display:flex; flex-wrap:wrap; align-items:center; gap:14px; padding-bottom:18px; border-bottom:1px solid var(--border); }
-.plot-options { margin:0 0 0 auto; }
-.plot-options[open] { flex-basis:100%; order:4; }
-.plot-options>summary { font-size:12px; color:var(--muted); padding:8px 0; text-align:right; }
-.plot-options[open]>summary { text-align:left; }
+.plot-options { margin:16px 0 0; border-top:1px solid var(--border); }
+.plot-options>summary { font-size:12px; color:var(--muted); padding:12px 0 0; }
+.plot-options[open]>summary { padding-bottom:8px; }
 .workspace-controls { grid-template-columns:repeat(2,minmax(0,1fr)); }
-.workspace-layout { display:grid; grid-template-columns:1fr; gap:14px; }
 .workspace-plot-card { min-width:0; position:relative; background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:20px; }
-.workspace-toolbar { display:flex; align-items:end; justify-content:space-between; gap:12px; margin-top:16px; }
-.workspace-toolbar label { min-width:155px; color:var(--muted); font-size:11px; }
-.workspace-toolbar select { margin-top:4px; padding:7px 9px; }
+.workspace-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.workspace-toolbar .interaction-picker { width:180px; max-width:100%; }
+.workspace-toolbar select { margin:0; padding:8px 10px; font-size:12px; }
 .workspace-toolbar button { padding:7px 10px; font-size:11px; }
 .chart-menu { margin:0; position:relative; }
 .chart-menu>summary { list-style:none; padding:7px 10px; font-size:11px; border:1px solid var(--border); border-radius:5px; }
@@ -68,20 +65,25 @@
 .plot-tooltip { position:absolute; pointer-events:none; white-space:pre-line; max-width:min(320px,95%); }
 .workspace-legend,.plot-legend { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; color:var(--muted); font-size:11px; margin-top:8px; }
 .workspace-legend span { display:inline-flex; align-items:center; gap:5px; }
-.workspace-inspector { display:flex; flex-wrap:wrap; align-items:start; justify-content:space-between; gap:14px; }
-.draft-retention { color:var(--muted); font-size:11px; }
-.draft-retention strong { display:block; font-size:21px; font-weight:600; line-height:1.6; color:var(--text); }
-.draft-retention small { font-size:12px; font-weight:400; color:var(--muted); }
-.draft-retention p { margin:0; }
-#selection-inspector { flex:1; min-width:260px; max-width:650px; margin:0; }
-#selection-inspector>summary { text-align:right; color:var(--muted); font-size:12px; }
-#selection-inspector[open]>summary { text-align:left; }
+.cell-summary-bar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:14px; margin-bottom:18px; }
+.draft-retention { display:flex; align-items:baseline; flex-wrap:wrap; gap:6px 14px; color:var(--muted); font-size:12px; }
+.draft-retention strong { font-size:23px; font-weight:550; color:var(--text); font-variant-numeric:tabular-nums; letter-spacing:-.5px; }
+.draft-retention small { font-size:12px; font-weight:400; letter-spacing:0; color:var(--muted); }
+.draft-retention .retention-label { font-size:11px; }
+.workspace-plot-footer { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:8px 16px; }
+.chart-display { font-size:10px; color:var(--muted); }
+#selection-inspector .section-heading { margin-top:24px; }
+#selection-inspector .section-heading h3 { margin:0; }
+#ws-status { margin:0 0 16px; }
+#ws-status:empty { display:none; }
+#cell-diagnostics>.diagnostic-disclosure { margin:0; padding:2px 0; border-top:1px solid var(--border); }
+#cell-diagnostics>.diagnostic-disclosure>summary { font-size:12px; padding:14px 0; }
 .selection-stats { grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
 .selection-stats .stat { padding:12px; }
 .selection-stats strong { font-size:20px; }
 .selection-stats .stat span { font-size:10px; }
-#draft-actions { border-top:1px solid var(--border); margin-top:20px; padding-top:16px; }
-#draft-actions .hint { flex-basis:100%; margin:0; }
+#draft-actions { margin:0; gap:8px; }
+#draft-actions button { padding:8px 12px; font-size:12px; }
 .linked-charts,.diagnostic-charts,.table-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; margin:16px 0; }
 .interactive-plot { border:1px solid var(--border); border-radius:10px; background:var(--surface); padding:18px; min-width:0; overflow:hidden; }
 .plot-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
@@ -181,13 +183,9 @@
   .record-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .selection-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .gene-search { flex-direction:column; align-items:stretch; }
-  #selection-inspector { min-width:0; width:100%; }
-  #selection-inspector>summary { text-align:left; }
   .workspace-plot-card { padding:14px; }
   .rule-picker { width:100%; }
   .rule-picker select { width:100%; min-width:0; }
-  .plot-options { margin-left:0; }
-  .plot-options>summary { text-align:left; }
   .workspace-toolbar .actions { gap:6px; }
   .assessment-strip .text-button { margin-left:0; }
 }
