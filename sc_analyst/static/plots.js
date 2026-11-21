@@ -103,7 +103,7 @@ const QCPlots = (() => {
       const theme = SCTheme.colors();
       const expanded = document.fullscreenElement === card || card.closest(".plot-dialog");
       width = Math.max(320, surface.clientWidth || 640);
-      height = expanded ? Math.max(280, surface.clientHeight || 500) : Math.max(270, Math.min(400, width * .56));
+      height = expanded ? Math.max(280, surface.clientHeight || 500) : spec.compact ? 220 : Math.max(270, Math.min(400, width * .56));
       plotWidth = width - pad.left - pad.right; plotHeight = height - pad.top - pad.bottom;
       svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
       const sx = (value) => pad.left + (value - view.x[0]) / (view.x[1] - view.x[0]) * plotWidth;
@@ -188,7 +188,7 @@ const QCPlots = (() => {
       const link = document.createElement("a"); link.href = url; link.download = spec.title.replace(/[^\w-]+/g, "-").slice(0, 90) + ".svg";
       document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
-    button("Fullscreen chart; press Escape to close", "Expand", async () => {
+    const expand = button("Fullscreen chart; press Escape to close", "Expand", async () => {
       const expanded = card.closest(".plot-dialog");
       if (expanded) { expanded.close(); return; }
       if (document.fullscreenElement === card) { await document.exitFullscreen(); schedule(); return; }
@@ -202,6 +202,15 @@ const QCPlots = (() => {
       dialog.addEventListener("close", () => { if (placeholder.isConnected) { placeholder.replaceWith(card); schedule(); } dialog.remove(); }, {once: true});
       dialog.showModal(); schedule();
     });
+    if (spec.compact) {
+      const menu = document.createElement("details"); menu.className = "chart-menu";
+      const summary = document.createElement("summary"); summary.textContent = "Tools";
+      const controls = document.createElement("div");
+      for (const control of [...toolbar.children]) if (control !== expand) controls.append(control);
+      menu.append(summary, controls); toolbar.append(menu);
+      menu.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.preventDefault(); menu.open = false; summary.focus(); } });
+      controls.addEventListener("click", () => { menu.open = false; });
+    }
     if (spec.series) spec.series.forEach((series, index) => {
       const toggle = document.createElement("button"); toggle.type = "button"; toggle.className = "series-toggle"; toggle.textContent = series.name;
       toggle.style.setProperty("--series-color", series.color || colors[index]); toggle.setAttribute("aria-pressed", "true");

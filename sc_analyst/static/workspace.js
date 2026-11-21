@@ -75,6 +75,8 @@ const QCWorkspace = (() => {
     el("selection-summary").textContent = data.selection_active ? `Inspect selection · ${number(summary.selected_cells)} cells` : "Inspect cells";
     el("draft-actions").hidden = !dirty;
     el("ws-basis").textContent = data.basis;
+    el("ws-scatter-title").textContent = `${labels[el("ws-y").value]} vs ${labels[el("ws-x").value]}`;
+    el("ws-gene-name").hidden = el("ws-color").value !== "gene";
     const focused = summary.rules.find((item) => item.rule === focusedRule);
     el("rule-impact").textContent = focused ? `${ruleLabels[focusedRule]}: ${number(focused.scope_cells)} cells fail · ${number(focused.unique_cells)} fail this rule alone · ${number(summary.selected_cells)} highlighted.` : "Click a rule to highlight affected cells. Selecting cells does not remove them.";
     el("rule-only").disabled = !focusedRule;
@@ -115,7 +117,7 @@ const QCWorkspace = (() => {
     const limits = (axisRules[name] || []).map((rule) => ({label: ruleLabels[rule],
       value: bounds[rule] == null ? null : item.log ? Math.log10(bounds[rule] + 1) : bounds[rule], displayValue: bounds[rule]}));
     QCPlots.mount(host, {type: "histogram", title: labels[name] + " distribution", edges: before.edges, series,
-      x: [Math.max(0, before.edges[0]), before.edges.at(-1)], y: [0, Math.max(1, ...before.counts) * 1.06],
+      compact: true, x: data.bounds.slice(0, 2), y: [0, Math.max(1, ...before.counts) * 1.06],
       xLabel: item.log ? "log10(" + labels[name] + " + 1)" : labels[name], yLabel: "Cells", limits,
       rangeFormat: item.log ? (left, right) => `${number(Math.max(0, 10 ** left - 1))} – ${number(Math.max(0, 10 ** right - 1))} (${labels[name]})` : null});
   }
@@ -197,7 +199,7 @@ const QCWorkspace = (() => {
     canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio);
     const ctx = canvas.getContext("2d");
     ctx.scale(ratio, ratio); ctx.fillStyle = theme.background; ctx.fillRect(0, 0, width, height);
-    const left = 64, top = 24, right = width - 24, bottom = height - 56;
+    const left = 72, top = 24, right = width - 24, bottom = height - 56;
     const view = viewport || data.view;
     const sx = (x) => left + (x - view[0]) / (view[1] - view[0]) * (right - left);
     const sy = (y) => bottom - (y - view[2]) / (view[3] - view[2]) * (bottom - top);
@@ -311,8 +313,15 @@ const QCWorkspace = (() => {
   function initialize() {
     initialized = true;
     const plotSettings = el("plot-settings");
-    document.addEventListener("click", (event) => { if (plotSettings.open && !plotSettings.contains(event.target)) plotSettings.open = false; });
-    plotSettings.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.preventDefault(); plotSettings.open = false; plotSettings.querySelector("summary").focus(); } });
+    document.addEventListener("click", (event) => {
+      for (const menu of [plotSettings, ...el("linked-qc").querySelectorAll(".chart-menu[open]")]) {
+        if (menu.open && (!menu.contains(event.target) || menu !== plotSettings && event.target.closest("button"))) menu.open = false;
+      }
+    });
+    el("linked-qc").addEventListener("keydown", (event) => {
+      const menu = event.target.closest("#plot-settings,.chart-menu");
+      if (event.key === "Escape" && menu?.open) { event.preventDefault(); menu.open = false; menu.querySelector("summary").focus(); }
+    });
     for (const id of ["ws-sample", "ws-x", "ws-y", "ws-log-x", "ws-log-y"]) el(id).addEventListener("change", () => { invalidateSelection(); el("ws-bounds").dataset.sample = "pending"; schedule(true); });
     for (const id of ["ws-color", "ws-display"]) el(id).addEventListener("change", () => schedule());
     el("qc-settings").addEventListener("change", (event) => { dirty = true; if (["doublet-mode", "doublet-batch", "doublet-rate"].includes(event.target.id) && el("ws-color").value === "doublet_score") el("ws-color").value = "retention"; schedule(); });

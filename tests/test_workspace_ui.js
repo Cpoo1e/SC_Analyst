@@ -70,7 +70,7 @@ function linkedDistribution({metric = "total_counts", log = false, available = t
   const source = fs.readFileSync(path.join(__dirname, "..", "sc_analyst", "static", "workspace.js"), "utf8");
   const fields = {}, plots = [];
   const context = vm.createContext({
-    data: {distribution: {metric, log, before: {histogram: {edges: [0, 1, 2], counts: [2, 3]}},
+    data: {bounds: [0, 3, 0, 4], distribution: {metric, log, before: {histogram: {edges: [0, 1, 2], counts: [2, 3]}},
       after: {histogram: {counts: [1, 1]}}, selected: {histogram: {counts: [0, 1]}}},
       mt_available: available, selection_active: true, thresholds: {a: {min_counts: 1, max_counts: 9, min_genes: 2, max_genes: 8, max_pct_mt: 10, ...bounds}}},
     metricAvailability: {[metric]: available},
@@ -92,6 +92,7 @@ test("one distribution links input, draft and highlighted cells to the shared me
   const {plots} = linkedDistribution();
   assert.equal(plots.length, 1);
   assert.equal(plots[0].id, "ws-distribution");
+  assert.deepEqual(Array.from(plots[0].spec.x), [0, 3]);
   const {spec} = plots[0];
   assert.deepEqual(Array.from(spec.series[0].counts), [2, 3]);
   assert.deepEqual(Array.from(spec.series[1].counts), [1, 1]);

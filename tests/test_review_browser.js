@@ -91,6 +91,11 @@ test("QC views, linked drafts and responsive layout work in a real browser", {sk
     assert.equal(await evaluate("document.querySelectorAll('#linked-qc .interactive-plot').length"), 1);
     assert.equal(await evaluate("document.querySelectorAll('#linked-qc canvas').length"), 1);
     assert.ok(await evaluate("document.querySelector('#ws-distribution .interactive-plot').getClientRects().length > 0"));
+    assert.ok(await evaluate("document.querySelector('#ws-distribution').getBoundingClientRect().bottom <= document.querySelector('#ws-plot-card').getBoundingClientRect().top"), "The histogram must be above the scatter plot on desktop.");
+    assert.ok(await evaluate("Math.abs(document.querySelector('#ws-distribution').getBoundingClientRect().width - document.querySelector('#ws-plot-card').getBoundingClientRect().width) < 1"), "Plot widths differ.");
+    assert.ok(await evaluate("document.querySelector('#ws-distribution svg').getBoundingClientRect().height < document.querySelector('#ws-canvas').getBoundingClientRect().height"), "The overview histogram should be shorter.");
+    assert.equal(await evaluate("document.querySelectorAll('#ws-distribution .plot-toolbar > button').length"), 1);
+    assert.equal(await evaluate("document.querySelector('#ws-zoom-in').getClientRects().length"), 0);
     await capture("cell-qc-saved");
     await evaluate("document.querySelector('#ws-distribution button[aria-label^=\"Fullscreen chart\"]').click()");
     await waitFor("document.fullscreenElement !== null || document.querySelector('.plot-dialog[open]') !== null");
@@ -98,6 +103,7 @@ test("QC views, linked drafts and responsive layout work in a real browser", {sk
     await waitFor("document.querySelector('#ws-distribution .interactive-plot') !== null");
     await evaluate("document.querySelector('.plot-options > summary').click()");
     assert.ok(await evaluate("document.querySelector('#ws-x').getClientRects().length > 0"));
+    assert.ok(await evaluate("document.querySelector('.plot-settings-panel').getBoundingClientRect().bottom <= document.querySelector('#ws-distribution').getBoundingClientRect().top"), "Shared settings must not cover the data.");
     await evaluate("document.querySelector('#ws-x').value = 'n_genes'; document.querySelector('#ws-x').dispatchEvent(new Event('change'))");
     await waitFor("!document.querySelector('#ws-export').disabled && document.querySelector('#ws-distribution h3')?.textContent === 'Detected genes distribution'");
     await evaluate("document.querySelector('#ws-log-x').checked = false; document.querySelector('#ws-log-x').dispatchEvent(new Event('change'))");
@@ -108,9 +114,9 @@ test("QC views, linked drafts and responsive layout work in a real browser", {sk
     await evaluate("document.querySelector('#ws-x').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))");
     assert.equal(await evaluate("document.querySelector('#plot-settings').open"), false);
     await evaluate("document.querySelector('.plot-options > summary').click()");
-    await evaluate("document.querySelector('.plot-options > summary').click(); document.querySelector('.chart-menu > summary').click()");
+    await evaluate("document.querySelector('.plot-options > summary').click(); document.querySelector('#ws-plot-card .chart-menu > summary').click()");
     assert.ok(await evaluate("document.querySelector('#ws-reset-view').getClientRects().length > 0"));
-    await evaluate("document.querySelector('.chart-menu > summary').click()");
+    await evaluate("document.querySelector('#ws-plot-card .chart-menu > summary').click()");
     await evaluate("document.querySelector('#review-settings').click()");
     assert.equal(await evaluate("document.querySelector('#filter-dialog').open"), true);
     await waitFor("document.querySelector('#ws-bound-min_genes') && !document.querySelector('#ws-export').disabled");
@@ -171,6 +177,7 @@ test("QC views, linked drafts and responsive layout work in a real browser", {sk
     await evaluate("document.querySelector('.plot-options > summary').click()");
     assert.ok(await evaluate("document.querySelector('.plot-settings-panel').getBoundingClientRect().right <= window.innerWidth"));
     await evaluate("document.querySelector('.plot-options > summary').click()");
+    assert.ok(await evaluate("document.querySelector('#ws-distribution').getBoundingClientRect().bottom <= document.querySelector('#ws-plot-card').getBoundingClientRect().top"), "The mobile plots must stay stacked.");
     await capture("cell-qc-mobile");
     await call("Emulation.setDeviceMetricsOverride", {width: 1440, height: 1050, deviceScaleFactor: 1, mobile: false});
     await call("Page.navigate", {url: "http://127.0.0.1:8000/"});
