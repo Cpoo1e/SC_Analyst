@@ -12,7 +12,6 @@ from scipy import sparse
 from sc_analyst.contracts import RunRequest, WorkspaceRequest, validate_code
 from sc_analyst.doublets import attach_doublets
 from sc_analyst.qc import build_policy
-from sc_analyst.reporting import distribution
 from sc_analyst.storage import read_json
 
 POINT_LIMIT = 12000
@@ -138,7 +137,7 @@ def raw_gene_values(run: Path, cells: pd.DataFrame, gene_id: str, scope: np.ndar
 
 
 def workspace_view(run: Path, request: WorkspaceRequest) -> dict[str, Any]:
-    """Return exact summaries, an X-axis histogram and bounded scatter geometry."""
+    """Return exact selection summaries and bounded scatter geometry."""
     population = workspace_population(run, request)
     cells, scope, selected, keep = (population[key] for key in ("cells", "scope", "selected", "keep"))
     x, y = population["x"], population["y"]
@@ -240,11 +239,7 @@ def workspace_view(run: Path, request: WorkspaceRequest) -> dict[str, Any]:
             points.append({"id": str(cells.index[index]), "x": float(x[index]), "y": float(y[index]), "category": label,
                            "color": PALETTE[int(category_codes[index]) % len(PALETTE)] if category is not None else None, "value": value, "selected": bool(selected[index]), "retained": bool(keep[index]),
                            "counts": float(cells.iloc[index]["total_counts"]), "genes": int(cells.iloc[index]["n_genes"]), "mt": float(cells.iloc[index]["pct_mt"])})
-    before = distribution(x[scope])
-    edges = np.asarray(before["histogram"]["edges"])
-    histogram = {"metric": request.x, "log": request.log_x, "before": before,
-                 "after": distribution(x[scope & keep], edges), "selected": distribution(x[selected], edges)}
-    return {"summary": summary, "points": points, "tiles": tiles, "density": bool(density), "sampled": bool(sampled), "distribution": histogram,
+    return {"summary": summary, "points": points, "tiles": tiles, "density": bool(density), "sampled": bool(sampled),
             "visible_cells": int(visible.sum()), "drawn_points": len(points), "bounds": bounds, "view": view,
             "legend": legend, "legend_note": legend_note, "color_range": color_range, "annotations": annotations, "samples": list(population["plan"]["samples"]),
             "thresholds": population["plan"]["samples"], "doublets": population["doublets"], "doublets_pending": population["doublets_pending"],

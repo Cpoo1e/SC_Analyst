@@ -103,7 +103,7 @@ const QCPlots = (() => {
       const theme = SCTheme.colors();
       const expanded = document.fullscreenElement === card || card.closest(".plot-dialog");
       width = Math.max(320, surface.clientWidth || 640);
-      height = expanded ? Math.max(280, surface.clientHeight || 500) : spec.compact ? 220 : Math.max(270, Math.min(400, width * .56));
+      height = expanded ? Math.max(280, surface.clientHeight || 500) : Math.max(270, Math.min(400, width * .56));
       plotWidth = width - pad.left - pad.right; plotHeight = height - pad.top - pad.bottom;
       svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
       const sx = (value) => pad.left + (value - view.x[0]) / (view.x[1] - view.x[0]) * plotWidth;
@@ -137,7 +137,7 @@ const QCPlots = (() => {
           }
         }
         for (const limit of spec.limits || []) if (limit.value !== null && limit.value !== undefined) {
-          marks += `<line x1="${sx(limit.value)}" x2="${sx(limit.value)}" y1="${pad.top}" y2="${pad.top + plotHeight}" stroke="${theme.threshold}" stroke-width="2" stroke-dasharray="6 4"/><text x="${sx(limit.value) + 6}" y="${pad.top + 14}" fill="${theme.threshold}">${escape(limit.label)} ${escape(number(limit.displayValue ?? limit.value))}</text>`;
+          marks += `<line x1="${sx(limit.value)}" x2="${sx(limit.value)}" y1="${pad.top}" y2="${pad.top + plotHeight}" stroke="${theme.threshold}" stroke-width="2" stroke-dasharray="6 4"/><text x="${sx(limit.value) + 6}" y="${pad.top + 14}" fill="${theme.threshold}">${escape(limit.label)} ${escape(number(limit.value))}</text>`;
         }
       } else if (spec.type === "density") {
         const peak = spec.colorMax ?? Math.max(...spec.values.flat(), 0);
@@ -202,7 +202,7 @@ const QCPlots = (() => {
       dialog.addEventListener("close", () => { if (placeholder.isConnected) { placeholder.replaceWith(card); schedule(); } dialog.remove(); }, {once: true});
       dialog.showModal(); schedule();
     });
-    if (spec.compact) {
+    if (spec.menuControls) {
       const menu = document.createElement("details"); menu.className = "chart-menu";
       const summary = document.createElement("summary"); summary.textContent = "Tools";
       const controls = document.createElement("div");

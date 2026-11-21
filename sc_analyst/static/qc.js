@@ -56,7 +56,7 @@ function mountHistogram(container, metric, label, minimum = null, maximum = null
   const series = [{name: "All input", counts: before.counts, color: "#c6d0d8"}];
   if (after) series.push({name: options.afterName || "Retained", counts: after.counts, color: "#559896"});
   const peak = Math.max(...before.counts, ...(after?.counts || []), 1);
-  QCPlots.mount(container, {type: "histogram", title: label, edges: before.edges, series,
+  QCPlots.mount(container, {type: "histogram", title: label, edges: before.edges, series, menuControls: options.menuControls,
     x: [Math.max(0, before.edges[0]), before.edges.at(-1)], y: [0, peak * 1.06],
     xLabel: options.xLabel || label, yLabel: options.yLabel || "Cells",
     limits: [{label: "Min", value: minimum}, {label: "Max", value: maximum}], rangeFormat: options.rangeFormat,

@@ -100,9 +100,9 @@ Setup at `/` starts blank; recent-analysis links open `/qc/<run-id>` directly. `
 
 `static/review.js` manages tabs, sample-scoped saved summaries, assessment labels, metadata comparisons and export shortcuts. Overview shows three saved cell counts and the three largest overlapping rule failures, scaled to removed cells; all rules remain available in Cell QC. Completed-run controls move into Methods, while active-run controls remain visible. Edit filters opens a native modal drawer from Cells; Methods contains rationale/warnings. Gene figures and matrix/count totals remain accessible. Exact records and extra saved diagnostics are disclosed on demand.
 
-Cells has one Explore cells section with a compact 220px histogram above a 400px scatter/density plot at every screen width. Plot gutters and initial X domains align. Plot settings opens in normal flow above the data; X metric/log affect both, while Y/colour/density are explicitly scatter-only. Expand is visible; each figure’s Tools menu holds zoom/reset/download. Method notes live under About these plots. The histogram uses all scoped cells and the exact scatter selection, independently of zoom/sampling. Missing percentage measurements are explained. Inspect cells and Additional diagnostics retain their existing summaries and reports.
+Overview contains one full-width saved-result histogram. The metric dropdown switches counts, detected genes and mitochondrial percentage for the selected sample without new API requests or recomputation. Shared saved bins include the full input/retained ranges; the Y domain covers both series. Captions identify final post-gene-filter metrics or pending filtering. Missing measurements are explained. Overview does not read draft settings or scatter selections.
 
-The layout follows the compact marginal-above-main pattern in [Seaborn JointGrid](https://seaborn.pydata.org/generated/seaborn.JointGrid.html) and [Vega-Lite marginal histograms](https://vega.github.io/vega-lite/examples/concat_marginal_histograms.html). [NN/g’s complex-application guidance](https://www.nngroup.com/articles/complex-application-design/) informed the reduced visible controls and on-demand method notes. Reference figures were inspected and saved under ignored `results/layout-research`.
+Cell QC contains only the Explore cells scatter/density plot. Plot settings controls its axes/log scales/colour/display. Expand is visible; zoom/reset/download live in Tools. Method notes remain under About this plot. Inspect cells and Additional diagnostics preserve selection summaries, saved diagnostics and doublet results. The abandoned paired-plot wrapper, workspace histogram renderer and its server-side computation were removed.
 
 The sample/global threshold editors are in `filter-dialog`; validated draft changes can apply from its footer or the main workspace. Inherit global rules and revision details live in that drawer. Selecting a rule or its unique failures highlights full-population matches; rule totals remain scoped to all cells even while a subset is selected. Draft counts are explicitly separate from saved Overview counts. `WorkspaceRequest.rule`/`rule_only` affect selection only; responses include scope/unique failure counts and input/draft-retained/selected histograms. The shared sample selector sets the initial plot scope and gene inspector; explicit plot options can switch to all samples.
 
@@ -153,7 +153,7 @@ The page displays replies as text, never executable HTML. Chat history is kept o
 | GET /api/runs/{id}/qc/genes | Literal gene search; query and limit (default 12, maximum 50) |
 | GET /api/runs/{id}/qc/gene | Exact gene_id, sample and all/retained/removed state; read-only profile |
 | GET /api/runs/{id}/qc/samples | Saved sample/metadata retention and original-metric medians |
-| POST /api/runs/{id}/qc/workspace | Read-only draft retention, exact selection, one shared-X histogram and bounded scatter geometry |
+| POST /api/runs/{id}/qc/workspace | Read-only draft retention, exact selection summaries and bounded scatter geometry |
 | POST /api/runs/{id}/qc/advice | Optional read-only chat |
 | GET /api/runs/{id}/artifacts/{stage}/{name} | Download a completed artifact |
 
@@ -168,7 +168,7 @@ Hosts are restricted to localhost, 127.0.0.1 and testserver. Cross-origin mutati
 | science.py | Import, metrics, immutable counts and filtering |
 | reporting.py | Diagnostics, threshold sources and portable HTML |
 | exploration.py | Read-only gene lookup, aligned raw expression and binned profiles |
-| workspace.py; static/workspace.js | Exact selections, draft previews, linked distributions, cell plots and metadata comparisons |
+| workspace.py; static/workspace.js | Exact selections, draft previews, cell plots and metadata comparisons |
 | doublets.py | Library-wise Scrublet scoring, score alignment and explicit calls/unknown states |
 | worker.py; runs.py; storage.py | Stages, coordination, revisions and sealed persistence |
 | api.py | Local UI, reports, controls and optional advice endpoint |
@@ -199,7 +199,7 @@ For the 2026-11-21 design branch, fresh permission covered test updates and exec
 
 Known limits: matrices/metric tables fit in RAM; CSV/TSV import is dense; progress is stage-based without a heartbeat or mid-stage pause; pagination can leave an unclosed-reader ResourceWarning; dependency ranges and image tags are not release-pinned. These remain follow-up work.
 
-The later Cell QC changes were authorised for test updates **without execution**. Selection gene comparison was removed completely; exact gene inspection/colouring and supplied labels remain. The workspace API now returns one `distribution` with its metric/log metadata and common-bin input/draft/selected series, replacing the three-metric histogram dictionary. Bins are calculated from the same transformed X coordinates as the scatter; raw metrics and filtering policies are unchanged. Unit/Python coverage checks shared metrics, log bins/thresholds, sample scope, exact selected counts and unavailable measurements. Browser coverage checks vertical order on desktop/mobile, matching widths, relative heights, compact controls, settings that do not cover data, Escape and legacy links. No tests, builds or application/browser checks were run for these changes. Existing agent-captured screenshots represent `a17d979`; its earlier 104 passing tests do not validate later edits. The current container state was not inspected.
+The later Cell QC changes were authorised for test updates **without execution**. Selection gene comparison was removed completely; exact gene inspection/colouring and supplied labels remain. The workspace API no longer returns histogram payloads; Overview reads saved report distributions instead. Raw metrics and filtering policies are unchanged. Unit coverage checks metric/sample switching, unavailable measurements and pending metrics; browser coverage checks the single Overview figure, saved-result isolation during drafts, Cell QC controls and legacy links. Obsolete workspace-histogram tests were removed. No tests, builds or application/browser checks were run for these changes. Existing agent-captured screenshots represent `a17d979`; its earlier 104 passing tests do not validate later edits. The current container state was not inspected.
 
 ## 10. Backup and continuation
 

@@ -50,6 +50,7 @@ const QCReview = (() => {
   }
 
   function renderOverview() {
+    renderOverviewDistribution();
     const model = overviewModel(currentRun, currentReport, $("sample-select").value);
     $("overview-sample").textContent = $("sample-select").value || "All samples";
     const stats = [[model.input, "Input cells", "Before filtering"], [model.retained, "Retained cells", model.retained === null ? "Awaiting saved preview" : percent(model.retained, model.input) + " of input"], [model.removed, "Removed cells", model.removed === null ? "Awaiting saved preview" : percent(model.removed, model.input) + " of input"]];
@@ -67,6 +68,17 @@ const QCReview = (() => {
       $("gene-summary-stats").innerHTML = [[totals.genes_before, "Input genes"], [totals.genes_retained, "Retained genes"], [totals.genes_retained === null ? null : totals.genes_before - totals.genes_retained, "Removed genes"]].map(([value, label]) => `<article class="stat"><span>${label}</span><strong>${number(value)}</strong><p>Across all samples · saved results</p></article>`).join("");
       $("matrix-summary").innerHTML = table(["Saved measure", "Value"], Object.entries(totals).map(([key, value]) => [key.replaceAll("_", " "), number(value)])) + `<p class="hint">Input counts retained in the final matrix: ${percent(totals.final_counts, totals.input_counts)}.</p>`;
     }
+  }
+
+  function renderOverviewDistribution() {
+    const host = $("overview-distribution"), name = $("overview-metric").value;
+    const labels = {total_counts: "Total counts", n_genes: "Detected genes", pct_mt: "Mitochondrial %"};
+    const metric = currentReport?.samples[$("sample-select").value]?.metrics[name];
+    $("overview-distribution-basis").textContent = currentReport ? "Saved checkpoint · " + currentReport.after_basis + "." : "";
+    if (!metric) { host.innerHTML = empty("Available after QC metrics."); return; }
+    const available = currentReport.metric_availability?.[name] ?? (name !== "pct_mt" || currentReport.mt_available);
+    if (!available) { host.innerHTML = empty(labels[name] + " is unavailable: no matching gene symbols were identified."); return; }
+    mountHistogram(host, metric, labels[name], null, null, {menuControls: true, afterName: "Retained (saved)"});
   }
 
   async function loadComparisons() {
@@ -135,6 +147,7 @@ const QCReview = (() => {
       $("ws-sample").dispatchEvent(new Event("change"));
     });
     $("sample-group").addEventListener("change", loadComparisons);
+    $("overview-metric").addEventListener("change", renderOverviewDistribution);
     $("export-results").addEventListener("click", () => {
       const artifact = currentRun.artifacts.find((name) => name === "export/filtered_counts.h5ad");
       if (artifact) { const link = document.createElement("a"); link.href = `/api/runs/${currentRun.id}/artifacts/export/filtered_counts.h5ad`; link.download = "filtered_counts.h5ad"; link.click(); }

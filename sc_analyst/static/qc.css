@@ -94,16 +94,18 @@
 .linked-qc { background:var(--surface); }
 .linked-qc-header { position:relative; min-height:36px; margin-bottom:22px; }
 .linked-qc-header h2 { padding:8px 140px 0 0; }
-.paired-plots { display:grid; grid-template-columns:minmax(0,1fr); gap:24px; }
-#ws-distribution { min-width:0; padding:0 0 22px; border-bottom:1px solid var(--border); }
-#ws-distribution .plot-toolbar { gap:8px; }
-#ws-distribution .plot-toolbar button { padding:7px 10px; font-size:11px; }
-#ws-distribution .series-toggle { font-size:11px; }
-.linked-qc .chart-caption:empty { display:none; }
+.overview-distribution { margin-bottom:32px; min-width:0; }
+.overview-distribution .section-heading { align-items:center; }
+.metric-picker { display:flex; align-items:center; gap:10px; color:var(--muted); font-size:12px; }
+.metric-picker select { margin:0; width:auto; min-width:175px; }
+#overview-distribution .plot-toolbar { gap:8px; }
+#overview-distribution .plot-toolbar button { padding:7px 10px; font-size:11px; }
+#overview-distribution .series-toggle { font-size:11px; }
+#overview-distribution-basis { font-size:11px; }
 .plot-details { margin-top:18px; }
 .plot-details>summary { font-size:11px; color:var(--muted); padding:6px 0; }
-.paired-plots .workspace-plot-card,.paired-plots .interactive-plot { border:0; border-radius:0; padding:0; }
-.paired-plots .workspace-expanded { padding:22px; }
+.linked-qc .workspace-plot-card { border:0; border-radius:0; padding:0; }
+.linked-qc .workspace-expanded { padding:22px; }
 .diagnostic-charts,.table-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; margin:16px 0; }
 .interactive-plot { border:1px solid var(--border); border-radius:10px; background:var(--surface); padding:18px; min-width:0; overflow:hidden; }
 .plot-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
@@ -206,6 +208,7 @@
   .gene-search { flex-direction:column; align-items:stretch; }
   .workspace-plot-card { padding:14px; }
   .workspace-controls { grid-template-columns:1fr; }
+  .overview-distribution .section-heading { align-items:flex-start; flex-direction:column; }
   .rule-picker { width:100%; }
   .rule-picker select { width:100%; min-width:0; }
   .workspace-toolbar .actions { gap:6px; }

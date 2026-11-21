@@ -102,24 +102,6 @@ const QCWorkspace = (() => {
     el("ws-draft-note").textContent = `${dirty ? "Unsaved threshold changes. " : ""}Sample overrides: ${Object.keys(overrides).join(", ") || "none"}. Apply creates a revision and pauses before export.`;
     syncBounds();
     draw();
-    renderLinkedPlot();
-  }
-
-  function renderLinkedPlot() {
-    const item = data.distribution, name = item.metric;
-    const available = metricAvailability[name] ?? (name !== "pct_mt" || data.mt_available);
-    const host = el("ws-distribution");
-    if (!available) { host.innerHTML = empty(`${labels[name]} is unavailable: no matching genes were identified.`); return; }
-    const before = item.before.histogram, after = item.after.histogram;
-    const series = [{name: "All input cells", counts: before.counts, color: "#c6d0d8"}, {name: "Draft retained", counts: after.counts, color: "#559896"}];
-    if (data.selection_active) series.push({name: "Highlighted cells", counts: item.selected.histogram.counts, color: "#c18b3f"});
-    const sample = el("ws-sample").value, bounds = sample ? data.thresholds[sample] : {};
-    const limits = (axisRules[name] || []).map((rule) => ({label: ruleLabels[rule],
-      value: bounds[rule] == null ? null : item.log ? Math.log10(bounds[rule] + 1) : bounds[rule], displayValue: bounds[rule]}));
-    QCPlots.mount(host, {type: "histogram", title: labels[name] + " distribution", edges: before.edges, series,
-      compact: true, x: data.bounds.slice(0, 2), y: [0, Math.max(1, ...before.counts) * 1.06],
-      xLabel: item.log ? "log10(" + labels[name] + " + 1)" : labels[name], yLabel: "Cells", limits,
-      rangeFormat: item.log ? (left, right) => `${number(Math.max(0, 10 ** left - 1))} – ${number(Math.max(0, 10 ** right - 1))} (${labels[name]})` : null});
   }
 
   function focusRule(rule, alone = false) {
@@ -314,7 +296,7 @@ const QCWorkspace = (() => {
     initialized = true;
     const plotSettings = el("plot-settings");
     document.addEventListener("click", (event) => {
-      for (const menu of [plotSettings, ...el("linked-qc").querySelectorAll(".chart-menu[open]")]) {
+      for (const menu of [plotSettings, ...document.querySelectorAll(".chart-menu[open]")]) {
         if (menu.open && (!menu.contains(event.target) || menu !== plotSettings && event.target.closest("button"))) menu.open = false;
       }
     });
@@ -458,7 +440,7 @@ const QCWorkspace = (() => {
     if (el("ws-color").value === "gene") schedule();
   }
 
-  document.addEventListener("qc-view-change", () => { el("plot-settings").open = false; requestAnimationFrame(() => { draw(); if (data) renderLinkedPlot(); }); });
+  document.addEventListener("qc-view-change", () => { el("plot-settings").open = false; requestAnimationFrame(() => { draw(); }); });
   document.addEventListener("sc-theme-change", () => requestAnimationFrame(draw));
   return {update, settings, selectGene, focusRule};
 })();

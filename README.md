@@ -51,13 +51,15 @@ The sidebar links to five QC views. Collapse it with the header button; on narro
 
 | View | Contents |
 | --- | --- |
-| Overview | Saved sample retention, leading rule failures and what was not assessed |
-| Cell QC | Linked histogram and cell plot, shared settings, draft filters and doublet results |
+| Overview | Saved retention, one selectable QC distribution, leading failures and assessment scope |
+| Cell QC | Explore cells scatter/density plot, filter drafts, selections and doublet results |
 | Gene QC | Gene search, expression, prevalence, abundant genes and gene-filter effects |
 | Samples | Saved sample retention, input QC medians and supplied donor/condition comparisons |
 | Methods & export | Rationale, warnings, exact parameters, records and downloads |
 
-In **Cell QC**, one histogram and one cell scatter/density plot share the **Explore cells** section. **Plot settings** opens a shared settings strip above both figures. X-axis metric and log scale affect both; Y-axis, colour and density settings apply to the scatter plot. The histogram compares all input, draft-retained and selected cells across the full sample scope, independently of zoom or display sampling. Sample, filter and selection changes update both figures. The histogram sits above the larger scatter plot at every screen width, with matching plot gutters and initial X ranges. Expand stays visible; zoom, reset and downloads are in each figure’s Tools menu. **Edit filters** opens threshold editing; **Apply filters** creates a revision. **Inspect cells** contains rule highlighting and selection summaries. **Additional diagnostics** retains saved distributions, doublet results and exclusions.
+**Overview** shows one full-width distribution. Its **Metric** dropdown switches between total counts, detected genes and mitochondrial percentage for the selected sample. Input/retained series use shared saved bins, full data ranges and a count axis fitted to both series; no tails are clipped. The caption identifies whether retained metrics include gene filtering. Unavailable mitochondrial measurements show an explanation. Switching metrics does not run new analysis.
+
+**Cell QC** contains the Explore cells scatter/density plot. **Plot settings** controls its axes, log scales, colour and display. **Edit filters** opens threshold editing; **Apply filters** creates a revision. Draft edits and selections stay in Cell QC; Overview continues to show saved results. **Inspect cells** contains rule highlighting and selection summaries. **Additional diagnostics** retains detailed saved distributions, doublet results and exclusions. Expand stays visible; zoom/reset/download are under Tools.
 
 The sidebar's **Dark mode** toggle initially follows the operating system, then remembers an explicit light/dark choice in this browser. Sidebar collapse is also remembered. Charts redraw without resetting their view; SVG/PNG downloads follow the selected theme.
 
@@ -106,4 +108,4 @@ Use the [10x PBMC3K filtered matrix](https://cf.10xgenomics.com/samples/cell/pbm
 
 At design checkpoint `a17d979`, **69 Python tests, 34 JavaScript unit tests and one real Chrome regression passed**. Coverage includes QC/doublet/export behavior, theme persistence, sidebar collapse, mobile keyboard/focus handling, direct history navigation, blank setup, revision links and unchanged saved settings after draft edits. Desktop/mobile screenshots are in ignored `results/gui-review`. The local image was rebuilt using cached dependencies. Biological accuracy and other browser engines remain unverified; the existing pagination-reader warning, in-memory scaling limits and floating dependency/image versions remain follow-up work.
 
-The later Cell QC changes update coverage for vertical order, relative plot sizes, compact tool menus, shared metrics/log scales, full-scope histograms, unavailable measurements, section links and pending-doublet notices; obsolete selection gene-comparison tests were removed with the feature. **These changes have not been run, built or browser-verified**, as instructed; the earlier results/screenshots describe `a17d979`.
+The later GUI changes update coverage for the single Overview distribution, metric/sample switching, saved-result isolation, unavailable measurements, Cell QC controls and legacy section links. Obsolete paired-plot and selection gene-comparison tests were removed with those features. **These changes have not been run, built or browser-verified**, as instructed; the earlier results/screenshots describe `a17d979`.
