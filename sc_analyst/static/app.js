@@ -49,21 +49,25 @@ async function refreshHistory() {
   const runs = await api("/api/runs");
   $("history").replaceChildren();
   for (const run of runs) {
-    const button = document.createElement("button");
-    button.className = "history-item" + (run.id === selected ? " active" : "");
+    const link = document.createElement("a");
+    link.className = "history-item" + (run.id === selected ? " active" : "");
+    link.href = `/qc/${run.id}`;
     const title = document.createElement("span");
-    title.textContent = run.request.input_path + (run.parent_id ? " · revision" : "");
+    title.textContent = run.request.input_path.replaceAll("\\", "/").split("/").filter(Boolean).at(-1) + (run.parent_id ? " · revision" : "");
+    link.title = run.request.input_path;
     const detail = document.createElement("small");
     detail.textContent = `${run.status.replaceAll("_", " ")} · ${new Date(run.created_at).toLocaleString()}`;
-    button.append(title, detail);
-    button.addEventListener("click", () => loadRun(run.id, true).catch((error) => message(error.message)));
-    $("history").append(button);
+    link.append(title, detail);
+    $("history").append(link);
   }
 }
 
 function renderRun(run) {
   currentRun = run;
+  $("setup-heading").textContent = $("workspace-context").textContent = "Analysis settings";
+  $("setup-description").textContent = "Edit the inputs or rules to create a new revision.";
   $("workspace").hidden = false;
+  $("run-id").hidden = false;
   $("run-id").textContent = `Run ${run.id.slice(0, 8)}` + (run.parent_id ? ` · from ${run.parent_id.slice(0, 8)}` : "");
   $("run-button").textContent = "Create QC revision";
   $("status").textContent = run.status.replaceAll("_", " ");
@@ -92,10 +96,12 @@ function renderRun(run) {
 
 async function loadRun(id, populate = false) {
   selected = id;
-  localStorage.setItem("sc_analyst_run", id);
   const run = await api(`/api/runs/${id}`);
   if (selected !== id) return;
-  if (populate) fillForm(run.request);
+  if (populate) {
+    fillForm(run.request);
+    history.replaceState(null, "", `/?run=${id}`);
+  }
   renderRun(run);
   await refreshHistory();
 }
@@ -136,14 +142,17 @@ for (const action of ["pause", "resume", "cancel"]) $(action).addEventListener("
 $("new-run").addEventListener("click", () => {
   selected = null;
   currentRun = null;
-  localStorage.removeItem("sc_analyst_run");
+  history.replaceState(null, "", "/");
+  $("setup-heading").textContent = $("workspace-context").textContent = "New analysis";
+  $("setup-description").textContent = "Start with a count matrix. Review every step.";
   $("setup").reset();
   $("legacy-settings-note").hidden = true;
   for (const key of Object.keys(qcFields)) $(key + "-mode").dispatchEvent(new Event("change"));
   $("doublet-mode").dispatchEvent(new Event("change"));
   $("workspace").hidden = true;
-  $("run-id").textContent = "New analysis";
-  $("run-button").textContent = "Run QC";
+  $("run-id").hidden = true;
+  $("run-id").textContent = "";
+  $("run-button").textContent = "Start QC";
   $("run-button").disabled = false;
   message();
   refreshHistory().catch((error) => message(error.message));
@@ -154,7 +163,7 @@ $("browser-up").addEventListener("click", () => browse(browsing.split("/").slice
 $("use-folder").addEventListener("click", () => { $("input-path").value = browsing || "."; $("file-dialog").close(); });
 renderThresholdControls();
 refreshHistory().catch((error) => message(error.message)).then(() => {
-  const saved = new URLSearchParams(location.search).get("run") || localStorage.getItem("sc_analyst_run");
+  const saved = new URLSearchParams(location.search).get("run");
   if (saved) loadRun(saved, true).catch((error) => message(error.message));
 });
 setInterval(async () => {

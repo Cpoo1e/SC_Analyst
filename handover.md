@@ -1,12 +1,12 @@
 # SC_Analyst handover
 
-Snapshot: 2026-11-19. App version: `0.1.0`; QC engine: `qc_rules_v1`; executable template: `qc_v2`. Repository: [Cpoo1e/SC_Analyst](https://github.com/Cpoo1e/SC_Analyst). Workspace: `D:\Coding_Projects\sc_ana`.
+Snapshot: 2026-11-21, design branch `design/clean-workspace`. App version: `0.1.0`; QC engine: `qc_rules_v1`; executable template: `qc_v2`. Repository: [Cpoo1e/SC_Analyst](https://github.com/Cpoo1e/SC_Analyst). Workspace: `D:\Coding_Projects\sc_ana`.
 
 ## 1. Purpose and scope
 
 The app performs local count-matrix QC through curated, user-configurable rules. An LLM is optional, read-only advice. No scientific stage requires model installation, inference or generated policy JSON.
 
-Implemented: count import, metrics, explicit/adaptive filtering, interactive cell selections and draft previews, exploratory gene summaries, optional Scrublet doublet scoring/removal, detailed diagnostics, review checkpoints, revisions and raw-count export. FASTQ processing, ambient correction, empty-droplet calling, normalization, clustering and annotation are not implemented. Supplied cell-type/condition labels can be summarized.
+Implemented: count import, metrics, explicit/adaptive filtering, interactive cell selections and draft previews, gene inspection, optional Scrublet doublet scoring/removal, detailed diagnostics, review checkpoints, revisions and raw-count export. FASTQ processing, ambient correction, empty-droplet calling, normalization, clustering and annotation are not implemented. Supplied cell-type/condition labels can be summarized.
 
 ## 2. Operation and deployment
 
@@ -94,19 +94,25 @@ Exports preserve input `qc_*` metrics and include recalculated `qc_final_*` metr
 
 ## 6. UI and legacy compatibility
 
-Setup at `/` selects inputs, records context and configures rules/checkpoints. `/qc/<run-id>` has one accessible sidebar navigation: Overview, Cells, Genes, Samples and Methods. Hashes and original section links remain supported. Repeated navigation, duplicate sample-retention graphics and promotional headings have been removed; summaries are flat measures with fewer borders.
+Setup at `/` starts blank; recent-analysis links open `/qc/<run-id>` directly. `/?run=<run-id>` opens input settings for a revision. The QC sidebar contains Overview, Cell QC, Gene QC, Samples and Methods & export. Hashes and original section links remain supported. System fonts, neutral light/dark surfaces, readable spacing and restrained semantic colours are shared across setup and results.
+
+`static/navigation.js` controls the shared shell. Desktop collapse persists as `sc_analyst_sidebar`; mobile navigation uses an overlay, inert background, focus containment and Escape/close controls. Collapsed icons retain accessible names. Theme controls live in the sidebar; the main header holds dataset context, run status and export. Old `sc_analyst_run` auto-restore is no longer read or written; explicit revision URLs preserve navigation intent.
 
 `static/review.js` manages tabs, sample-scoped saved summaries, assessment labels, metadata comparisons and export shortcuts. Overview shows three saved cell counts and the three largest overlapping rule failures, scaled to removed cells; all rules remain available in Cell QC. Completed-run controls move into Methods, while active-run controls remain visible. Edit filters opens a native modal drawer from Cells; Methods contains rationale/warnings. Gene figures and matrix/count totals remain accessible. Exact records and extra saved diagnostics are disclosed on demand.
 
-Cells prioritises the counts-versus-genes canvas. Two linked distributions, selection details and plot settings are disclosed on demand. The sample/global threshold editors are in `filter-dialog`; validated draft changes can apply from its footer or the main workspace. Selecting a rule or its unique failures highlights full-population matches; rule totals remain scoped to all cells even while a subset is selected. Draft counts are explicitly separate from saved Overview counts. `WorkspaceRequest.rule`/`rule_only` affect selection only; responses include scope/unique failure counts and input/draft-retained/selected histograms. The shared sample selector sets the initial plot scope and gene inspector; explicit plot options can switch to all samples.
+Overview contains one full-width saved-result histogram at the bottom, after Retention and Filter impact. The metric dropdown switches counts, detected genes and mitochondrial percentage for the selected sample without new API requests or recomputation. Shared saved bins include the full input/retained ranges; the Y domain covers both series. Captions identify final post-gene-filter metrics or pending filtering. Missing measurements are explained. Overview does not read draft settings or scatter selections.
+
+Cell QC has six independent native details panels: Inspect cells, Explore cells, Distributions, Distribution statistics, Doublets and Cell exclusions. Explore cells starts open; others start closed. Inspect cells retains QC summary metrics without the sample/label breakdown. Distribution statistics is a separate sibling panel. Section links expand the target panel and ancestors before scrolling. Rule investigation opens inspection, exploration and exclusions. Exclusion values include counts and percentages: full-scope failures/unique failures divide by scope size, while selected failures divide by selected size; a zero denominator displays a dash. The basis identifies current/draft settings and sample scope. Samples, metadata colouring and portable reports remain available.
+
+The sample/global threshold editors are in `filter-dialog`; validated draft changes can apply from its footer or the main workspace. Inherit global rules and revision details live in that drawer. Selecting a rule or its unique failures highlights full-population matches; rule totals remain scoped to all cells even while a subset is selected. Draft counts are explicitly separate from saved Overview counts. `WorkspaceRequest.rule`/`rule_only` affect selection only; responses include scope/unique failure counts and input/draft-retained/selected histograms. The shared sample selector sets the initial plot scope and gene inspector; explicit plot options can switch to all samples.
 
 Samples compares saved preview retention and original input QC medians across supplied metadata, including donor/condition columns when present. `/qc/samples` aligns preview rows by cell ID and reports up to 200 display groups, without subsampling group calculations. Labels are supplied, never inferred; metrics are identified as before gene filtering.
 
 `workspace.py`/`static/workspace.js` provide **What am I removing?**: original-metric axes, point/density rendering, sample/metadata/gene/doublet colours, click/rectangle/lasso selection, zoom/pan/fullscreen/PNG and sample-specific draft bounds. Points are capped at 12,000 for display; auto density uses every visible cell. Polygon tests, QC medians, rule failures and label summaries use every matching cell in sample scope, independently of zoom/sampling. Density categories show the dominant label and its share; continuous tiles average available values, including expression zeros. Missing doublet scores remain unassessed. Drafts cannot change imported paths/layer/mitochondrial matching. Pending doublet settings are labelled incomplete until a revision scores them. Server previews use the same policy builder and inequalities as saved filtering; gene prevalence runs only in the revision. Browser stale responses/errors are ignored.
 
-Selected-gene summaries scan raw counts once in 2048-row sparse blocks, align cell IDs and compare detection against unselected cells within each shared sample. Rank by selected-cell-weighted within-sample detection difference; show exact numerators/denominators and omitted-sample coverage. This is exploratory, without significance tests or cell-type inference. Abort cancels the browser request and the server checks disconnection between blocks. One immutable metric snapshot is cached in RAM to avoid repeated TSV parsing during threshold edits; long calculations still depend on local resources. High-cardinality metadata summaries show the top 30 labels plus an exact combined remainder; legends show at most 32 labels and explicitly note repeated colours. These display limits do not subsample calculations. PNG exports include scope, colour legend and sampling information.
+One immutable metric snapshot is cached in RAM to avoid repeated TSV parsing during threshold edits; long calculations still depend on local resources. High-cardinality metadata summaries show the top 30 labels plus an exact combined remainder; legends show at most 32 labels and explicitly note repeated colours. These display limits do not subsample calculations. PNG exports include scope, colour legend and sampling information.
 
-The GUI uses local system fonts, shared responsive styles and a section navigator. Input/context/filter options are grouped in expandable panels; “Adjust filtering rules” opens report-page editing. Revisions link to their parent report for comparison in another tab.
+Input/context/filter options are grouped in expandable panels; **Edit filters** opens report-page editing. Revisions link to their parent report for comparison in another tab.
 
 `static/plots.js` renders interactive SVG histograms, density tiles and ranked curves. Each plot supports fullscreen (with a dialog fallback), bounded zoom/pan, reset, hover values, histogram-series toggles and current-view SVG download with a legend. Keyboard shortcuts and resize redraws are supported. Zoom and colour controls never change scientific settings. Static HTML report artifacts are unchanged.
 
@@ -147,8 +153,7 @@ The page displays replies as text, never executable HTML. Chat history is kept o
 | GET /api/runs/{id}/qc/genes | Literal gene search; query and limit (default 12, maximum 50) |
 | GET /api/runs/{id}/qc/gene | Exact gene_id, sample and all/retained/removed state; read-only profile |
 | GET /api/runs/{id}/qc/samples | Saved sample/metadata retention and original-metric medians |
-| POST /api/runs/{id}/qc/workspace | Read-only draft retention, geometry selection, summaries and bounded plot payload |
-| POST /api/runs/{id}/qc/workspace/genes | Cancellable full-selection, within-sample gene detection comparison |
+| POST /api/runs/{id}/qc/workspace | Read-only draft retention, exact selection summaries and bounded scatter geometry |
 | POST /api/runs/{id}/qc/advice | Optional read-only chat |
 | GET /api/runs/{id}/artifacts/{stage}/{name} | Download a completed artifact |
 
@@ -163,7 +168,7 @@ Hosts are restricted to localhost, 127.0.0.1 and testserver. Cross-origin mutati
 | science.py | Import, metrics, immutable counts and filtering |
 | reporting.py | Diagnostics, threshold sources and portable HTML |
 | exploration.py | Read-only gene lookup, aligned raw expression and binned profiles |
-| workspace.py; static/workspace.js | Exact selections, draft previews, cell plots and exploratory comparisons |
+| workspace.py; static/workspace.js | Exact selections, draft previews, cell plots and metadata comparisons |
 | doublets.py | Library-wise Scrublet scoring, score alignment and explicit calls/unknown states |
 | worker.py; runs.py; storage.py | Stages, coordination, revisions and sealed persistence |
 | api.py | Local UI, reports, controls and optional advice endpoint |
@@ -173,6 +178,7 @@ Hosts are restricted to localhost, 127.0.0.1 and testserver. Cross-origin mutati
 | static/app.js; static/qc.js | Setup and dedicated QC/advice UI |
 | static/review.js | Accessible QC views, filter drawer, saved overview, metadata comparisons and export shortcuts |
 | static/theme.js | Initial system theme, persisted light/dark toggle, CSS palette and redraw notifications |
+| static/navigation.js | Persisted sidebar collapse and accessible mobile navigation |
 | compose.yaml; Dockerfile; docker/ | Deployment, local gateway and optional model setup |
 
 The original architecture/GUI/doublet implementation added tests without execution, as instructed. A subsequent Bad Gateway report identified a startup `SyntaxError` in the doublet HTML table's list comprehension. The fix separates the rows and HTML composition and adds coverage for labels, counts, missing thresholds, warnings, escaping and Off mode.
@@ -189,9 +195,13 @@ For the 2026-11-18 GUI redesign, **69 Python tests, 29 JavaScript unit tests and
 
 The 2026-11-19 makeover adds a persistent Dark mode toggle to both pages. `theme.js` runs before styles to apply `data-theme`, uses `sc_analyst_theme` in localStorage, follows the OS until an explicit preference exists, handles blocked storage and synchronises tabs. Shared CSS tokens cover surfaces, forms, tables and plot colours. SVG/canvas redraw on `sc-theme-change` without requesting analysis or changing view bounds; PNG/SVG exports use the current background and text palette. Technical downloads, abundant-gene suggestions and detailed summaries are disclosed on demand.
 
-For this makeover the user authorised adding/updating tests **but not running them**. Theme persistence/system/storage handling, modal navigation and real-browser theme/chart checks were added or updated; no tests, builds, application or browser checks were executed. Docker was stopped and was left stopped. Earlier passing counts/screenshots belong to the previous GUI, so visual validation of this version remains outstanding.
+For the 2026-11-21 design branch, fresh permission covered test updates and execution. **69 Python tests, 34 JavaScript unit tests and one real Chrome regression passed**. The browser additionally checks collapse persistence, accessible icon names, mobile focus wrapping/Escape, direct history links, blank setup, revision URLs and theme persistence. Saved request equality and absence of revise/resume/pause/cancel submissions guard exploration. Current screenshots in `results/gui-review` include light/dark Overview, collapsed navigation, cell/gene views, the filter drawer, setup and mobile layouts. The image was rebuilt using cached dependencies and app/gateway remain running at the canonical local URL. Scientific code and dependencies were unchanged.
 
 Known limits: matrices/metric tables fit in RAM; CSV/TSV import is dense; progress is stage-based without a heartbeat or mid-stage pause; pagination can leave an unclosed-reader ResourceWarning; dependency ranges and image tags are not release-pinned. These remain follow-up work.
+
+For the current section cleanup, fresh permission covered test updates and execution. **67 Python tests, 40 JavaScript unit tests and one real Chrome regression passed**. Coverage includes the single Overview distribution below the summary cards, saved-result isolation, full-scope/unique/selected exclusion counts, removed label/combination panels, directly visible distributions/doublets, themes, fullscreen and desktop/mobile navigation. Screenshots in `results/gui-review` were visually inspected, including Overview, exclusions, distributions and doublets. Docker was rebuilt using cached dependencies after confirming no analysis was running; app/gateway remain up at the canonical local URL. The existing pagination-reader ResourceWarning remains; scientific dependencies and filtering behavior were unchanged.
+
+The subsequent accordion/percentage update was authorised for test updates **without execution**. Tests now cover all six headings/order, opening/closing panels, direct section links, full-scope versus selected percentages and empty selections. No tests, builds or browser checks were run for this update; the preceding 108 passing checks and screenshots belong to `7e4b3f2`.
 
 ## 10. Backup and continuation
 

@@ -58,4 +58,55 @@ test("view navigation switches accessible panels and resolves old section links"
   assert.equal(fields["view-title"].textContent, "Cell quality");
   review.show("overview");
   assert.equal(fields["filter-dialog"].open, false);
+  fields.distributions = {...element(), tagName: "DETAILS"};
+  review.show("distributions", "distributions");
+  assert.equal(fields.distributions.open, true);
+  assert.equal(fields["view-cell-qc"].hidden, false);
+  fields["distribution-statistics"] = {...element(), tagName: "DETAILS"};
+  review.show("distribution-statistics", "distribution-statistics");
+  assert.equal(fields["distribution-statistics"].open, true);
+});
+
+function overviewDistribution(report, metric = "total_counts", sample = "a") {
+  const fields = {"overview-metric": {value: metric}, "sample-select": {value: sample}};
+  const plots = [];
+  const context = vm.createContext({
+    currentReport: report, $: (id) => fields[id] ||= {}, empty: (text) => text,
+    mountHistogram: (...args) => plots.push(args)
+  });
+  const start = source.indexOf("  function renderOverviewDistribution()");
+  const end = source.indexOf("\n  async function loadComparisons", start);
+  new vm.Script(source.slice(start, end)).runInContext(context);
+  context.renderOverviewDistribution();
+  return {fields, plots};
+}
+
+test("the Overview dropdown shows exactly one selected distribution from the saved sample", () => {
+  const report = {samples: {a: {metrics: {total_counts: {before: {n: 10}}, n_genes: {before: {n: 11}}, pct_mt: {before: {n: 12}}}},
+    b: {metrics: {total_counts: {before: {n: 20}}}}}, mt_available: true, after_basis: "Final matrix after cell and gene filtering"};
+  const original = JSON.stringify(report);
+  for (const name of ["total_counts", "n_genes", "pct_mt"]) {
+    const {plots, fields} = overviewDistribution(report, name);
+    assert.equal(plots.length, 1);
+    assert.equal(plots[0][1], report.samples.a.metrics[name]);
+    assert.equal(plots[0][5].menuControls, true);
+    assert.equal(plots[0][5].afterName, "Retained (saved)");
+    assert.match(fields["overview-distribution-basis"].textContent, /Saved checkpoint/);
+  }
+  assert.equal(overviewDistribution(report, "total_counts", "b").plots[0][1].before.n, 20);
+  assert.equal(JSON.stringify(report), original);
+});
+
+test("unavailable Overview mitochondrial measurements produce an explanation", () => {
+  const report = {samples: {a: {metrics: {pct_mt: {before: {n: 10}}}}}, mt_available: false, after_basis: "Input metrics"};
+  const {plots, fields} = overviewDistribution(report, "pct_mt");
+  assert.equal(plots.length, 0);
+  assert.match(fields["overview-distribution"].innerHTML, /unavailable/);
+});
+
+test("Overview waits for saved metrics instead of showing empty synthetic distributions", () => {
+  const {plots, fields} = overviewDistribution(null);
+  assert.equal(plots.length, 0);
+  assert.equal(fields["overview-distribution-basis"].textContent, "");
+  assert.match(fields["overview-distribution"].innerHTML, /Available after QC metrics/);
 });

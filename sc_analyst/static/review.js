@@ -3,7 +3,7 @@
 const QCReview = (() => {
   const views = ["overview", "cell-qc", "gene-qc", "samples", "methods"];
   const titles = {overview: ["Overview", "Saved quality-control results."], "cell-qc": ["Cell quality", "Explore the effect of your filters."], "gene-qc": ["Gene quality", "Inspect expression and gene filtering."], samples: ["Samples", "Compare retention and supplied metadata."], methods: ["Methods & export", "Review the recorded analysis and download results."]};
-  const sections = {"cell-workspace": "cell-qc", distributions: "cell-qc", "doublet-results": "cell-qc", removals: "cell-qc", "filter-settings": "cell-qc", "gene-inspector": "gene-qc", genes: "gene-qc", annotations: "samples", decisions: "methods", records: "methods", provenance: "methods", scope: "methods", adviser: "methods"};
+  const sections = {"cell-workspace": "cell-qc", distributions: "cell-qc", "distribution-statistics": "cell-qc", "selection-inspector": "cell-qc", "doublet-results": "cell-qc", removals: "cell-qc", "filter-settings": "cell-qc", "gene-inspector": "gene-qc", genes: "gene-qc", annotations: "samples", decisions: "methods", records: "methods", provenance: "methods", scope: "methods", adviser: "methods"};
   let currentRun = null, currentReport = null, comparisonVersion = 0, initialized = false, sampleSynced = false;
 
   function show(name, section = null, updateHash = true) {
@@ -26,7 +26,7 @@ const QCReview = (() => {
     } else if (section) {
       const target = $(section);
       if (target) {
-        for (let ancestor = target.parentElement; ancestor; ancestor = ancestor.parentElement) if (ancestor.tagName === "DETAILS") ancestor.open = true;
+        for (let ancestor = target; ancestor; ancestor = ancestor.parentElement) if (ancestor.tagName === "DETAILS") ancestor.open = true;
         requestAnimationFrame(() => target.scrollIntoView({block: "start"}));
       }
     }
@@ -50,11 +50,12 @@ const QCReview = (() => {
   }
 
   function renderOverview() {
+    renderOverviewDistribution();
     const model = overviewModel(currentRun, currentReport, $("sample-select").value);
     $("overview-sample").textContent = $("sample-select").value || "All samples";
     const stats = [[model.input, "Input cells", "Before filtering"], [model.retained, "Retained cells", model.retained === null ? "Awaiting saved preview" : percent(model.retained, model.input) + " of input"], [model.removed, "Removed cells", model.removed === null ? "Awaiting saved preview" : percent(model.removed, model.input) + " of input"]];
     $("stats").innerHTML = stats.map(([value, label, caption]) => `<article class="stat"><span>${escapeHtml(label)}</span><strong>${number(value)}</strong><p>${escapeHtml(caption)}</p></article>`).join("");
-    $("retention").innerHTML = model.retained === null ? empty("Preview your filters in Cells to see retention.") : `<div class="retention-track"><svg viewBox="0 0 100 12" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(percent(model.retained, model.input))} retained"><rect width="100" height="12" fill="#6c7b88"/><rect width="${model.input ? 100 * model.retained / model.input : 0}" height="12" fill="#559896"/></svg></div><div class="retention-labels"><span><i class="swatch retained"></i>Retained <strong>${number(model.retained)}</strong></span><span><i class="swatch removed"></i>Removed <strong>${number(model.removed)}</strong></span></div>`;
+    $("retention").innerHTML = model.retained === null ? empty("Preview your filters in Cells to see retention.") : `<div class="retention-value">${escapeHtml(percent(model.retained, model.input))}<span>of input cells retained</span></div><div class="retention-track"><svg viewBox="0 0 100 12" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(percent(model.retained, model.input))} retained"><rect width="100" height="12" fill="#6c7b88"/><rect width="${model.input ? 100 * model.retained / model.input : 0}" height="12" fill="#559896"/></svg></div><div class="retention-labels"><span><i class="swatch retained"></i>Retained <strong>${number(model.retained)}</strong></span><span><i class="swatch removed"></i>Removed <strong>${number(model.removed)}</strong></span></div>`;
     const leadingRules = [...model.rules].sort((left, right) => (right.failed_cells ?? -1) - (left.failed_cells ?? -1)).slice(0, 3);
     const ruleScale = model.removed > 0 ? model.removed : model.input;
     $("overview-rules").innerHTML = leadingRules.length ? leadingRules.map((rule) => `<button class="rule-bar" type="button" title="Inspect this rule" data-overview-rule="${escapeHtml(rule.parameter)}"><span>${escapeHtml(rule.label)}</span><strong>${number(rule.failed_cells)}</strong><span class="rule-track"><svg viewBox="0 0 100 5" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="5" fill="var(--border)"/><rect width="${ruleScale && rule.failed_cells !== null ? Math.min(100, 100 * rule.failed_cells / ruleScale) : 0}" height="5" fill="#6c7b88"/></svg></span><small>${rule.failed_cells === null ? "Preview pending" : `${number(rule.unique_failures)} fail this rule alone`}</small></button>`).join("") + (model.rules.length > 3 ? `<button class="text-button" type="button" data-view="cell-qc">All ${model.rules.length} rules →</button>` : "") : empty("No saved filtering decisions yet.");
@@ -67,6 +68,17 @@ const QCReview = (() => {
       $("gene-summary-stats").innerHTML = [[totals.genes_before, "Input genes"], [totals.genes_retained, "Retained genes"], [totals.genes_retained === null ? null : totals.genes_before - totals.genes_retained, "Removed genes"]].map(([value, label]) => `<article class="stat"><span>${label}</span><strong>${number(value)}</strong><p>Across all samples · saved results</p></article>`).join("");
       $("matrix-summary").innerHTML = table(["Saved measure", "Value"], Object.entries(totals).map(([key, value]) => [key.replaceAll("_", " "), number(value)])) + `<p class="hint">Input counts retained in the final matrix: ${percent(totals.final_counts, totals.input_counts)}.</p>`;
     }
+  }
+
+  function renderOverviewDistribution() {
+    const host = $("overview-distribution"), name = $("overview-metric").value;
+    const labels = {total_counts: "Total counts", n_genes: "Detected genes", pct_mt: "Mitochondrial %"};
+    const metric = currentReport?.samples[$("sample-select").value]?.metrics[name];
+    $("overview-distribution-basis").textContent = currentReport ? "Saved checkpoint · " + currentReport.after_basis + "." : "";
+    if (!metric) { host.innerHTML = empty("Available after QC metrics."); return; }
+    const available = currentReport.metric_availability?.[name] ?? (name !== "pct_mt" || currentReport.mt_available);
+    if (!available) { host.innerHTML = empty(labels[name] + " is unavailable: no matching gene symbols were identified."); return; }
+    mountHistogram(host, metric, labels[name], null, null, {menuControls: true, afterName: "Retained (saved)"});
   }
 
   async function loadComparisons() {
@@ -88,7 +100,7 @@ const QCReview = (() => {
   function updateRun(run) {
     currentRun = run;
     const name = run.request.input_path.replaceAll("\\", "/").split("/").filter(Boolean).at(-1) || "Local analysis";
-    $("dataset-name").textContent = $("sidebar-dataset").textContent = name;
+    $("dataset-name").textContent = $("sidebar-dataset").textContent = $("sidebar-project-name").textContent = name;
     $("sidebar-run").textContent = `Run ${run.id.slice(0, 8)}${run.parent_id ? " · revision" : ""}`;
     $("resume").hidden = !["paused", "failed"].includes(run.status);
     $("pause").hidden = run.status !== "running";
@@ -129,15 +141,13 @@ const QCReview = (() => {
     });
     $("review-settings").addEventListener("click", () => show("cell-qc", "filter-settings"));
     $("close-filters").addEventListener("click", () => $("filter-dialog").close());
-    const orientNavigation = () => document.querySelector(".review-tabs").setAttribute("aria-orientation", window.innerWidth <= 760 ? "horizontal" : "vertical");
-    orientNavigation();
-    window.addEventListener("resize", orientNavigation);
     $("sample-select").addEventListener("change", () => {
       renderOverview();
       $("ws-sample").value = $("sample-select").value;
       $("ws-sample").dispatchEvent(new Event("change"));
     });
     $("sample-group").addEventListener("change", loadComparisons);
+    $("overview-metric").addEventListener("change", renderOverviewDistribution);
     $("export-results").addEventListener("click", () => {
       const artifact = currentRun.artifacts.find((name) => name === "export/filtered_counts.h5ad");
       if (artifact) { const link = document.createElement("a"); link.href = `/api/runs/${currentRun.id}/artifacts/export/filtered_counts.h5ad`; link.download = "filtered_counts.h5ad"; link.click(); }
