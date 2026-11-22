@@ -7,7 +7,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt \
     && useradd --uid 10001 --create-home analyst \
-    && mkdir /data /runs && chown analyst:analyst /runs
+    && mkdir /data /runs /downloads && chown analyst:analyst /runs /downloads
 COPY sc_analyst ./sc_analyst
 USER analyst
 EXPOSE 8000

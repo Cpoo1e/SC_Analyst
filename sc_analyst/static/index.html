@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/static/qc.css">
   <script src="/static/controls.js" defer></script>
   <script src="/static/app.js" defer></script>
+  <script src="/static/datasets.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to workspace</a>
@@ -22,6 +23,15 @@
       <h2 id="setup-title" class="sr-only">Analysis setup</h2><p id="run-id" class="muted" hidden></p>
       <p id="legacy-settings-note" class="warning" hidden>This is a legacy QC run. Review every rule before creating a revision; unset automatic choices are not carried forward.</p>
       <form id="setup">
+        <details id="public-datasets" class="setup-details dataset-source">
+          <summary>Find a public dataset <span class="summary-note">Search by accession</span></summary>
+          <p class="hint">Search GEO and BioStudies / ArrayExpress. Only the accession is sent to the repositories. Downloads and analysis stay on this computer.</p>
+          <label for="dataset-accession">Accession number</label>
+          <div class="input-group"><input id="dataset-accession" placeholder="GSE…, GSM…, E-MTAB-… or S-BSST…" maxlength="80" autocomplete="off" spellcheck="false"><button id="dataset-search" type="button">Find dataset</button></div>
+          <p id="dataset-status" class="hint" role="status" aria-live="polite"></p>
+          <div id="dataset-results"></div>
+          <div id="dataset-downloads"></div>
+        </details>
         <div class="fields input-source"><label>Count matrix or 10x folder<div class="input-group"><input id="input-path" required placeholder="pbmc3k/filtered_gene_bc_matrices/hg19"><button type="button" id="browse">Browse</button></div></label></div>
         <p class="hint">Choose a path inside the mounted data folder. Raw integer counts · 10x, AnnData, CSV or TSV. CSV/TSV uses cells as rows.</p>
         <details class="setup-details"><summary>Input options <span class="summary-note">Metadata, counts layer &amp; gene matching</span></summary><div class="fields"><label>Cell metadata <span class="optional">optional</span><input id="metadata-path" placeholder="metadata.csv"></label><label>AnnData counts layer<input id="counts-layer" placeholder="Leave blank to use X"></label><label>Mitochondrial gene prefix<input id="mt-prefix" value="MT-" placeholder="MT- (case insensitive)"></label></div></details>

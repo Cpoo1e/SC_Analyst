@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 import pandas as pd
 
@@ -15,8 +16,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from sc_analyst.contracts import AdviceRequest, RunRequest, WorkspaceRequest, validate_code
+from sc_analyst.contracts import AdviceRequest, DownloadRequest, RunRequest, WorkspaceRequest, validate_code
 from sc_analyst.doublets import attach_doublets
+from sc_analyst.dataset_client import dataset_request
 from sc_analyst.exploration import find_genes, gene_profile
 from sc_analyst.llm import ask_adviser, local_models
 from sc_analyst.runs import RunManager
@@ -73,13 +75,18 @@ def jobs() -> RunManager:
 
 @app.get("/api/files")
 def files(path: str = "") -> dict[str, Any]:
-    """Browse only mounted local inputs without uploading large matrices."""
+    """Browse read-only local inputs and the public-download virtual folder."""
     directory = input_path(path)
     if not directory.is_dir():
         raise ValueError("Select a directory to browse.")
-    root = Path(os.environ.get("SC_DATA_ROOT", "data")).resolve()
-    entries = [{"name": entry.name, "path": entry.relative_to(root).as_posix(), "directory": entry.is_dir()} for entry in directory.iterdir() if not entry.name.startswith(".") and entry.resolve().is_relative_to(root)]
-    return {"path": directory.relative_to(root).as_posix(), "entries": sorted(entries, key=lambda item: (not item["directory"], item["name"].lower()))}
+    local_root = Path(os.environ.get("SC_DATA_ROOT", "data")).resolve()
+    public = path.replace("\\", "/") == "public" or path.replace("\\", "/").startswith("public/")
+    root = Path(os.environ.get("SC_DOWNLOAD_ROOT", str(local_root / "public"))).resolve() if public else local_root
+    prefix = "public/" if public else ""
+    entries = [{"name": entry.name, "path": prefix + entry.relative_to(root).as_posix(), "directory": entry.is_dir()} for entry in directory.iterdir() if not entry.name.startswith(".") and entry.resolve().is_relative_to(root) and not (directory == local_root and entry.name == "public")]
+    if directory == local_root and Path(os.environ.get("SC_DOWNLOAD_ROOT", str(local_root / "public"))).is_dir():
+        entries.append({"name": "public", "path": "public", "directory": True})
+    return {"path": "public" if public and directory == root else prefix + directory.relative_to(root).as_posix(), "entries": sorted(entries, key=lambda item: (not item["directory"], item["name"].lower()))}
 
 
 @app.get("/api/models")
@@ -89,6 +96,40 @@ def models() -> dict[str, Any]:
         return {"models": local_models(), "error": None}
     except Exception as error:
         return {"models": [], "error": f"Local Ollama is unavailable: {error}"}
+
+
+@app.get("/api/datasets/lookup")
+def dataset_lookup(accession: str) -> dict[str, Any]:
+    """Find repository records and selectable files for an accession."""
+    return dataset_request("/lookup?" + urlencode({"accession": accession}))
+
+
+@app.get("/api/datasets/downloads")
+def dataset_downloads() -> list[dict[str, Any]]:
+    """List local public datasets and active transfer progress."""
+    return dataset_request("/downloads")
+
+
+@app.post("/api/datasets/downloads", status_code=201)
+def dataset_download(request: DownloadRequest) -> dict[str, Any]:
+    """Start preparing user-selected public files in the local data volume."""
+    return dataset_request("/downloads", request.model_dump())
+
+
+@app.get("/api/datasets/downloads/{identifier}")
+def dataset_download_status(identifier: str) -> dict[str, Any]:
+    """Read one transfer using a constrained identifier."""
+    if not re.fullmatch(r"[a-f0-9]{32}", identifier):
+        raise ValueError("Unknown download.")
+    return dataset_request(f"/downloads/{identifier}")
+
+
+@app.post("/api/datasets/downloads/{identifier}/cancel")
+def dataset_download_cancel(identifier: str) -> dict[str, Any]:
+    """Cancel a transfer through the isolated dataset service."""
+    if not re.fullmatch(r"[a-f0-9]{32}", identifier):
+        raise ValueError("Unknown download.")
+    return dataset_request(f"/downloads/{identifier}/cancel", {})
 
 
 @app.get("/api/runs")

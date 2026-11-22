@@ -19,6 +19,12 @@ Ollama is optional, under the `assistant` Compose profile. If upgrading from the
 
 ## QC workflow
 
+**Public datasets:** expand **Find a public dataset** on New analysis. Enter a GEO `GSE`/`GSM`, ArrayExpress `E-MTAB`/`E-GEOD`, or BioStudies `S-BSST` accession, review the source records and select files to download. GEO series also check their `E-GEOD` counterpart; sample/linked-record choices let you inspect more specific records. Missing records and repository failures are shown separately. No LLM is involved.
+
+Downloads run locally with progress and cancellation. TAR/ZIP archives (including nested archives) and gzip files are prepared automatically; matching 10x triplets are grouped by prefix. Choose a resulting matrix, optionally choose compatible cell metadata, then review settings and start QC. Separate matrices are not merged. CSV/TSV must already use cells as rows; custom text tables, normalized-only data, sequencing reads and repository-specific metadata may need manual preparation. AnnData still requires the correct raw-count layer.
+
+The `datasets` Docker service alone has download-network access; the analysis app remains on the internal network. Public files persist in the named `datasets` volume and appear as `public/…` in the local browser. Saved downloads can be reused after refresh/restart; cancelled/failed/interrupted transfers require selecting the files again. There is no byte-range resume. Source records, selected file URLs and downloaded SHA-256 hashes are saved and copied into the import provenance. Local-file QC works without internet; public lookup/download needs internet.
+
 Supports 10x MTX folders (including gzipped files), modern 10x HDF5, AnnData `.h5ad`, and cells-by-genes CSV/TSV. CSV/TSV requires gene headers and a first column of cell IDs. Inputs must contain non-negative integer raw counts; choose the counts layer for an AnnData object whose `X` is normalized.
 
 Optional metadata needs unique `cell_id` rows and a `sample` column matching the input cells. Otherwise an AnnData sample column is used, or cells belong to `sample_1`. Mitochondrial matching uses gene symbols where available and a configurable, case-insensitive prefix.
@@ -98,7 +104,7 @@ Checkpoint reuse verifies artifact hashes and recorded analysis/Python/app versi
 
 Compose directs [Numba's compiled cache](https://numba.readthedocs.io/en/stable/reference/envvars.html#numba-cache-dir) and Matplotlib configuration to the writable `/tmp` mount. The application filesystem remains read-only. Caches are temporary; the first doublet run after container recreation may compile functions again.
 
-`docker compose stop` stops the default services; use `docker compose --profile assistant stop` to include optional Ollama. Ordinary `down` retains volumes; **`down -v` deletes saved analyses and models**. Back up host inputs and named volumes separately.
+`docker compose stop` stops the default services; use `docker compose --profile assistant stop` to include optional Ollama. Ordinary `down` retains volumes; **`down -v` deletes saved analyses, public downloads and models**. Back up host inputs and named volumes separately.
 
 There is no artificial cell-count cap or runtime limit. Import/filtering and optional doublet scoring currently load matrices into RAM; CSV/TSV import is dense. Workspace metrics are held in RAM; gene colouring reads sparse row blocks. This milestone does not implement FASTQ processing, ambient correction, empty-droplet calling or downstream analysis.
 
@@ -106,6 +112,6 @@ There is no artificial cell-count cap or runtime limit. Import/filtering and opt
 
 Use the [10x PBMC3K filtered matrix](https://cf.10xgenomics.com/samples/cell/pbmc3k/pbmc3k_filtered_gene_bc_matrices.tar.gz) from the [10x dataset page](https://www.10xgenomics.com/datasets/3-k-pbm-cs-from-a-healthy-donor-1-standard-1-1-0). Extract it under `data` and select its `hg19` folder. It contains already cell-called barcodes.
 
-At checkpoint `7e4b3f2`, **67 Python tests, 40 JavaScript unit tests and one real Chrome regression passed**. Coverage includes QC/doublet/export behavior, the Overview metric dropdown and position, saved-result isolation during drafts, combined exclusion counts, directly visible diagnostics, theme persistence and desktop/mobile navigation. Screenshots are in ignored `results/gui-review`. The app was rebuilt with cached dependencies and remains running locally. Biological accuracy and other browser engines remain unverified; the existing pagination-reader warning, in-memory scaling limits and floating dependency/image versions remain follow-up work.
+The accession-import update passes the existing Python suite, 16 new loader checks, 41 JavaScript unit checks and a real Chrome loader regression. An opt-in live check resolves GEO/BioStudies records and downloads a small study-design file. Coverage includes both HTTP services, archive safety, transfer failure/cancellation/recovery, raw-count/ID preservation, import provenance and light/dark/mobile loading. Loader screenshots are in ignored `results/dataset-tests`. Tests use the existing image with mounted source; this update has not rebuilt/recreated the installed app.
 
-The later accordion/percentage update adds or updates navigation, section-order and denominator tests. **Those updates have not been run, built or browser-verified**, as instructed; the earlier results/screenshots describe `7e4b3f2`.
+The earlier full QC Chrome regression and deployment check passed at `7e4b3f2`; the latest loader browser check uses repository fixtures rather than a downloaded biological matrix. Biological accuracy, other browser engines, in-memory scaling and the existing pagination-reader warning remain follow-up work.

@@ -17,6 +17,21 @@
   --plot-grid:#343434; --plot-selection:#ededeb; --plot-selection-fill:#8bc7b625;
 }
 * { box-sizing:border-box; }
+.dataset-source { margin-bottom:24px; }
+.dataset-source .input-group button { white-space:nowrap; flex-shrink:0; }
+.dataset-study { margin:24px 0; padding-top:16px; border-top:1px solid var(--border); }
+.dataset-study h3 { margin:0 0 8px; font-size:15px; }
+.dataset-study > a { font-size:13px; }
+.dataset-files { max-height:340px; overflow:auto; margin:16px 0; }
+.dataset-file { display:flex; align-items:flex-start; gap:12px; padding:10px 0; cursor:pointer; }
+.dataset-file input { margin-top:3px; flex-shrink:0; }
+.dataset-file span { min-width:0; overflow-wrap:anywhere; }
+.dataset-file strong { display:block; font-size:13px; font-weight:500; }
+.dataset-file small { display:block; margin-top:4px; color:var(--muted); line-height:1.5; }
+.dataset-checks { padding-left:18px; }
+#dataset-downloads:not(:empty) { margin-top:24px; padding-top:16px; border-top:1px solid var(--border); }
+#dataset-downloads label { margin-top:16px; }
+#dataset-saved { margin-top:24px; }
 html { scroll-behavior:smooth; }
 body { margin:0; display:grid; grid-template-columns:232px minmax(0,1fr); grid-template-rows:64px 1fr; min-height:100vh; }
 button,input,select,textarea { font:inherit; }

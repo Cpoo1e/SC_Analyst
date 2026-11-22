@@ -2,6 +2,7 @@
 
 import html
 import json
+import os
 import sys
 from pathlib import Path
 from uuid import uuid4
@@ -19,10 +20,14 @@ from sc_analyst.storage import environment, read_json, seal_checkpoint, write_js
 
 
 def input_path(relative: str) -> Path:
-    """Resolve an existing input within the configured read-only data root."""
-    import os
-
-    root = Path(os.environ.get("SC_DATA_ROOT", "data")).resolve()
+    """Resolve an existing local or public input within its read-only root."""
+    relative = relative.replace("\\", "/")
+    local_root = Path(os.environ.get("SC_DATA_ROOT", "data")).resolve()
+    if relative == "public" or relative.startswith("public/"):
+        root = Path(os.environ.get("SC_DOWNLOAD_ROOT", str(local_root / "public"))).resolve()
+        relative = relative[6:].lstrip("/")
+    else:
+        root = local_root
     candidate = (root / relative).resolve()
     if not candidate.is_relative_to(root) or not candidate.exists():
         raise ValueError("Input path must exist within the mounted data directory.")
@@ -70,7 +75,13 @@ def run_stage(run: Path, stage: str) -> None:
         data.write_h5ad(work / "counts.h5ad")
         if any(sha256(Path(file)) != expected for file, expected in before.items()):
             raise ValueError("Input changed during import; start a new run from stable input files.")
-        write_json(work / "inputs.json", {"files": before, "n_cells": data.n_obs, "n_genes": data.n_vars, "counts_layer": request.counts_layer})
+        inputs = {"files": before, "n_cells": data.n_obs, "n_genes": data.n_vars, "counts_layer": request.counts_layer}
+        relative = request.input_path.replace("\\", "/").split("/")
+        if len(relative) >= 3 and relative[0] == "public":
+            provenance = input_path("/".join(relative[:2])) / "download.json"
+            if provenance.is_file():
+                inputs["public_dataset"] = read_json(provenance)
+        write_json(work / "inputs.json", inputs)
     elif stage == "metrics":
         data = ad.read_h5ad(run / "import" / "counts.h5ad")
         cells, genes, summary = calculate_metrics(data, request.mt_prefix)

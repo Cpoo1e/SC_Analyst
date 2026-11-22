@@ -11,14 +11,34 @@ services:
     restart: unless-stopped
   app:
     build: .
+    image: sc-analyst-app:latest
     environment:
       SC_LLM_CONTEXT: ${SC_LLM_CONTEXT:-8192}
       NUMBA_CACHE_DIR: /tmp/numba-cache
       MPLCONFIGDIR: /tmp/matplotlib
+      SC_DATASET_URL: http://datasets:8001
+      SC_DOWNLOAD_ROOT: /downloads
     volumes:
       - ./data:/data:ro
       - runs:/runs
+      - datasets:/downloads:ro
+    depends_on: [datasets]
     networks: [local]
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+  datasets:
+    build: .
+    image: sc-analyst-app:latest
+    command: ["uvicorn", "sc_analyst.dataset_service:app", "--host", "0.0.0.0", "--port", "8001", "--no-access-log"]
+    environment:
+      SC_DOWNLOAD_ROOT: /downloads
+    volumes:
+      - datasets:/downloads
+    networks: [local, download]
     read_only: true
     tmpfs:
       - /tmp:mode=1777
@@ -54,3 +74,4 @@ networks:
 volumes:
   runs:
   models:
+  datasets:

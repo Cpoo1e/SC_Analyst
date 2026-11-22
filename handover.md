@@ -1,6 +1,6 @@
 # SC_Analyst handover
 
-Snapshot: 2026-11-21, design branch `design/clean-workspace`. App version: `0.1.0`; QC engine: `qc_rules_v1`; executable template: `qc_v2`. Repository: [Cpoo1e/SC_Analyst](https://github.com/Cpoo1e/SC_Analyst). Workspace: `D:\Coding_Projects\sc_ana`.
+Snapshot: 2026-11-22, accession-import feature following the merged workspace design. App version: `0.1.0`; QC engine: `qc_rules_v1`; executable template: `qc_v2`. Repository: [Cpoo1e/SC_Analyst](https://github.com/Cpoo1e/SC_Analyst). Workspace: `D:\Coding_Projects\sc_ana`.
 
 ## 1. Purpose and scope
 
@@ -16,19 +16,27 @@ The canonical address is [http://127.0.0.1:8000/](http://127.0.0.1:8000/); local
 | --- | --- |
 | gateway | nginx publishes only `127.0.0.1:8000`; proxies to the app |
 | app | FastAPI, static browser UI, run coordinator and one scientific subprocess |
+| datasets | Public accession lookup/download service; no published port, analysis or run-volume access |
 | ollama | Optional `assistant` profile; internal network only, cloud features disabled |
 | model-download | Explicit `setup` profile with a separate network for downloads |
 | data | Host `./data` mounted read-only at `/data` |
 | runs | Named volume mounted at `/runs` |
+| datasets volume | Writable `/downloads` in the downloader, read-only `/downloads` in the app; virtual input prefix `public/` |
 | models | Named volume shared by Ollama and the downloader |
 
-The app has a read-only container root, a temporary filesystem, dropped capabilities and no-new-privileges. Browser assets are local. The internal analysis network has no configured external service. Initial image/model installation needs internet; installed analysis works offline.
+The app has a read-only container root, a temporary filesystem, dropped capabilities and no-new-privileges. Browser assets are local. The analysis app and optional Ollama stay on the internal network. The separate dataset service joins the internal and download networks and has no host inputs, analyses or model volumes mounted. Initial installation and public-data retrieval need internet; analysis of local/prepared inputs works offline.
 
 Ollama no longer starts as an app dependency. An already running service from the old configuration must be stopped explicitly to release its memory. There is no GPU configuration.
 
-Settings: `SC_DATA_ROOT`, `SC_RUN_ROOT`, `SC_OLLAMA_URL` (Docker default `http://ollama:11434`) and `SC_LLM_CONTEXT` (8192 by default, minimum 4096). Advice context size does not affect QC.
+Settings: `SC_DATA_ROOT`, `SC_RUN_ROOT`, `SC_DOWNLOAD_ROOT` (Docker `/downloads`), `SC_DATASET_URL` (internal `http://datasets:8001`), `SC_OLLAMA_URL` (Docker default `http://ollama:11434`) and `SC_LLM_CONTEXT` (8192 by default, minimum 4096). Advice context size does not affect QC.
 
 ## 3. Inputs and settings
+
+Public import uses accession routing rather than an LLM or general web browsing. GEO GSE/GSM records use the official SOFT self-record endpoint; GSE and E-GEOD identifiers resolve against both GEO and BioStudies. E-MTAB and S-BSST-style identifiers use BioStudies PageTab JSON plus `/info` for the canonical file root. GEO samples/parent series and linked BioStudies records can be looked up separately. Results distinguish source failures from missing records, retain original descriptions and do not infer raw counts from file names. Additional repositories are not implemented.
+
+`DatasetDownloads` saves immutable lookup catalogs under `/downloads/.catalogs`, and one durable manifest plus original/prepared files per random download ID. Clients submit catalog/file IDs, never arbitrary URLs. One transfer runs at a time; bounded-block downloads record progress, verify available byte lengths and hash downloaded bytes. The HTTPS allowlist applies to redirects too. Archive extraction rejects traversal, links, special files and overwrites; nested TAR/ZIP and gzip are supported. Exact companion prefixes yield canonical 10x folders through same-volume hard links. No samples are merged or dataset sizes capped. Count semantics still require user review and normal import validation. CSV/TSV needs cells in rows; custom text and incompatible metadata are not converted automatically.
+
+Transfer cancellation occurs between network reads/archive blocks; a read may wait up to 45 seconds. Restart marks active jobs interrupted. Completed transfers persist and can be selected again; failed/cancelled/interrupted transfers require a new selection/download and do not resume byte ranges. Partial network files are removed; other downloaded/prepared files remain in the volume. The `public/` path prefix is reserved for this read-only virtual root, including metadata. Public import copies the complete download manifest into sealed `import/inputs.json`, alongside the existing input hashes. This stores source provenance independently of the downloads volume.
 
 Supported inputs are 10x MTX directories, modern 10x HDF5, AnnData and cells-by-genes CSV/TSV. Counts must be finite, non-negative integers. Numeric-looking cell IDs remain strings, including leading zeros. Count-like values cannot establish biological rawness; normalized data are unsuitable.
 
@@ -142,7 +150,11 @@ The page displays replies as text, never executable HTML. Chat history is kept o
 
 | Route | Purpose |
 | --- | --- |
-| GET /api/files | Browse within the mounted data root |
+| GET /api/files | Browse local inputs and the virtual public-download root |
+| GET /api/datasets/lookup?accession=… | Resolve supported accessions and save selectable catalog entries |
+| GET /api/datasets/downloads; POST /api/datasets/downloads | List durable downloads or start selected catalog/file IDs |
+| GET /api/datasets/downloads/{id} | Transfer status and prepared matrix choices |
+| POST /api/datasets/downloads/{id}/cancel | Request transfer cancellation |
 | GET /api/models | Installed local advice models or connection error |
 | GET /api/runs; POST /api/runs | List/create analyses |
 | GET /api/runs/{id} | Status, completed summaries, rules and artifact names |
@@ -172,14 +184,18 @@ Hosts are restricted to localhost, 127.0.0.1 and testserver. Cross-origin mutati
 | doublets.py | Library-wise Scrublet scoring, score alignment and explicit calls/unknown states |
 | worker.py; runs.py; storage.py | Stages, coordination, revisions and sealed persistence |
 | api.py | Local UI, reports, controls and optional advice endpoint |
+| datasets.py; dataset_service.py; dataset_client.py | Accession adapters, safe local preparation, isolated downloader and internal relay |
 | llm.py | Local runtime client, model discovery and bounded advice only |
 | static/controls.js | Shared explicit/adaptive/Off controls |
 | static/plots.js | Local SVG charts, viewport controls, hover, fullscreen and export |
 | static/app.js; static/qc.js | Setup and dedicated QC/advice UI |
+| static/datasets.js | Accession search, file selection, cancellable progress and prepared-matrix chooser |
 | static/review.js | Accessible QC views, filter drawer, saved overview, metadata comparisons and export shortcuts |
 | static/theme.js | Initial system theme, persisted light/dark toggle, CSS palette and redraw notifications |
 | static/navigation.js | Persisted sidebar collapse and accessible mobile navigation |
 | compose.yaml; Dockerfile; docker/ | Deployment, local gateway and optional model setup |
+
+Accession-import validation (2026-11-22): the existing Python suite and 16 new loader tests pass, including real loopback HTTP requests through both services, prepared MTX count/identifier preservation, provenance, malformed transfers, cancellation, restart recovery and archive restrictions. All 41 JavaScript unit tests and the new Chrome loader workflow pass; the latter serves current assets with API fixtures and checks explicit selection, cancellation, no automatic QC start, text escaping and desktop/mobile themes. `tests/test_dataset_live.py` is opt-in (`SC_DATASET_LIVE=1`); it passed against GEO GSE108097 and BioStudies E-MTAB-5061, downloading only the small IDF file. Tests ran with mounted source in the existing image; no dependencies were installed or updated. Loader screenshots are under ignored `results/dataset-tests`. No image rebuild, production recreation or full QC browser rerun was authorised for this feature. Earlier deployment/browser evidence below applies to its named checkpoints.
 
 The original architecture/GUI/doublet implementation added tests without execution, as instructed. A subsequent Bad Gateway report identified a startup `SyntaxError` in the doublet HTML table's list comprehension. The fix separates the rows and HTML composition and adds coverage for labels, counts, missing thresholds, warnings, escaping and Off mode.
 

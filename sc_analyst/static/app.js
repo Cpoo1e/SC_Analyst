@@ -109,7 +109,7 @@ async function loadRun(id, populate = false) {
 async function browse(path = "") {
   const listing = await api(`/api/files?path=${encodeURIComponent(path)}`);
   browsing = listing.path === "." ? "" : listing.path;
-  $("browser-path").textContent = "/data/" + browsing;
+  $("browser-path").textContent = browsing === "public" || browsing.startsWith("public/") ? "Public downloads / " + browsing.slice(7) : "/data/" + browsing;
   $("browser-entries").replaceChildren();
   for (const entry of listing.entries) {
     const button = document.createElement("button");

@@ -16,6 +16,14 @@ PARAMETERS = {
 }
 
 
+class DownloadRequest(BaseModel):
+    """Select server-discovered files without accepting arbitrary URLs."""
+
+    model_config = ConfigDict(extra="forbid")
+    catalog_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    file_ids: list[str] = Field(min_length=1)
+
+
 class DatasetContext(BaseModel):
     """Record biological context for reports and optional advice."""
 
