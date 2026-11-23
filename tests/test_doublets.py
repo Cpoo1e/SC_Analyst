@@ -2,6 +2,7 @@
 
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 from unittest.mock import patch
 
@@ -80,6 +81,8 @@ class DoubletTests(unittest.TestCase):
             self.assertEqual(subset.n_obs, 4)
             self.assertEqual(arguments["random_state"], 0)
             self.assertEqual(arguments["expected_doublet_rate"], 0.07)
+            self.assertEqual(arguments["threshold"], 0.0)
+            warnings.warn("A preprocessing warning.", RuntimeWarning)
             subset.obs["doublet_score"] = [0.1, 0.2, 0.3, 0.9]
             subset.uns["scrublet"] = {"doublet_scores_sim": np.array([0.1, 0.2, 0.8, 0.9])}
 
@@ -88,6 +91,8 @@ class DoubletTests(unittest.TestCase):
         self.assertEqual(scoring.call_count, 2)
         self.assertEqual(set(report["groups"]), {"capture_a", "capture_b"})
         self.assertEqual(int(scores["doublet_score"].notna().sum()), 8)
+        self.assertEqual(report["scoring_call_threshold"], 0.0)
+        self.assertTrue(all(entry["warnings"] == ["A preprocessing warning."] for entry in report["groups"].values()))
         np.testing.assert_array_equal(data.X.toarray(), original.toarray())
         self.assertNotIn("doublet_score", data.obs)
         with self.assertRaisesRegex(ValueError, "absent"):
@@ -122,3 +127,24 @@ class DoubletTests(unittest.TestCase):
         self.assertEqual(list(scores.index), list(data.obs_names))
         np.testing.assert_array_equal(data.X.toarray(), counts)
         self.assertNotIn("doublet_score", data.obs)
+        self.assertNotIn("invalid value encountered in scalar divide", report["groups"]["capture_1"]["warnings"])
+
+    def test_placeholder_threshold_avoids_unused_zero_over_zero_rate(self) -> None:
+        """Prevent the real Scrublet rate warning without changing computed scores."""
+        from scanpy.preprocessing._scrublet.core import Scrublet
+
+        scrublet = Scrublet(sparse.csr_matrix(np.ones((4, 3), dtype=int)))
+        scrublet.doublet_scores_obs_ = np.array([0.1, 0.2, 0.3, 0.4])
+        scrublet.doublet_scores_sim_ = np.array([0.05, 0.15, 0.6, 0.8])
+        scrublet.doublet_errors_obs_ = np.full(4, 0.01)
+        original = scrublet.doublet_scores_obs_.copy()
+        with warnings.catch_warnings(record=True) as previous:
+            warnings.simplefilter("always")
+            scrublet.call_doublets(threshold=1.0, verbose=False)
+        self.assertTrue(any("invalid value encountered in scalar divide" in str(item.message) for item in previous))
+        with warnings.catch_warnings(record=True) as current:
+            warnings.simplefilter("always")
+            scrublet.call_doublets(threshold=0.0, verbose=False)
+        self.assertEqual(current, [])
+        self.assertEqual(scrublet.overall_doublet_rate_, 1.0)
+        np.testing.assert_array_equal(scrublet.doublet_scores_obs_, original)

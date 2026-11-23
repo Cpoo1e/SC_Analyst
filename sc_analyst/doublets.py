@@ -40,8 +40,9 @@ def score_doublets(data: ad.AnnData, settings: DoubletSettings) -> tuple[pd.Data
         try:
             with warnings.catch_warnings(record=True) as captured:
                 warnings.simplefilter("always")
+                # Final calls are resolved below; zero keeps the unused rate summary defined.
                 sc.pp.scrublet(subset, expected_doublet_rate=settings.expected_rate, n_prin_comps=components,
-                               threshold=1.0, random_state=0, use_approx_neighbors=False, verbose=False)
+                               threshold=0.0, random_state=0, use_approx_neighbors=False, verbose=False)
             entry["warnings"] = list(dict.fromkeys(str(item.message)[:500] for item in captured if not issubclass(item.category, (FutureWarning, DeprecationWarning))))
             scores = pd.to_numeric(subset.obs["doublet_score"], errors="coerce")
             valid = np.isfinite(scores) & scores.between(0, 1)
@@ -61,7 +62,7 @@ def score_doublets(data: ad.AnnData, settings: DoubletSettings) -> tuple[pd.Data
         except (ValueError, RuntimeError, IndexError, ZeroDivisionError, FloatingPointError) as error:
             entry["warnings"].append("Scrublet could not assess this group: " + str(error)[:500])
     return cells, {"method": "Scanpy Scrublet", "scanpy_version": version("scanpy"), "batch_key": settings.batch_key,
-                   "expected_rate": settings.expected_rate, "random_state": 0, "scoring_call_threshold": 1.0, "groups": groups,
+                   "expected_rate": settings.expected_rate, "random_state": 0, "scoring_call_threshold": 0.0, "groups": groups,
                    "basis": "Raw input counts, separately per supplied capture/library group. Scrublet internally filters features/cells; omitted cells remain unassessed. Calls use score > threshold; predicted doublets are not confirmed identities."}
 
 

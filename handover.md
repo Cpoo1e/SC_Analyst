@@ -1,6 +1,6 @@
 # SC_Analyst handover
 
-Snapshot: 2026-11-22, accession-import feature following the merged workspace design. App version: `0.1.0`; QC engine: `qc_rules_v1`; executable template: `qc_v2`. Repository: [Cpoo1e/SC_Analyst](https://github.com/Cpoo1e/SC_Analyst). Workspace: `D:\Coding_Projects\sc_ana`.
+Snapshot: 2026-11-23, accession-import feature and doublet warning fix following the merged workspace design. App version: `0.1.0`; QC engine: `qc_rules_v1`; executable template: `qc_v2`. Repository: [Cpoo1e/SC_Analyst](https://github.com/Cpoo1e/SC_Analyst). Workspace: `D:\Coding_Projects\sc_ana`.
 
 ## 1. Purpose and scope
 
@@ -78,7 +78,7 @@ Mitochondrial, ribosomal and haemoglobin categories use transparent symbol match
 
 The durable sequence is `import → metrics → [doublets] → plan → preview → export`; the doublet stage is skipped entirely when Off. Plan means building reproducible rules.
 
-`doublets.py` uses pinned `scanpy[scrublet]==1.11.5`, with default expected rate 0.05, seed 0 and exact neighbours, independently per user-named capture/library column (default `sample`). The scoring wrapper uses an internal non-removing threshold of 1 solely to obtain scores; actual calls use the user threshold or `skimage.filters.threshold_minimum` on saved simulated scores. Record both in provenance. PCs are capped at 30 and reduced for cell/feature dimensions; preprocessing/numerical failures leave that group explicitly unassessed. Original counts remain unchanged. Scores are aligned by cell ID; calls use strict `>` and unknown calls remain retained by this rule. Scoring always pauses for review; warnings can also pause planning. Removal acts before gene prevalence. Preview tables and exported `obs.qc_doublet_*`/`qc_predicted_doublet` preserve scores, calls and status. HTML/JSON reports include coverage, thresholds and warnings.
+`doublets.py` uses pinned `scanpy[scrublet]==1.11.5`, with default expected rate 0.05, seed 0 and exact neighbours, independently per user-named capture/library column (default `sample`). The scoring wrapper uses a temporary threshold of zero to keep its unused detection-rate summary defined; a temporary value of one produced a 0/0 warning despite finite scores. Final calls use the user threshold or `skimage.filters.threshold_minimum` on saved simulated scores. Record both in provenance. PCs are capped at 30 and reduced for cell/feature dimensions; preprocessing/numerical failures leave that group explicitly unassessed. Original counts remain unchanged. Scores are aligned by cell ID; calls use strict `>` and unknown calls remain retained by this rule. Scoring always pauses for review; warnings can also pause planning. Removal acts before gene prevalence. Preview tables and exported `obs.qc_doublet_*`/`qc_predicted_doublet` preserve scores, calls and status. HTML/JSON reports include coverage, thresholds and warnings.
 
 | Stage | Main artifacts |
 | --- | --- |
@@ -172,6 +172,8 @@ The page displays replies as text, never executable HTML. Chat history is kept o
 Hosts are restricted to localhost, 127.0.0.1 and testserver. Cross-origin mutations are rejected; static assets and browser connections use a same-origin policy. This is a trusted local application, without user accounts or a multi-user permission model. Swagger/ReDoc are disabled.
 
 ## 9. Source map and validation
+
+The scalar-division fix passed seven doublet tests on 2026-11-23, including real scoring, unchanged scores across temporary calling thresholds and preservation of unrelated warnings. Existing checkpoints retain recorded warnings; revisions may reuse those scores. A fresh run after rebuilding uses the corrected call. Saved mitochondrial settings and results were not changed.
 
 | Source | Responsibility |
 | --- | --- |
