@@ -5,12 +5,12 @@ const test = require("node:test");
 const vm = require("node:vm");
 
 function desktop() {
-  const calls = [], frame = {url: "http://127.0.0.1:8123/"};
+  const calls = [], frame = {url: "http://127.0.0.1:8123/", parent: null};
   const dialog = {showMessageBox: async () => ({response: 0}), showOpenDialog: async (_, options) => { calls.push(options); return {canceled: false, filePaths: ["D:\\counts.csv"]}; }};
   const electron = {app: {setPath() {}, getPath: () => "user-data", setAppLogsPath() {}, commandLine: {appendSwitch() {}}, requestSingleInstanceLock: () => false, quit() {}}, dialog};
-  const context = vm.createContext({require: name => name === "electron" ? electron : name === "node:fs" ? {mkdirSync() {}} : require(name), process: {env: {}}, __dirname: path.resolve(__dirname, "../desktop"), URL, fetch: async () => {}, AbortSignal, setTimeout, clearTimeout, frame});
+  const context = vm.createContext({require: name => name === "electron" ? electron : name === "node:fs" ? {mkdirSync() {}, writeFileSync() {}, renameSync() {}} : require(name), process: {env: {}}, __dirname: path.resolve(__dirname, "../desktop"), URL, fetch: async () => {}, AbortSignal, setTimeout, clearTimeout, frame});
   new vm.Script(fs.readFileSync(path.join(__dirname, "../desktop/main.cjs"), "utf8")).runInContext(context);
-  vm.runInContext("origin = 'http://127.0.0.1:8123'; window = {webContents: {mainFrame: frame}}", context);
+  vm.runInContext("origin = 'http://127.0.0.1:8123'; window = {webContents: {id: 1, mainFrame: frame}}", context);
   return {context, frame, dialog, calls};
 }
 
@@ -18,6 +18,20 @@ test("desktop navigation accepts only the exact private backend origin", () => {
   const {context} = desktop();
   assert.equal(context.isInternal("http://127.0.0.1:8123/qc/123"), true);
   for (const url of ["http://127.0.0.1:8124/", "http://127.0.0.1:8123.evil.example/", "https://unrelated.example/", "file:///private.txt", "javascript:alert(1)"]) assert.equal(context.isInternal(url), false);
+});
+
+test("preference IPC replies exactly once with the saved value and rejects other frames", () => {
+  const {context, frame} = desktop();
+  const replies = [];
+  const event = {sender: {id: 1}, senderFrame: frame, set returnValue(value) { replies.push(value); }};
+  context.preference(event, "sc_analyst_theme", "dark");
+  assert.deepEqual(replies.splice(0), [null]);
+  context.preference(event, "sc_analyst_theme");
+  assert.deepEqual(replies.splice(0), ["dark"]);
+  context.preference({...event, sender: {id: 2}, set returnValue(value) { replies.push(value); }}, "sc_analyst_theme");
+  assert.deepEqual(replies.splice(0), [null]);
+  context.preference(event, "arbitrary-file");
+  assert.deepEqual(replies.splice(0), [null]);
 });
 
 test("native input picker refuses subframes, external pages and arbitrary commands", async () => {

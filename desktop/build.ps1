@@ -16,6 +16,7 @@ $env:TMP = $env:TEMP
 $env:PIP_CACHE_DIR = Join-Path $cacheRoot "pip"
 $env:ELECTRON_CACHE = Join-Path $cacheRoot "electron"
 $env:ELECTRON_BUILDER_CACHE = Join-Path $cacheRoot "electron-builder"
+$env:ELECTRON_BUILDER_COMPRESSION_LEVEL = "5"
 $env:npm_config_cache = Join-Path $cacheRoot "npm"
 $env:PYTHONDONTWRITEBYTECODE = "1"
 

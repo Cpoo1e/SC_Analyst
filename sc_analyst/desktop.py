@@ -29,7 +29,7 @@ def configure(settings: dict[str, Any]) -> Path:
 
 async def serve() -> None:
     """Expose one loopback server and stop it when its owning desktop process exits."""
-    configure(json.loads(sys.stdin.readline()))
+    configure(json.loads(sys.stdin.buffer.readline()))
     import uvicorn
     from sc_analyst import api, dataset_service
 
@@ -51,7 +51,7 @@ async def serve() -> None:
 
         def watch_parent() -> None:
             """Request graceful service shutdown when Electron closes its input pipe."""
-            sys.stdin.read()
+            sys.stdin.buffer.read()
             server.should_exit = True
 
         threading.Thread(target=watch_parent, daemon=True).start()

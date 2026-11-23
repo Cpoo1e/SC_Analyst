@@ -15,6 +15,8 @@ The initial beta is unsigned. Its adjacent `.sha256` file records the download c
 
 Projects, history, downloaded datasets and scientific caches live under `%APPDATA%\SC_Analyst`; installation files are separate. Updates and uninstalling preserve this directory. Docker volumes are separate and are not migrated automatically. Back up the complete desktop project directory to preserve checkpoints and history. Checkpoint environment validation still applies across application versions.
 
+Theme, sidebar, console and pinned-gene preferences are stored in `preferences.json`, independently of the private server's changing port.
+
 Electron starts the bundled Python interpreter on a random loopback port and injects a private token into requests. No server listens on the network interface. The renderer has no Node access; native file selection is exposed through a restricted preload bridge. Repository access runs through the existing downloader mounted inside the authenticated local service. Desktop mode has no Docker network isolation, although QC makes no external requests. External HTTPS links open in the system browser.
 
 Closing during an active analysis/download asks for confirmation. Analysis shutdown preserves completed checkpoints; the unfinished stage is rerun on resume. Interrupted downloads require restarting the download. A second launch focuses the existing window. Core QC and raw-count semantics are unchanged.

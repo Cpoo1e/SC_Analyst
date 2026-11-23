@@ -10,7 +10,7 @@ const executable = path.join(root, "desktop/dist/win-unpacked/SC_Analyst.exe");
 
 test("packaged Windows app runs QC privately and preserves history after reopening", {timeout: 240000, skip: process.platform !== "win32" || !fs.existsSync(executable)}, async () => {
   const output = path.join(root, "results/desktop-browser", String(Date.now()));
-  const profile = path.join(output, "user-data");
+  const profile = path.join(output, "user-data-研究");
   fs.mkdirSync(profile, {recursive: true});
   const matrix = path.join(output, "counts.csv");
   fs.writeFileSync(matrix, "cell_id,MT-A,GENE1,GENE2,GENE3\n" + Array.from({length: 12}, (_, index) => `${String(index + 1).padStart(3, "0")},${index ? index + 1 : 0},${index ? 2 : 0},${index ? 3 : 0},1`).join("\n") + "\n");
@@ -74,7 +74,10 @@ test("packaged Windows app runs QC privately and preserves history after reopeni
   async function close() {
     const exited = once(child, "exit");
     await evaluate("window.close()");
-    await Promise.race([exited, new Promise((_, reject) => setTimeout(() => reject(new Error("Desktop did not shut down cleanly.")), 15000))]);
+    let timer;
+    try {
+      await Promise.race([exited, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("Desktop did not shut down cleanly.")), 15000); })]);
+    } finally { clearTimeout(timer); }
     socket.close(); socket = null;
   }
 
@@ -107,7 +110,7 @@ test("packaged Windows app runs QC privately and preserves history after reopeni
     await assert.rejects(fetch(origin + "/api/app"));
     await launch();
     await waitFor(`document.querySelector('#history')?.textContent.includes('counts.csv')`);
-    assert.equal(await evaluate("document.documentElement.dataset.theme"), "dark");
+    assert.equal(await evaluate("document.documentElement.dataset.theme"), "dark", await evaluate("JSON.stringify({theme: document.documentElement.dataset.theme, saved: window.scAnalyst.getItem('sc_analyst_theme')})"));
     assert.equal(await evaluate(`api('/api/runs').then(runs=>runs.find(run=>run.id===${JSON.stringify(runId)})?.status)`), "completed");
     await close();
     assert.deepEqual(errors, []);

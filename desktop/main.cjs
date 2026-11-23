@@ -116,8 +116,21 @@ async function chooseInput(event, kind) {
   return result.canceled ? null : result.filePaths[0];
 }
 
+function preference(event, key, value) {
+  if (event.sender.id !== window.webContents.id || event.senderFrame?.parent !== null || !isInternal(event.senderFrame.url) || typeof key !== "string") { event.returnValue = null; return; }
+  if (!["sc_analyst_theme", "sc_analyst_sidebar", "sc_analyst_console_open"].includes(key) && !/^sc_analyst_genes_[a-f0-9]{32}$/.test(key)) { event.returnValue = null; return; }
+  if (value === undefined) { event.returnValue = preferences[key] ?? null; return; }
+  if (typeof value !== "string" || value.length > 65536) { event.returnValue = null; return; }
+  preferences[key] = value;
+  try {
+    fs.writeFileSync(preferencesPath + ".tmp", JSON.stringify(preferences), {mode: 0o600});
+    fs.renameSync(preferencesPath + ".tmp", preferencesPath);
+    event.returnValue = null;
+  } catch (_) { event.returnValue = false; }
+}
+
 async function openApplication() {
-  window = new BrowserWindow({width: 1380, height: 920, minWidth: 900, minHeight: 640, title: `SC_Analyst ${app.getVersion()}`, backgroundColor: "#f6f7f9", webPreferences: {preload: path.join(__dirname, "preload.cjs"), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, spellcheck: false}});
+  window = new BrowserWindow({width: 1380, height: 920, minWidth: 900, minHeight: 640, title: `SC_Analyst ${app.getVersion()}`, backgroundColor: "#f6f7f9", webPreferences: {preload: path.join(__dirname, "preload.cjs"), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, spellcheck: false, backgroundThrottling: false}});
   window.on("close", event => { if (!quitting) { event.preventDefault(); requestQuit(); } });
   window.webContents.on("page-title-updated", event => { event.preventDefault(); window.setTitle(`SC_Analyst ${app.getVersion()}`); });
   window.webContents.on("will-navigate", (event, url) => {
@@ -143,18 +156,7 @@ async function openApplication() {
   });
   session.defaultSession.on("will-download", (_, item) => item.setSaveDialogOptions({title: "Export SC_Analyst result", defaultPath: path.join(app.getPath("downloads"), path.basename(item.getFilename()))}));
   ipcMain.handle("choose-input", chooseInput);
-  ipcMain.on("preference", (event, key, value) => {
-    event.returnValue = null;
-    if (event.senderFrame !== window.webContents.mainFrame || !isInternal(event.senderFrame.url) || typeof key !== "string") return;
-    if (!["sc_analyst_theme", "sc_analyst_sidebar", "sc_analyst_console_open"].includes(key) && !/^sc_analyst_genes_[a-f0-9]{32}$/.test(key)) return;
-    if (value === undefined) { event.returnValue = preferences[key] ?? null; return; }
-    if (typeof value !== "string" || value.length > 65536) return;
-    preferences[key] = value;
-    try {
-      fs.writeFileSync(preferencesPath + ".tmp", JSON.stringify(preferences), {mode: 0o600});
-      fs.renameSync(preferencesPath + ".tmp", preferencesPath);
-    } catch (_) { event.returnValue = false; }
-  });
+  ipcMain.on("preference", preference);
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {label: "File", submenu: [{label: "New analysis", accelerator: "CmdOrCtrl+N", click: () => { if (origin) window.loadURL(origin); }}, {type: "separator"}, {label: "Exit", accelerator: "Alt+F4", click: requestQuit}]},
     {label: "Edit", submenu: [{role: "undo"}, {role: "redo"}, {type: "separator"}, {role: "cut"}, {role: "copy"}, {role: "paste"}, {role: "selectAll"}]},
