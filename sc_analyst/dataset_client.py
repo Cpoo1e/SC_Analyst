@@ -12,6 +12,8 @@ def dataset_request(path: str, body: dict[str, Any] | None = None) -> Any:
     base = os.environ.get("SC_DATASET_URL", "http://datasets:8001")
     data = json.dumps(body).encode() if body is not None else None
     request = Request(base.rstrip("/") + path, data=data, headers={"Content-Type": "application/json"})
+    if os.environ.get("SC_DESKTOP_TOKEN"):
+        request.add_header("X-SC-Desktop-Token", os.environ["SC_DESKTOP_TOKEN"])
     try:
         with urlopen(request, timeout=100) as response:
             return json.load(response)
@@ -22,4 +24,5 @@ def dataset_request(path: str, body: dict[str, Any] | None = None) -> Any:
             detail = "The dataset service returned an unreadable response."
         raise ValueError(detail if isinstance(detail, str) else "The selected dataset request is invalid.") from error
     except (URLError, TimeoutError, OSError) as error:
-        raise ValueError("The dataset service is unavailable. Start the datasets Docker service; local file import still works.") from error
+        remedy = "Restart SC_Analyst" if os.environ.get("SC_DESKTOP") == "1" else "Start the datasets Docker service"
+        raise ValueError(f"The dataset service is unavailable. {remedy}; local file import still works.") from error

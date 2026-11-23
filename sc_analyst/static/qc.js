@@ -29,7 +29,7 @@ let genesReady = false;
 let pinnedGenes = [];
 const pinsKey = "sc_analyst_genes_" + runId;
 try {
-  const saved = JSON.parse(localStorage.getItem(pinsKey) || "[]");
+  const saved = JSON.parse((window.scAnalyst || localStorage).getItem(pinsKey) || "[]");
   if (Array.isArray(saved)) pinnedGenes = [...new Map(saved.filter((gene) => gene && typeof gene.id === "string" && typeof gene.symbol === "string").map((gene) => [gene.id, gene])).values()].slice(0, 12);
 } catch (_) { pinnedGenes = []; }
 
@@ -176,7 +176,7 @@ function renderPins() {
 }
 
 function savePins() {
-  try { localStorage.setItem(pinsKey, JSON.stringify(pinnedGenes)); }
+  try { (window.scAnalyst || localStorage).setItem(pinsKey, JSON.stringify(pinnedGenes)); }
   catch (_) { $("gene-status").textContent = "Pins are kept for this page only because browser storage is unavailable."; }
   renderPins();
 }

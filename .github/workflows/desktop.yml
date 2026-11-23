@@ -1,0 +1,34 @@
+name: Windows desktop installer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build bundled runtime and installer
+        shell: pwsh
+        run: ./desktop/build.ps1
+      - name: Test Python backend
+        shell: pwsh
+        run: ./desktop/build/python/python.exe -m unittest discover -s tests -p 'test_*.py'
+      - name: Test desktop shell
+        run: node --test tests/test_desktop.js tests/test_desktop_browser.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SC_Analyst-windows-x64
+          path: |
+            desktop/dist/*-setup.exe
+            desktop/dist/*-setup.exe.sha256
+          if-no-files-found: error

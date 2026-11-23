@@ -9,7 +9,7 @@
   const header = document.querySelector(".topbar");
   const mobile = window.matchMedia("(max-width: 760px)");
   let collapsed = false, open = false;
-  try { collapsed = localStorage.getItem("sc_analyst_sidebar") === "collapsed"; } catch (_) {}
+  try { collapsed = (window.scAnalyst || localStorage).getItem("sc_analyst_sidebar") === "collapsed"; } catch (_) {}
 
   function render() {
     document.body.classList.toggle("nav-collapsed", collapsed);
@@ -35,7 +35,7 @@
     if (mobile.matches) { open = true; render(); close.focus(); }
     else {
       collapsed = !collapsed;
-      try { localStorage.setItem("sc_analyst_sidebar", collapsed ? "collapsed" : "expanded"); } catch (_) {}
+      try { (window.scAnalyst || localStorage).setItem("sc_analyst_sidebar", collapsed ? "collapsed" : "expanded"); } catch (_) {}
       render();
     }
   });

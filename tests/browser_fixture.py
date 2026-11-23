@@ -20,7 +20,7 @@ def main() -> None:
     os.environ.update(SC_DATA_ROOT=str(data), SC_DOWNLOAD_ROOT=str(root / "public"), SC_RUN_ROOT=str(root / "runs"))
     from sc_analyst.api import app
 
-    uvicorn.run(app, host="0.0.0.0", port=8000, log_config=None, log_level="critical", access_log=False)
+    uvicorn.run(app, host=os.environ.get("SC_TEST_HOST", "0.0.0.0"), port=int(os.environ.get("SC_TEST_PORT", "8000")), log_config=None, log_level="critical", access_log=False)
 
 
 if __name__ == "__main__":

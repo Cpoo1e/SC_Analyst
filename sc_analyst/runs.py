@@ -171,7 +171,7 @@ class RunManager:
                     manifest["events"].append({"stage": stage, "event": "started", "at": now()})
                     self.save(path, manifest)
                     write_json(path / "failure.json", {})
-                    self.process = subprocess.Popen([sys.executable, "-m", "sc_analyst.worker", str(path), stage], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    self.process = subprocess.Popen([sys.executable, "-m", "sc_analyst.worker", str(path), stage], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
                     process = self.process
                 return_code = process.wait()
                 with self.lock:

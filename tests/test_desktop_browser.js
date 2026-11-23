@@ -1,0 +1,118 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const {spawn} = require("node:child_process");
+const {once} = require("node:events");
+const test = require("node:test");
+
+const root = path.resolve(__dirname, "..");
+const executable = path.join(root, "desktop/dist/win-unpacked/SC_Analyst.exe");
+
+test("packaged Windows app runs QC privately and preserves history after reopening", {timeout: 240000, skip: process.platform !== "win32" || !fs.existsSync(executable)}, async () => {
+  const output = path.join(root, "results/desktop-browser", String(Date.now()));
+  const profile = path.join(output, "user-data");
+  fs.mkdirSync(profile, {recursive: true});
+  const matrix = path.join(output, "counts.csv");
+  fs.writeFileSync(matrix, "cell_id,MT-A,GENE1,GENE2,GENE3\n" + Array.from({length: 12}, (_, index) => `${String(index + 1).padStart(3, "0")},${index ? index + 1 : 0},${index ? 2 : 0},${index ? 3 : 0},1`).join("\n") + "\n");
+  let child, socket, call, origin, runId;
+  const errors = [];
+
+  async function launch() {
+    let diagnostics = "";
+    const environment = {...process.env, SC_ANALYST_USER_DATA: profile, TEMP: output, TMP: output, PATH: path.join(process.env.SystemRoot, "System32")};
+    delete environment.ELECTRON_RUN_AS_NODE; delete environment.NODE_OPTIONS;
+    child = spawn(executable, ["--remote-debugging-port=0", "--no-first-run"], {windowsHide: true, env: environment, stdio: ["ignore", "ignore", "pipe"]});
+    child.stderr.on("data", chunk => { diagnostics = (diagnostics + chunk.toString()).slice(-12000); });
+    const until = Date.now() + 90000;
+    let endpoint;
+    while (Date.now() < until) {
+      if (child.exitCode !== null) throw new Error("Desktop stopped: " + diagnostics);
+      const match = diagnostics.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+      if (match) {
+        const port = new URL(match[1]).port;
+        const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+        endpoint = targets.find(target => target.type === "page")?.webSocketDebuggerUrl;
+        if (endpoint) break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.ok(endpoint, "Desktop debugging endpoint did not start: " + diagnostics);
+    socket = new WebSocket(endpoint);
+    await once(socket, "open");
+    let serial = 0;
+    const pending = new Map();
+    socket.addEventListener("message", event => {
+      const message = JSON.parse(event.data);
+      if (message.id) {
+        const request = pending.get(message.id);
+        if (request) { clearTimeout(request.timer); pending.delete(message.id); message.error ? request.reject(new Error(message.error.message)) : request.resolve(message.result); }
+      }
+      if (message.method === "Runtime.exceptionThrown") errors.push(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text);
+    });
+    call = (method, params = {}) => new Promise((resolve, reject) => {
+      const id = ++serial, timer = setTimeout(() => { pending.delete(id); reject(new Error("Desktop command timed out: " + method)); }, 15000);
+      pending.set(id, {resolve, reject, timer}); socket.send(JSON.stringify({id, method, params}));
+    });
+    await call("Runtime.enable"); await call("Page.enable");
+  }
+
+  async function evaluate(expression) {
+    const result = await call("Runtime.evaluate", {expression, returnByValue: true, awaitPromise: true});
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
+    return result.result.value;
+  }
+
+  async function waitFor(expression) {
+    const until = Date.now() + 90000;
+    while (Date.now() < until) {
+      if (await evaluate(`(() => { try { return (${expression}); } catch { return false; } })()`)) return;
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+    throw new Error("Desktop condition timed out: " + expression + "; " + await evaluate("document.body.innerText"));
+  }
+
+  async function close() {
+    const exited = once(child, "exit");
+    await evaluate("window.close()");
+    await Promise.race([exited, new Promise((_, reject) => setTimeout(() => reject(new Error("Desktop did not shut down cleanly.")), 15000))]);
+    socket.close(); socket = null;
+  }
+
+  try {
+    await launch();
+    await waitFor("document.querySelector('[data-app-version]')?.textContent.includes('0.2.0') && document.querySelector('#min_counts-mode')");
+    origin = await evaluate("location.origin");
+    assert.equal((await fetch(origin + "/api/runs")).status, 401);
+    assert.equal(await evaluate("typeof window.require"), "undefined");
+    assert.deepEqual(await evaluate("Object.keys(window.scAnalyst)"), ["chooseInput", "getItem", "setItem"]);
+    assert.equal(await evaluate("window.scAnalyst.getItem('arbitrary-file')"), null);
+    await evaluate("if (document.documentElement.dataset.theme !== 'dark') document.querySelector('#theme-toggle').click()");
+    assert.match(await evaluate("document.querySelector('#input-location-hint').textContent"), /on your computer/);
+    assert.deepEqual(await evaluate("api('/api/datasets/downloads')"), []);
+    await evaluate(`document.querySelector('#input-path').value = ${JSON.stringify(matrix)}; document.querySelector('#min_counts-mode').value='value'; document.querySelector('#min_counts-mode').dispatchEvent(new Event('change')); document.querySelector('#min_counts').value='5'; document.querySelector('#pause-metrics').checked=false; document.querySelector('#pause-preview').checked=false; document.querySelector('#run-button').click()`);
+    await waitFor("currentRun?.status === 'completed' || currentRun?.status === 'failed'");
+    assert.equal(await evaluate("currentRun.status"), "completed", await evaluate("JSON.stringify(currentRun)"));
+    runId = await evaluate("currentRun.id");
+    await call("Page.navigate", {url: origin + "/qc/" + runId});
+    await waitFor("document.querySelectorAll('#stats strong').length === 3");
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('#stats strong')].map(node=>node.textContent)"), ["12", "11", "1"]);
+    const provenance = await evaluate(`fetch('/api/runs/${runId}/artifacts/export/provenance.json').then(response=>response.json())`);
+    assert.equal(provenance.inputs.n_cells, 12);
+    assert.equal(provenance.retention.cells_retained, 11);
+    await evaluate("document.querySelector('#tab-cell-qc').click()");
+    await waitFor("document.querySelector('#ws-status').textContent === ''");
+    const image = await call("Page.captureScreenshot", {format: "png"});
+    fs.writeFileSync(path.join(output, "desktop-cell-qc.png"), Buffer.from(image.data, "base64"));
+    await close();
+    await assert.rejects(fetch(origin + "/api/app"));
+    await launch();
+    await waitFor(`document.querySelector('#history')?.textContent.includes('counts.csv')`);
+    assert.equal(await evaluate("document.documentElement.dataset.theme"), "dark");
+    assert.equal(await evaluate(`api('/api/runs').then(runs=>runs.find(run=>run.id===${JSON.stringify(runId)})?.status)`), "completed");
+    await close();
+    assert.deepEqual(errors, []);
+  } finally {
+    socket?.close();
+    if (child?.exitCode === null) child.kill();
+  }
+});

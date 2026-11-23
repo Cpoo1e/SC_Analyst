@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SC_Analyst · Quality control</title>
   <script src="/static/theme.js"></script>
-  <script src="/static/navigation.js" defer></script>
+  <script src="/static/navigation.js" defer></script><script src="/static/version.js" defer></script>
   <link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/qc.css">
   <script src="/static/api.js" defer></script><script src="/static/console.js" defer></script><script src="/static/controls.js" defer></script><script src="/static/plots.js" defer></script>
   <script src="/static/workspace.js" defer></script><script src="/static/review.js" defer></script><script src="/static/qc.js" defer></script>
@@ -18,7 +18,7 @@
       <button type="button" id="tab-gene-qc" role="tab" aria-selected="false" aria-controls="view-gene-qc" tabindex="-1" data-view="gene-qc" aria-label="Gene QC" title="Gene QC"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3c0 9 10 9 10 18M17 3C17 12 7 12 7 21M8 6h8M9 10h6M9 14h6M8 18h8"/></svg><span>Gene QC</span></button>
       <button type="button" id="tab-samples" role="tab" aria-selected="false" aria-controls="view-samples" tabindex="-1" data-view="samples" aria-label="Samples" title="Samples"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><span>Samples</span></button>
       <button type="button" id="tab-methods" role="tab" aria-selected="false" aria-controls="view-methods" tabindex="-1" data-view="methods" aria-label="Methods & export" title="Methods & export"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8M8 17h5"/></svg><span>Methods & export</span></button>
-    </nav><div class="sidebar-footer"><button id="theme-toggle" class="theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false">Dark mode</button><span class="local-note"><i aria-hidden="true"></i> On your computer</span></div></aside><button id="nav-backdrop" class="nav-backdrop" type="button" aria-label="Close navigation" tabindex="-1" hidden></button>
+    </nav><div class="sidebar-footer"><button id="theme-toggle" class="theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false">Dark mode</button><span class="app-version" data-app-version aria-label="Application version"></span><span class="local-note"><i aria-hidden="true"></i> On your computer</span></div></aside><button id="nav-backdrop" class="nav-backdrop" type="button" aria-label="Close navigation" tabindex="-1" hidden></button>
   <main id="main-content" class="report-main">
     <header class="page-header"><div><p class="eyebrow">QUALITY CONTROL</p><h1 id="view-title">Overview</h1><p id="view-description" class="subtitle">Saved quality-control results.</p></div><div class="actions"><label id="sample-context">Viewing<select id="sample-select" aria-label="Sample or combined QC"></select></label><button type="button" id="review-settings" hidden>Edit filters</button></div></header>
     <div id="message" role="alert" hidden></div>

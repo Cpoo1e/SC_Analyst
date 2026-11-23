@@ -2,6 +2,7 @@
 
 import os
 import re
+import secrets
 from copy import deepcopy
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -16,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from sc_analyst import __version__
 from sc_analyst.contracts import AdviceRequest, DownloadRequest, RunRequest, WorkspaceRequest, validate_code
 from sc_analyst.doublets import attach_doublets
 from sc_analyst.dataset_client import dataset_request
@@ -41,13 +43,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     manager.shutdown()
 
 
-app = FastAPI(title="SC_Analyst", lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="SC_Analyst", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
 
 
 @app.middleware("http")
 async def local_requests(request: Request, call_next: Any) -> Any:
-    """Reject cross-origin mutations and prevent loading remote browser resources."""
+    """Authenticate desktop requests and reject unsafe browser origins."""
+    token = os.environ.get("SC_DESKTOP_TOKEN")
+    if token and not secrets.compare_digest(request.headers.get("x-sc-desktop-token", ""), token):
+        return JSONResponse({"detail": "This desktop session is private."}, status_code=401)
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
         origin = request.headers.get("origin")
         if origin and origin != f"{request.url.scheme}://{request.headers.get('host')}":
@@ -72,6 +77,12 @@ def jobs() -> RunManager:
     if manager is None:
         raise HTTPException(503, "The local coordinator is not ready.")
     return manager
+
+
+@app.get("/api/app")
+def app_info() -> dict[str, Any]:
+    """Identify the running application and its input-selection mode."""
+    return {"name": "SC_Analyst", "version": __version__, "desktop": os.environ.get("SC_DESKTOP") == "1"}
 
 
 @app.get("/api/files")

@@ -13,7 +13,7 @@ const QCConsole = (() => {
     el("console-toggle").setAttribute("aria-expanded", String(open));
     el("console-panel").hidden = !open;
     document.body.classList.toggle("console-open", open);
-    try { localStorage.setItem("sc_analyst_console_open", String(open)); } catch (_) {}
+    try { (window.scAnalyst || localStorage).setItem("sc_analyst_console_open", String(open)); } catch (_) {}
     if (open) refresh();
     else { version++; controller?.abort(); busy = false; }
   }
@@ -65,7 +65,7 @@ const QCConsole = (() => {
     if (event.key === "Escape" && !el("console-panel").hidden) { event.preventDefault(); setOpen(false); el("console-toggle").focus(); }
   });
   let saved = false;
-  try { saved = localStorage.getItem("sc_analyst_console_open") === "true"; } catch (_) {}
+  try { saved = (window.scAnalyst || localStorage).getItem("sc_analyst_console_open") === "true"; } catch (_) {}
   setOpen(saved);
   setInterval(refresh, 2500);
   return {selectRun};

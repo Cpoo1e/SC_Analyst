@@ -14,13 +14,16 @@ test("multiple samples retain shared rules and exceptions across real QC revisio
   const docker = args => execFileSync("docker", args, {encoding: "utf8", windowsHide: true, timeout: 60000});
   let browser, socket, call, started = false;
   try {
-    docker(["run", "--detach", "--pull=never", "--name", name, "--publish", "127.0.0.1::8000", "--read-only", "--tmpfs", "/tmp:mode=1777", "--volume", `${root}:/app`, "--env", "PYTHONPATH=/app", "--env", "PYTHONDONTWRITEBYTECODE=1", "--env", "NUMBA_CACHE_DIR=/tmp/numba-cache", "--env", "MPLCONFIGDIR=/tmp/matplotlib", "--env", `SC_TEST_ROOT=/app/results/multi-sample-browser/fixture-${token}`, "--entrypoint", "python", "sc-analyst-app:latest", "tests/browser_fixture.py"]);
-    started = true;
-    const base = "http://" + docker(["port", name, "8000/tcp"]).trim();
+    let base = process.env.SC_BROWSER_API;
+    if (!base) {
+      docker(["run", "--detach", "--pull=never", "--name", name, "--publish", "127.0.0.1::8000", "--read-only", "--tmpfs", "/tmp:mode=1777", "--volume", `${root}:/app`, "--env", "PYTHONPATH=/app", "--env", "PYTHONDONTWRITEBYTECODE=1", "--env", "NUMBA_CACHE_DIR=/tmp/numba-cache", "--env", "MPLCONFIGDIR=/tmp/matplotlib", "--env", `SC_TEST_ROOT=/app/results/multi-sample-browser/fixture-${token}`, "--entrypoint", "python", "sc-analyst-app:latest", "tests/browser_fixture.py"]);
+      started = true;
+      base = "http://" + docker(["port", name, "8000/tcp"]).trim();
+    }
     const ready = Date.now() + 30000;
     let available = false;
     while (Date.now() < ready) { try { available = (await fetch(base + "/api/runs")).ok; } catch (_) {} if (available) break; await new Promise(resolve => setTimeout(resolve, 100)); }
-    if (!available) throw new Error("Fixture service did not start: " + docker(["logs", name]));
+    if (!available) throw new Error("Fixture service did not start: " + (started ? docker(["logs", name]) : base));
     browser = spawn(process.env.SC_BROWSER_PATH || "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-breakpad", "--disable-crash-reporter", "about:blank"], {stdio: "ignore", windowsHide: true});
     const portFile = path.join(profile, "DevToolsActivePort"), deadline = Date.now() + 20000;
     while (!fs.existsSync(portFile) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));

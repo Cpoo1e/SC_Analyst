@@ -1,6 +1,7 @@
 """Checks for recovery and revision dependency reuse without launching workers."""
 
 import tempfile
+import subprocess
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -48,8 +49,9 @@ class RunTests(unittest.TestCase):
             manager.save(run, manifest)
             manager.active = manifest["id"]
 
-            def complete_stage(arguments: list[str], stdout: int, stderr: int) -> Mock:
+            def complete_stage(arguments: list[str], stdout: int, stderr: int, creationflags: int = 0, stdin: int = 0) -> Mock:
                 """Publish immutable fake stages without launching a subprocess."""
+                self.assertEqual(stdin, subprocess.DEVNULL)
                 stage = arguments[-1]
                 target = run / stage
                 target.mkdir()
@@ -109,7 +111,7 @@ class RunTests(unittest.TestCase):
                 manager.save(run, manifest)
                 manager.active = manifest["id"]
 
-                def complete_stage(arguments: list[str], stdout: int, stderr: int) -> Mock:
+                def complete_stage(arguments: list[str], stdout: int, stderr: int, creationflags: int = 0, stdin: int = 0) -> Mock:
                     """Publish a fake completed checkpoint without launching scientific code."""
                     stage = arguments[-1]
                     target = run / stage
@@ -160,7 +162,7 @@ class RunTests(unittest.TestCase):
             manager.save(run, manifest)
             manager.active = manifest["id"]
 
-            def complete_stage(arguments: list[str], stdout: int, stderr: int) -> Mock:
+            def complete_stage(arguments: list[str], stdout: int, stderr: int, creationflags: int = 0, stdin: int = 0) -> Mock:
                 """Publish small fake checkpoints without executing project stages."""
                 stage = arguments[-1]
                 target = run / stage

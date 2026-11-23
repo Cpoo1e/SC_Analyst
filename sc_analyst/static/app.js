@@ -104,6 +104,11 @@ async function loadRun(id, populate = false) {
 }
 
 async function browse(path = "", target = null) {
+  if (window.scAnalyst && target && !path) {
+    const selected = await window.scAnalyst.chooseInput(target.id === "metadata-path" || target.dataset.field === "metadata_path" ? "metadata" : "counts");
+    if (selected) { target.value = selected; target.dispatchEvent(new Event("input", {bubbles: true})); }
+    return;
+  }
   if (target) browseTarget = target;
   browseTarget ||= $("input-path");
   const listing = await api(`/api/files?path=${encodeURIComponent(path)}`);

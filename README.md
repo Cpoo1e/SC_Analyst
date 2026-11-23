@@ -4,6 +4,14 @@ Local scRNA-seq quality control with a browser interface, reproducible filtering
 
 See [handover.md](handover.md) for architecture, contracts, persistence and maintenance details.
 
+## Download the desktop app (Windows)
+
+Open [Releases](https://github.com/Cpoo1e/SC_Analyst/releases), select **v0.2.0-beta.1**, and download **SC_Analyst-0.2.0-beta.1-windows-x64-setup.exe** from Assets. Run the installer, then open **SC_Analyst** from the Start menu or desktop shortcut. Docker, Python and Node are included or unnecessary; no separate dependency installation is required. The repository is currently private, so downloads require GitHub access to it.
+
+Use **Browse** to choose a count-matrix file or 10x folder anywhere on your computer. Analysis and history stay local; internet is needed only for repository searches/downloads or obtaining updates. The version appears in the sidebar, window title and **Help → About SC_Analyst**. Closing during analysis asks for confirmation; completed checkpoints are preserved and unfinished stages run again when resumed.
+
+This first desktop beta targets Windows 10/11 x64 and is unsigned, so Windows may show a publisher warning. Projects live under `%APPDATA%\SC_Analyst`, separately from the installation, and survive upgrades/uninstallation. Docker history remains in its existing volume and is not automatically migrated. Optional AI advice still requires an existing local Ollama installation and model; core QC does not. See [desktop/README.md](desktop/README.md) for build and release details.
+
 ## Start locally
 
 Requires Docker Compose. Put count matrices under the repository's `data` folder; the app mounts inputs read-only.

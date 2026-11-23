@@ -4,7 +4,7 @@ const SCTheme = (() => {
   const key = "sc_analyst_theme";
   const system = window.matchMedia("(prefers-color-scheme: dark)");
   let preference = null;
-  try { preference = localStorage.getItem(key); } catch (_) {}
+  try { preference = (window.scAnalyst || localStorage).getItem(key); } catch (_) {}
   if (!["light", "dark"].includes(preference)) preference = null;
 
   function apply(theme) {
@@ -21,7 +21,7 @@ const SCTheme = (() => {
 
   function toggle() {
     preference = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-    try { localStorage.setItem(key, preference); } catch (_) {}
+    try { (window.scAnalyst || localStorage).setItem(key, preference); } catch (_) {}
     apply(preference);
   }
 

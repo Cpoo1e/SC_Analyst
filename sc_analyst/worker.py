@@ -21,17 +21,21 @@ from sc_analyst.activity import record_activity
 
 
 def input_path(relative: str) -> Path:
-    """Resolve an existing local or public input within its read-only root."""
+    """Resolve mounted inputs or explicitly selected desktop files and folders."""
     relative = relative.replace("\\", "/")
     local_root = Path(os.environ.get("SC_DATA_ROOT", "data")).resolve()
-    if relative == "public" or relative.startswith("public/"):
+    if os.environ.get("SC_DESKTOP") == "1" and Path(relative).is_absolute():
+        candidate = Path(relative).resolve()
+        root = candidate if candidate.is_dir() else candidate.parent
+    elif relative == "public" or relative.startswith("public/"):
         root = Path(os.environ.get("SC_DOWNLOAD_ROOT", str(local_root / "public"))).resolve()
         relative = relative[6:].lstrip("/")
+        candidate = (root / relative).resolve()
     else:
         root = local_root
-    candidate = (root / relative).resolve()
+        candidate = (root / relative).resolve()
     if not candidate.is_relative_to(root) or not candidate.exists():
-        raise ValueError("Input path must exist within the mounted data directory.")
+        raise ValueError("Select an existing input file or folder." if os.environ.get("SC_DESKTOP") == "1" else "Input path must exist within the mounted data directory.")
     if candidate.is_dir():
         for entry in candidate.rglob("*"):
             if not entry.resolve().is_relative_to(root):
