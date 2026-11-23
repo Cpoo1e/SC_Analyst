@@ -141,9 +141,10 @@ def list_runs() -> list[dict[str, Any]]:
 @app.post("/api/runs", status_code=201)
 def create_run(request: RunRequest) -> dict[str, Any]:
     """Validate input paths before creating a background QC run."""
-    input_path(request.input_path)
-    if request.metadata_path:
-        input_path(request.metadata_path)
+    for source in request.inputs or [request]:
+        input_path(source.input_path)
+        if source.metadata_path:
+            input_path(source.metadata_path)
     return jobs().create(request)
 
 
@@ -167,9 +168,10 @@ def get_run(run_id: str) -> dict[str, Any]:
 @app.post("/api/runs/{run_id}/revise", status_code=201)
 def revise_run(run_id: str, request: RunRequest) -> dict[str, Any]:
     """Branch an analysis while preserving its parent and compatible checkpoints."""
-    input_path(request.input_path)
-    if request.metadata_path:
-        input_path(request.metadata_path)
+    for source in request.inputs or [request]:
+        input_path(source.input_path)
+        if source.metadata_path:
+            input_path(source.metadata_path)
     return jobs().create(request, parent_id=run_id)
 
 

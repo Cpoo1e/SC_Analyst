@@ -1,4 +1,4 @@
-"""Build reproducible QC policies from explicit values or per-sample MAD rules."""
+"""Build reproducible QC policies from shared and sample-specific rules."""
 
 import math
 from pathlib import Path
@@ -13,11 +13,12 @@ TEMPLATE = Path(__file__).parent / "templates" / "qc_v2.py.txt"
 
 
 def build_policy(request: RunRequest, summary: dict[str, Any], cells: pd.DataFrame) -> tuple[str, dict[str, Any]]:
-    """Calculate selected rules without inference and record their exact measurements."""
+    """Resolve explicit, per-sample or pooled MAD rules with measured provenance."""
     samples: dict[str, dict[str, int | float | None]] = {}
     rationales = []
     evidence = {}
     warnings = []
+    statistics: dict[tuple[str, str], tuple[float, float, int]] = {}
     for sample in sorted(summary["samples"]):
         frame = cells[cells["sample"].eq(sample)]
         samples[sample] = {}
@@ -29,26 +30,35 @@ def build_policy(request: RunRequest, summary: dict[str, Any], cells: pd.DataFra
             identifiers = []
             override = request.sample_overrides.get(sample, {})
             if parameter in override:
-                value = override[parameter]
+                value = None if override[parameter] == "adaptive" else override[parameter]
                 method = "manual" if value is not None else "disabled"
                 reason = "Explicit sample-specific draft value." if value is not None else "Explicit sample-specific disabling of this bound."
-            if parameter in request.adaptive and parameter not in override:
+            adaptive = override.get(parameter) == "adaptive" or parameter in request.adaptive and parameter not in override
+            if adaptive:
                 method = "adaptive_mad"
                 if metric == "pct_mt" and not summary["mt_genes"]:
                     reason = "No mitochondrial genes matched. No adaptive mitochondrial bound was calculated."
                     warnings.append(f"{sample}: {reason}")
                 else:
-                    values = frame[metric].to_numpy(dtype=float)
+                    pooled = request.mad_scope == "pooled" and override.get(parameter) != "adaptive"
+                    reference = cells if pooled else frame
                     transform = "identity" if metric == "pct_mt" else request.mad_transform
-                    measured = np.log1p(values) if transform == "log1p" else values
-                    median = float(np.median(measured))
-                    mad = float(np.median(np.abs(measured - median)))
+                    key = (metric, "pooled" if pooled else "sample:" + sample)
+                    if key not in statistics:
+                        values = reference[metric].to_numpy(dtype=float)
+                        measured = np.log1p(values) if transform == "log1p" else values
+                        median = float(np.median(measured))
+                        mad = float(np.median(np.abs(measured - median)))
+                        statistics[key] = (median, mad, len(values))
+                    median, mad, reference_cells = statistics[key]
+                    population = "all_input_cells" if pooled else "input_cells"
+                    reference_name = f"Pooled input cells (cell-weighted, n={reference_cells})" if pooled else f"Per-sample input cells (n={reference_cells})"
                     for statistic, number in (("median", median), ("unscaled_mad", mad)):
                         identifier = f"fact_{len(evidence) + 1:05d}"
-                        evidence[identifier] = {"id": identifier, "sample": sample, "metric": metric, "statistic": statistic, "value": number, "unit": f"log1p({unit})" if transform == "log1p" else unit, "population": "input_cells"}
+                        evidence[identifier] = {"id": identifier, "sample": "*" if pooled else sample, "metric": metric, "statistic": statistic, "value": number, "unit": f"log1p({unit})" if transform == "log1p" else unit, "population": population, "population_cells": reference_cells}
                         identifiers.append(identifier)
                     if mad == 0:
-                        reason = f"The {transform} metric has zero MAD; no adaptive bound is applied. Choose a user value or disable the rule."
+                        reason = f"{reference_name}: the {transform} metric has zero MAD; no adaptive bound is applied. Choose a user value or disable the rule."
                         warnings.append(f"{sample}, {parameter}: {reason}")
                     else:
                         direction = -1 if parameter.startswith("min_") else 1
@@ -61,9 +71,9 @@ def build_policy(request: RunRequest, summary: dict[str, Any], cells: pd.DataFra
                         else:
                             bound = min(100.0, bound) if metric == "pct_mt" else bound
                             value = (math.floor(bound) if direction < 0 else math.ceil(bound)) if parameter.endswith("genes") else float(bound)
-                            reason = f"Per-sample {transform} median {median:.6g} {'-' if direction < 0 else '+'} {request.mad_multiplier:g} × unscaled MAD {mad:.6g}; back-transformed where needed and bounded to valid units. Gene bounds round outward. This flags distribution outliers, not confirmed poor-quality cells."
+                            reason = f"{reference_name}: {transform} median {median:.6g} {'-' if direction < 0 else '+'} {request.mad_multiplier:g} × unscaled MAD {mad:.6g}; back-transformed where needed and bounded to valid units. Gene bounds round outward. This flags distribution outliers, not confirmed poor-quality cells."
                             identifier = f"fact_{len(evidence) + 1:05d}"
-                            evidence[identifier] = {"id": identifier, "sample": sample, "metric": metric, "statistic": "adaptive_bound", "value": value, "unit": unit, "population": "input_cells"}
+                            evidence[identifier] = {"id": identifier, "sample": sample, "metric": metric, "statistic": "adaptive_bound", "value": value, "unit": unit, "population": population, "population_cells": reference_cells}
                             identifiers.append(identifier)
             samples[sample][parameter] = value
             rationales.append({"sample": sample, "parameter": parameter, "value": value, "method": method, "rationale": reason, "evidence": identifiers, "missing_information": [], "percentile": None})
@@ -71,4 +81,4 @@ def build_policy(request: RunRequest, summary: dict[str, Any], cells: pd.DataFra
     rationales.append({"sample": "*", "parameter": "min_cells_per_gene", "value": gene_value, "method": "manual" if gene_value is not None else "disabled", "rationale": "User-selected minimum detection across retained cells; genes below this value are removed." if gene_value is not None else "No gene-prevalence filter selected.", "evidence": [], "missing_information": [], "percentile": None})
     code = render_qc_code(request, summary, samples)
     no_filters = request.doublets.mode != "remove" and gene_value is None and all(value is None for values in samples.values() for value in values.values())
-    return code, {"engine": QC_ENGINE_VERSION, "model": None, "dataset_context": request.dataset_context.model_dump(), "explanation": "QC uses explicit user settings and selected statistical rules. No language model is involved.", "methodology": "Cell bounds are inclusive and act on input metrics per sample, followed by the optional gene-prevalence rule across retained cells. MAD rules identify statistical outliers and require review of measured exclusions.", "rationales": rationales, "evidence": evidence, "warnings": warnings, "information_requests": [], "requires_review": bool(warnings), "no_filters_selected": no_filters}
+    return code, {"engine": QC_ENGINE_VERSION, "model": None, "dataset_context": request.dataset_context.model_dump(), "mad_scope": request.mad_scope, "explanation": "QC uses shared rules and explicit sample exceptions. No language model is involved.", "methodology": "Cell bounds are inclusive and act on input metrics per sample, followed by the gene-prevalence rule across all retained cells. Shared adaptive rules use " + ("all input cells pooled with equal weight per cell; larger samples contribute more. Use only for comparable samples." if request.mad_scope == "pooled" else "each sample's own median and MAD.") + " Sample-specific adaptive exceptions always use that sample's cells. Statistics include all input cells, including samples with overrides. MAD flags statistical outliers and requires review of measured exclusions.", "rationales": rationales, "evidence": evidence, "warnings": warnings, "information_requests": [], "requires_review": bool(warnings), "no_filters_selected": no_filters}

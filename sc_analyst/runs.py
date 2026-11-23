@@ -70,7 +70,7 @@ class RunManager:
             if parent_id:
                 parent = self.path(parent_id)
                 original = read_json(parent / "run.json")
-                compatible = all(original["request"][key] == manifest["request"][key] for key in ("input_path", "metadata_path", "counts_layer", "mt_prefix"))
+                compatible = all(original["request"].get(key, [] if key == "inputs" else None) == manifest["request"].get(key) for key in ("input_path", "inputs", "metadata_path", "counts_layer", "mt_prefix"))
                 if compatible:
                     for stage in ("import", "metrics", "doublets"):
                         previous_doublets = DoubletSettings.model_validate(original["request"].get("doublets", {}))

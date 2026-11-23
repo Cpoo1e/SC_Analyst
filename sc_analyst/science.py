@@ -13,6 +13,7 @@ import pandas as pd
 from scipy import io, sparse
 
 from sc_analyst.reporting import gene_groups
+from sc_analyst.contracts import SampleInput
 
 
 def sha256(path: Path) -> str:
@@ -120,6 +121,53 @@ def prepare_counts(path: Path, metadata: Path | None, layer: str | None) -> ad.A
     obs["sample"] = obs["sample"].astype(str)
     result = ad.AnnData(matrix, obs=obs, var=data.var.copy())
     result.obs_names.name = "cell_id"
+    result.var_names.name = "gene_id"
+    return result
+
+
+def prepare_combined_counts(sources: list[tuple[SampleInput, Path, Path | None]]) -> ad.AnnData:
+    """Align matching feature sets and preserve sample, capture and original cell IDs."""
+    matrices, observations = [], []
+    var: pd.DataFrame | None = None
+    provenance: dict[str, Any] = {}
+    resolved_paths: set[Path] = set()
+    for entry, path, metadata in sources:
+        if path.resolve() in resolved_paths:
+            raise ValueError("The same matrix cannot be loaded twice through different paths.")
+        resolved_paths.add(path.resolve())
+        data = prepare_counts(path, metadata, entry.counts_layer)
+        if data.obs["sample"].nunique() > 1:
+            raise ValueError(f"{entry.sample_id}: this matrix already contains multiple samples. Load it as a single annotated matrix instead of assigning it one sample ID.")
+        if var is None:
+            var = data.var.copy()
+        elif set(var.index) != set(data.var_names):
+            raise ValueError(f"{entry.sample_id}: feature IDs differ from the first matrix. Combined QC requires matching feature sets; no genes are dropped or filled with artificial zeros. Use matching references or separate analyses.")
+        data = data[:, var.index]
+        if "gene_symbols" in data.var:
+            symbols = data.var["gene_symbols"].astype(str)
+            if "gene_symbols" in var and not var["gene_symbols"].astype(str).str.upper().equals(symbols.str.upper()):
+                raise ValueError(f"{entry.sample_id}: gene symbols conflict for matching feature IDs.")
+            var["gene_symbols"] = symbols
+        obs = data.obs.copy()
+        obs["original_cell_id"] = data.obs_names.astype(str)
+        obs["sample"] = entry.sample_id
+        obs["capture"] = entry.capture_id
+        for key in ("donor", "condition"):
+            value = getattr(entry, key)
+            if value is not None:
+                obs[key] = value
+        obs.index = pd.Index([f"{len(entry.sample_id)}:{entry.sample_id}:{cell}" for cell in data.obs_names], name="cell_id")
+        matrices.append(sparse.csr_matrix(data.X))
+        observations.append(obs)
+        provenance[entry.sample_id] = {"input_path": entry.input_path, "metadata_path": entry.metadata_path or "", "counts_layer": entry.counts_layer or "", "capture": entry.capture_id, "donor": entry.donor or "", "condition": entry.condition or "", "input_cells": data.n_obs, "input_genes": data.n_vars}
+    if var is None:
+        raise ValueError("Choose at least one sample matrix.")
+    combined_obs = pd.concat(observations, axis=0, sort=False)
+    for column in combined_obs:
+        if pd.api.types.is_object_dtype(combined_obs[column].dtype) or isinstance(combined_obs[column].dtype, (pd.StringDtype, pd.CategoricalDtype)):
+            combined_obs[column] = combined_obs[column].astype("string").fillna("").astype(str)
+    result = ad.AnnData(sparse.vstack(matrices, format="csr"), obs=combined_obs, var=var)
+    result.uns["sample_inputs"] = provenance
     result.var_names.name = "gene_id"
     return result
 

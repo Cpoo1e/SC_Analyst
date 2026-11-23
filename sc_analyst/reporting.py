@@ -1,6 +1,7 @@
 """Measured QC diagnostics and portable reports, independent of LLM interpretation."""
 
 import html
+from itertools import chain
 from typing import Any
 
 import numpy as np
@@ -106,7 +107,7 @@ def build_report(cells: pd.DataFrame, genes: pd.DataFrame, mt_available: bool) -
     for metric, available in report["metric_availability"].items():
         if not available:
             report["notes"].append(f"{METRICS[metric]} is unavailable because no matching symbols were identified. Stored zero values do not establish biological absence.")
-    for sample, frame in cells.groupby("sample", sort=True):
+    for sample, frame in chain([("", cells)], cells.groupby("sample", sort=True)):
         retained = frame[frame["retained"]] if filtered else frame
         sample_report: dict[str, Any] = {"before": len(frame), "retained": len(retained) if filtered else None, "removed": len(frame) - len(retained) if filtered else None, "metrics": {}}
         for metric in METRICS:
@@ -122,8 +123,11 @@ def build_report(cells: pd.DataFrame, genes: pd.DataFrame, mt_available: bool) -
         sample_report["retained_counts_before_gene_filter"] = float(retained["total_counts"].sum()) if filtered else None
         sample_report["final_counts"] = float(retained["final_total_counts"].sum()) if filtered and "final_total_counts" in retained else None
         sample_report["zero_count_cells"] = int(frame["total_counts"].eq(0).sum())
-        report["samples"][str(sample)] = sample_report
-        if filtered and not len(retained):
+        if sample:
+            report["samples"][str(sample)] = sample_report
+        else:
+            report["combined"] = sample_report
+        if sample and filtered and not len(retained):
             report["flags"].append(f"All {len(frame)} input cells were removed from sample {sample}.")
     if filtered and "final_total_counts" in cells:
         empty_retained = int(cells.loc[keep, "final_total_counts"].eq(0).sum())

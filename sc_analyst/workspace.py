@@ -54,7 +54,7 @@ def workspace_population(run: Path, request: WorkspaceRequest) -> dict[str, Any]
     manifest = read_json(run / "run.json")
     original = RunRequest.model_validate(manifest["request"])
     settings = request.settings or original
-    for field in ("input_path", "metadata_path", "counts_layer", "mt_prefix"):
+    for field in ("input_path", "inputs", "metadata_path", "counts_layer", "mt_prefix"):
         if getattr(settings, field) != getattr(original, field):
             raise ValueError("Workspace drafts cannot change imported data or mitochondrial matching; create a revision first.")
     cells, metrics = workspace_metrics(run)

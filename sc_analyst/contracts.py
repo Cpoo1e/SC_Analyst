@@ -65,11 +65,25 @@ class DoubletSettings(BaseModel):
     threshold: float | None = Field(default=None, gt=0, lt=1, strict=True)
 
 
+class SampleInput(BaseModel):
+    """Identify one sample matrix and optional explicit cell/library metadata."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    sample_id: str = Field(min_length=1, max_length=200)
+    input_path: str = Field(min_length=1)
+    metadata_path: str | None = None
+    counts_layer: str | None = None
+    capture_id: str = Field(min_length=1, max_length=200)
+    donor: str | None = Field(default=None, min_length=1, max_length=200)
+    condition: str | None = Field(default=None, min_length=1, max_length=200)
+
+
 class RunRequest(BaseModel):
     """Configure local QC independently of any language model."""
 
     model_config = ConfigDict(extra="forbid")
-    input_path: str = Field(min_length=1)
+    input_path: str = ""
+    inputs: list[SampleInput] = Field(default_factory=list)
     metadata_path: str | None = None
     counts_layer: str | None = None
     mt_prefix: str = "MT-"
@@ -80,7 +94,8 @@ class RunRequest(BaseModel):
     adaptive: list[Literal["min_genes", "max_genes", "min_counts", "max_counts", "max_pct_mt"]] = Field(default_factory=list)
     mad_multiplier: float = Field(default=5.0, gt=0, strict=True)
     mad_transform: Literal["identity", "log1p"] = "log1p"
-    sample_overrides: dict[str, dict[str, StrictInt | StrictFloat | None]] = Field(default_factory=dict)
+    mad_scope: Literal["per_sample", "pooled"] = "per_sample"
+    sample_overrides: dict[str, dict[str, StrictInt | StrictFloat | Literal["adaptive"] | None]] = Field(default_factory=dict)
     doublets: DoubletSettings = Field(default_factory=DoubletSettings)
     pause_after_metrics: bool = True
     pause_after_preview: bool = True
@@ -88,6 +103,14 @@ class RunRequest(BaseModel):
     @model_validator(mode="after")
     def check_modes(self) -> "RunRequest":
         """Require one explicit mode per rule and finite adaptive settings."""
+        if bool(self.input_path.strip()) == bool(self.inputs):
+            raise ValueError("Choose a single input path or a list of sample matrices.")
+        if self.inputs and (self.metadata_path or self.counts_layer):
+            raise ValueError("Choose metadata and counts layers separately for each sample input.")
+        if len({item.sample_id for item in self.inputs}) != len(self.inputs):
+            raise ValueError("Every loaded sample needs a unique sample ID.")
+        if len({item.input_path for item in self.inputs}) != len(self.inputs):
+            raise ValueError("The same matrix cannot be loaded twice in one analysis.")
         if any(getattr(self.thresholds, name) is not None for name in self.disabled):
             raise ValueError("A threshold cannot be both fixed and disabled.")
         if any(name in self.disabled or getattr(self.thresholds, name) is not None for name in self.adaptive):
@@ -97,7 +120,7 @@ class RunRequest(BaseModel):
         for sample, values in self.sample_overrides.items():
             if not sample.strip() or not values or set(values) - set(CELL_FIELDS):
                 raise ValueError("Sample overrides must name cell filtering rules and a nonblank sample.")
-            Thresholds.model_validate(values)
+            Thresholds.model_validate({key: value for key, value in values.items() if value != "adaptive"})
         return self
 
 
@@ -170,7 +193,7 @@ def render_qc_code(request: RunRequest, summary: dict[str, Any], sample_values: 
     return code
 
 
-def validate_code(code: str, samples: list[str], fixed: Thresholds, mt_available: bool, disabled: list[str] | None = None, overrides: dict[str, dict[str, int | float | None]] | None = None) -> dict[str, Any]:
+def validate_code(code: str, samples: list[str], fixed: Thresholds, mt_available: bool, disabled: list[str] | None = None, overrides: dict[str, dict[str, int | float | Literal["adaptive"] | None]] | None = None) -> dict[str, Any]:
     """Accept only literal QC calls with fixed user values preserved."""
     if len(code) > 100_000:
         raise ValueError("Generated QC code exceeds the template size budget.")
@@ -211,7 +234,7 @@ def validate_code(code: str, samples: list[str], fixed: Thresholds, mt_available
                     raise ValueError("Gene-count thresholds must be integers.")
                 sample_override = overrides.get(sample, {})
                 locked = sample_override.get(key, getattr(fixed, key))
-                if (locked is not None or key in sample_override) and locked != value:
+                if locked != "adaptive" and (locked is not None or key in sample_override) and locked != value:
                     raise ValueError(f"The filtering code changed the user-specified {key}.")
                 if key in disabled and key not in sample_override and value is not None:
                     raise ValueError(f"The filtering code enabled the disabled {key}.")

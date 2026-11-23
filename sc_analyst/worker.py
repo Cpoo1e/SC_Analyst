@@ -15,7 +15,7 @@ from sc_analyst.contracts import QC_ENGINE_VERSION, RunRequest, TEMPLATE_VERSION
 from sc_analyst.doublets import attach_doublets, score_doublets
 from sc_analyst.qc import TEMPLATE, build_policy
 from sc_analyst.reporting import METRICS, build_report, html_report, threshold_rows
-from sc_analyst.science import FilterContext, calculate_metrics, execute_filters, prepare_counts, sha256
+from sc_analyst.science import FilterContext, calculate_metrics, execute_filters, prepare_combined_counts, prepare_counts, sha256
 from sc_analyst.storage import environment, read_json, seal_checkpoint, write_json
 
 
@@ -65,26 +65,36 @@ def run_stage(run: Path, stage: str) -> None:
     work = run / ("." + stage + "-" + uuid4().hex)
     work.mkdir()
     if stage == "import":
-        source = input_path(request.input_path)
-        metadata = input_path(request.metadata_path) if request.metadata_path else None
-        paths = sorted(file for file in source.rglob("*") if file.is_file()) if source.is_dir() else [source]
-        if metadata and metadata not in paths:
-            paths.append(metadata)
+        sources = [(entry, input_path(entry.input_path), input_path(entry.metadata_path) if entry.metadata_path else None) for entry in request.inputs]
+        if not sources:
+            sources = [(None, input_path(request.input_path), input_path(request.metadata_path) if request.metadata_path else None)]
+        paths: list[Path] = []
+        for _, source, metadata in sources:
+            paths.extend(sorted(file for file in source.rglob("*") if file.is_file()) if source.is_dir() else [source])
+            if metadata and metadata not in paths:
+                paths.append(metadata)
         before = {str(file): sha256(file) for file in paths}
-        data = prepare_counts(source, metadata, request.counts_layer)
+        data = prepare_combined_counts(sources) if request.inputs else prepare_counts(sources[0][1], sources[0][2], request.counts_layer)
         data.write_h5ad(work / "counts.h5ad")
         if any(sha256(Path(file)) != expected for file, expected in before.items()):
             raise ValueError("Input changed during import; start a new run from stable input files.")
-        inputs = {"files": before, "n_cells": data.n_obs, "n_genes": data.n_vars, "counts_layer": request.counts_layer}
-        relative = request.input_path.replace("\\", "/").split("/")
-        if len(relative) >= 3 and relative[0] == "public":
-            provenance = input_path("/".join(relative[:2])) / "download.json"
-            if provenance.is_file():
-                inputs["public_dataset"] = read_json(provenance)
+        inputs = {"files": before, "n_cells": data.n_obs, "n_genes": data.n_vars, "counts_layer": request.counts_layer, "sample_inputs": [entry.model_dump() for entry in request.inputs]}
+        public_sources = {}
+        for selected_path in [entry.input_path for entry in request.inputs] or [request.input_path]:
+            relative = selected_path.replace("\\", "/").split("/")
+            if len(relative) >= 3 and relative[0] == "public":
+                provenance = input_path("/".join(relative[:2])) / "download.json"
+                if provenance.is_file():
+                    public_sources[selected_path] = read_json(provenance)
+        if public_sources:
+            inputs["public_datasets"] = public_sources
+            if not request.inputs:
+                inputs["public_dataset"] = public_sources[request.input_path]
         write_json(work / "inputs.json", inputs)
     elif stage == "metrics":
         data = ad.read_h5ad(run / "import" / "counts.h5ad")
         cells, genes, summary = calculate_metrics(data, request.mt_prefix)
+        summary["loaded_samples"] = [{**entry.model_dump(), "cells": summary["samples"][entry.sample_id]["n_cells"]} for entry in request.inputs]
         cells.to_csv(work / "cells.tsv", sep="\t")
         genes.to_csv(work / "genes.tsv", sep="\t")
         write_json(work / "summary.json", summary)
