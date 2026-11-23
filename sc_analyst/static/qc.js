@@ -38,13 +38,6 @@ function message(text = "") {
   $("message").hidden = !text;
 }
 
-async function api(path, body) {
-  const response = await fetch(path, body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
-  const data = await response.json();
-  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data));
-  return data;
-}
-
 function table(headers, rows) {
   if (!rows.length) return empty("No records in this category.");
   return '<div class="table-scroll"><table><thead><tr>' + headers.map((header) => `<th>${escapeHtml(header)}</th>`).join("") + "</tr></thead><tbody>" + rows.map((row) => "<tr>" + row.map((value) => `<td>${value && typeof value === "object" && value.gene ? `<button class="gene-link" type="button" data-gene-id="${escapeHtml(value.gene)}">${escapeHtml(value.text || value.gene)}</button>` : escapeHtml(value ?? "—")}</td>`).join("") + "</tr>").join("") + "</tbody></table></div>";
@@ -141,8 +134,7 @@ function renderDistributions() {
     return;
   }
   const savedBounds = run.resolved_thresholds?.samples || {};
-  const allBounds = Object.values(savedBounds);
-  const thresholds = sample ? savedBounds[sample] || {} : Object.fromEntries(["min_genes", "max_genes", "min_counts", "max_counts", "max_pct_mt"].map(rule => [rule, allBounds.length && allBounds.every(bounds => bounds[rule] === allBounds[0][rule]) ? allBounds[0][rule] : null]));
+  const thresholds = sample ? savedBounds[sample] || {} : QCPlots.commonThresholds(savedBounds);
   const available = (key) => report.metric_availability?.[key] ?? (key !== "pct_mt" || report.mt_available);
   $("after-basis").textContent = (sample || "All samples combined") + " · " + report.after_basis + ". Thresholds are evaluated on input metrics; retained metrics are not filtered again." + (!sample ? " Shared limits may have sample exceptions; inspect resolved thresholds on Samples." : "");
   $("metric-charts").replaceChildren();

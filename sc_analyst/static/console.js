@@ -51,7 +51,7 @@ const QCConsole = (() => {
         el("console-events").append(fragment);
         cursor = result.cursor; more = result.has_more;
         el("console-count").textContent = `${el("console-events").children.length} events`;
-        el("console-status").textContent = "Recorded operations · UTC timestamps · older runs may contain only stage-level history. Long algorithms report boundaries, not every internal step.";
+        el("console-status").textContent = result.warning || "Recorded operations · UTC timestamps · older runs may contain only stage-level history. Long algorithms report boundaries, not every internal step.";
         if (el("console-follow").checked && result.events.length) el("console-output").scrollTop = el("console-output").scrollHeight;
       }
     } catch (error) {

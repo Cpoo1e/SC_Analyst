@@ -4,6 +4,7 @@ let datasetCatalog = null;
 let datasetTransfer = null;
 let datasetTimer = null;
 let datasetSearching = false;
+let datasetPollVersion = 0;
 
 function datasetSize(bytes) {
   if (bytes === null || bytes === undefined) return "Size not supplied";
@@ -201,13 +202,16 @@ function renderDatasetTransfer(state) {
 async function pollDatasetDownload() {
   clearTimeout(datasetTimer);
   if (!datasetTransfer) return;
+  const version = ++datasetPollVersion, identifier = datasetTransfer.id;
   const previousStatus = datasetTransfer.status;
   try {
-    datasetTransfer = await api(`/api/datasets/downloads/${datasetTransfer.id}`);
+    const transfer = await api(`/api/datasets/downloads/${identifier}`);
+    if (version !== datasetPollVersion || datasetTransfer?.id !== identifier) return;
+    datasetTransfer = transfer;
     renderDatasetTransfer(datasetTransfer);
     if (["queued", "downloading", "preparing"].includes(previousStatus) && !["queued", "downloading", "preparing"].includes(datasetTransfer.status)) await restoreDatasetDownloads();
-  } catch (error) { $("dataset-status").textContent = `${error.message} Rechecking transfer status…`; }
-  if (datasetTransfer && ["queued", "downloading", "preparing"].includes(datasetTransfer.status)) datasetTimer = setTimeout(pollDatasetDownload, 1500);
+  } catch (error) { if (version === datasetPollVersion && datasetTransfer?.id === identifier) $("dataset-status").textContent = `${error.message} Rechecking transfer status…`; }
+  if (version === datasetPollVersion && datasetTransfer?.id === identifier && ["queued", "downloading", "preparing"].includes(datasetTransfer.status)) datasetTimer = setTimeout(pollDatasetDownload, 1500);
 }
 
 async function restoreDatasetDownloads() {

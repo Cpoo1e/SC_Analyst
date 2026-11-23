@@ -1,6 +1,7 @@
 """Durable console events without changes to scientific checkpoints."""
 
 import tempfile
+import sqlite3
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -31,6 +32,35 @@ class ActivityTests(unittest.TestCase):
             self.assertEqual(len({event["message"] for event in events}), 16)
             self.assertTrue(all(event["at"].endswith("+00:00") for event in events))
             self.assertEqual(read_activity(root, after=second["cursor"])["events"], [])
+
+    def test_concurrent_first_writers_seed_legacy_history_once(self) -> None:
+        """Seed historical events only once when worker and coordinator begin together."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            root = Path(directory)
+            write_json(root / "run.json", {"created_at": "2026-01-01T10:00:00+00:00", "events": [{"stage": "import", "event": "started", "at": "2026-01-01T10:01:00+00:00"}]})
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                futures = [pool.submit(record_activity, root, "metrics", "operation", f"Message {index}") for index in range(12)]
+                for future in futures:
+                    future.result()
+            events = read_activity(root)["events"]
+            self.assertEqual(len(events), 14)
+            self.assertEqual(sum(row["event"] == "created" for row in events), 1)
+            self.assertEqual(sum(row["event"] == "started" for row in events), 1)
+
+    def test_unavailable_activity_database_does_not_prevent_state_saving(self) -> None:
+        """Preserve analysis state and explicitly flag missing audit history."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            manager = RunManager(Path(directory))
+            try:
+                with patch.object(manager, "start"), patch("sc_analyst.activity.sqlite3.connect", side_effect=sqlite3.OperationalError("database is locked")):
+                    run = manager.create(RunRequest(input_path="counts.csv"))
+                path = manager.path(run["id"])
+                self.assertEqual(read_json(path / "run.json")["status"], "paused")
+                self.assertIn("incomplete", read_activity(path)["warning"])
+                record_activity(path, "run", "resumed", "Recovered logging")
+                self.assertIn("incomplete", read_activity(path)["warning"])
+            finally:
+                manager.shutdown()
 
     def test_legacy_timestamps_and_cursor_survive_first_recorded_event(self) -> None:
         """Seed recorded history once without assigning invented processing timestamps."""

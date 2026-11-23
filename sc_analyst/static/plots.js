@@ -33,6 +33,11 @@ const QCPlots = (() => {
     return result;
   }
 
+  function commonThresholds(samples) {
+    const bounds = Object.values(samples);
+    return Object.fromEntries(Object.keys(bounds[0] || {}).map(rule => [rule, bounds.every(sample => sample[rule] === bounds[0][rule]) ? bounds[0][rule] : null]));
+  }
+
   function zoomView(view, domain, factor, anchor = {x: .5, y: .5}) {
     const next = {};
     for (const axis of ["x", "y"]) {
@@ -265,5 +270,5 @@ const QCPlots = (() => {
     return card;
   }
 
-  return {mount, zoomView, panView};
+  return {mount, zoomView, panView, commonThresholds};
 })();

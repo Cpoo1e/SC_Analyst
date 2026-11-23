@@ -251,17 +251,20 @@ def prepare_downloads(folder: Path, downloaded: list[Path], cancelled: threading
         else:
             files.append(path)
     candidates, metadata, warnings = [], [], []
+    directories: dict[Path, dict[str, list[Path]]] = {}
+    for file in files:
+        directories.setdefault(file.parent, {}).setdefault(file.name.lower(), []).append(file)
     companions: set[Path] = set()
     for matrix in sorted(files):
         match = re.fullmatch(r"(.*)matrix\.mtx(\.gz)?", matrix.name, re.IGNORECASE)
         if not match:
             continue
         prefix = match[1]
-        nearby = [file for file in files if file.parent == matrix.parent]
-        barcodes = [file for file in nearby if file.name.lower() in {(prefix + "barcodes.tsv" + suffix).lower() for suffix in (".gz", "")}]
-        features = [file for file in nearby if file.name.lower() in {(prefix + "features.tsv" + suffix).lower() for suffix in (".gz", "")}]
+        nearby = directories[matrix.parent]
+        barcodes = [file for suffix in (".gz", "") for file in nearby.get((prefix + "barcodes.tsv" + suffix).lower(), [])]
+        features = [file for suffix in (".gz", "") for file in nearby.get((prefix + "features.tsv" + suffix).lower(), [])]
         if not features:
-            features = [file for file in nearby if file.name.lower() in {(prefix + "genes.tsv" + suffix).lower() for suffix in (".gz", "")}]
+            features = [file for suffix in (".gz", "") for file in nearby.get((prefix + "genes.tsv" + suffix).lower(), [])]
         if len(barcodes) != 1 or len(features) != 1:
             warnings.append(f"{matrix.name}: missing matching or ambiguous barcodes/features; no matrix was guessed.")
             continue

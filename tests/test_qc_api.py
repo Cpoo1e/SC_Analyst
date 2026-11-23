@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
+import pandas as pd
 
 from sc_analyst.api import qc_table
 
@@ -36,3 +37,19 @@ class QCTableTests(unittest.TestCase):
         manager.get.return_value = {"completed": ["import", "metrics"]}
         with patch("sc_analyst.api.jobs", return_value=manager), self.assertRaises(ValueError):
             qc_table("run", kind="cells", state="removed", sample="", reason="", query="", offset=0, limit=50)
+
+    def test_early_pagination_closes_the_file_reader(self) -> None:
+        """Release the TSV handle even when the requested page stops iteration early."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            root = Path(directory)
+            (root / "metrics").mkdir()
+            path = root / "metrics" / "cells.tsv"
+            path.write_text("cell_id\tsample\n001\ta\n002\ta\n003\ta\n", encoding="utf-8")
+            manager = Mock()
+            manager.get.return_value = {"completed": ["metrics"]}
+            manager.path.return_value = root
+            reader = pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False, chunksize=10000)
+            with patch("sc_analyst.api.jobs", return_value=manager), patch("sc_analyst.api.pd.read_csv", return_value=reader):
+                result = qc_table("run", kind="cells", state="all", sample="", reason="", query="", offset=0, limit=1)
+            self.assertTrue(result["has_more"])
+            self.assertTrue(reader.handles.handle.closed)

@@ -246,17 +246,14 @@ const QCWorkspace = (() => {
       if (data.selection_active && point.selected) { ctx.strokeStyle = theme.selection; ctx.stroke(); }
     }
     ctx.globalAlpha = 1;
-    const samples = el("ws-sample").value ? [el("ws-sample").value] : Object.keys(data.thresholds);
+    const sample = el("ws-sample").value;
+    const thresholds = sample ? data.thresholds[sample] : QCPlots.commonThresholds(data.thresholds);
     for (const axis of ["x", "y"]) {
-      const seen = new Set();
-      for (const sample of samples) for (const rule of axisRules[el("ws-" + axis).value] || []) {
-        const explicit = overrides[sample]?.[rule];
-        const bound = explicit === null || typeof explicit === "number" ? explicit : data.thresholds[sample][rule];
-        if (!el("ws-sample").value && samples.some(name => data.thresholds[name][rule] !== bound)) continue;
+      for (const rule of axisRules[el("ws-" + axis).value] || []) {
+        const explicit = sample ? overrides[sample]?.[rule] : undefined;
+        const bound = explicit === null || typeof explicit === "number" ? explicit : thresholds[rule];
         if (bound === null || bound === undefined) continue;
-        const value = plotValue(bound, axis), key = rule + ":" + value;
-        if (seen.has(key)) continue;
-        seen.add(key);
+        const value = plotValue(bound, axis);
         const pixel = axis === "x" ? sx(value) : sy(value);
         if (pixel < (axis === "x" ? left : top) || pixel > (axis === "x" ? right : bottom)) continue;
         geometry.lines.push({axis, rule, pixel});

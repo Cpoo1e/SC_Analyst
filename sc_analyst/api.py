@@ -308,28 +308,29 @@ def qc_table(run_id: str, kind: str = "cells", state: str = "all", sample: str =
     records: list[dict[str, str]] = []
     skipped = 0
     columns: list[str] = []
-    for frame in pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False, chunksize=10000):
-        columns = list(frame.columns)
-        if state != "all":
-            frame = frame[frame["retained"].eq("True" if state == "retained" else "False")]
-        if sample and "sample" in frame:
-            frame = frame[frame["sample"].eq(sample)]
-        if reason and "exclusion_reason" in frame:
-            frame = frame[frame["exclusion_reason"].str.contains(r"(?:^|;)" + re.escape(reason) + r"(?:;|$)", regex=True)]
-        if query:
-            match = pd.Series(False, index=frame.index)
-            for column in ("cell_id", "gene_id", "gene_symbols", "sample", "gene_group"):
-                if column in frame:
-                    match |= frame[column].str.contains(query, case=False, regex=False)
-            frame = frame[match]
-        if skipped + len(frame) <= offset:
+    with pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False, chunksize=10000) as reader:
+        for frame in reader:
+            columns = list(frame.columns)
+            if state != "all":
+                frame = frame[frame["retained"].eq("True" if state == "retained" else "False")]
+            if sample and "sample" in frame:
+                frame = frame[frame["sample"].eq(sample)]
+            if reason and "exclusion_reason" in frame:
+                frame = frame[frame["exclusion_reason"].str.contains(r"(?:^|;)" + re.escape(reason) + r"(?:;|$)", regex=True)]
+            if query:
+                match = pd.Series(False, index=frame.index)
+                for column in ("cell_id", "gene_id", "gene_symbols", "sample", "gene_group"):
+                    if column in frame:
+                        match |= frame[column].str.contains(query, case=False, regex=False)
+                frame = frame[match]
+            if skipped + len(frame) <= offset:
+                skipped += len(frame)
+                continue
+            start = max(0, offset - skipped)
+            records.extend(frame.iloc[start:start + limit + 1 - len(records)].to_dict(orient="records"))
             skipped += len(frame)
-            continue
-        start = max(0, offset - skipped)
-        records.extend(frame.iloc[start:start + limit + 1 - len(records)].to_dict(orient="records"))
-        skipped += len(frame)
-        if len(records) > limit:
-            break
+            if len(records) > limit:
+                break
     return {"columns": columns, "rows": records[:limit], "offset": offset, "has_more": len(records) > limit, "stage": stage}
 
 

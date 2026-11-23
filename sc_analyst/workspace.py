@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 from scipy import sparse
 
-from sc_analyst.contracts import RunRequest, WorkspaceRequest, validate_code
+from sc_analyst.contracts import INPUT_FIELDS, RunRequest, WorkspaceRequest, validate_code
 from sc_analyst.doublets import attach_doublets
 from sc_analyst.qc import build_policy
 from sc_analyst.storage import read_json
@@ -54,7 +54,7 @@ def workspace_population(run: Path, request: WorkspaceRequest) -> dict[str, Any]
     manifest = read_json(run / "run.json")
     original = RunRequest.model_validate(manifest["request"])
     settings = request.settings or original
-    for field in ("input_path", "inputs", "metadata_path", "counts_layer", "mt_prefix"):
+    for field in INPUT_FIELDS:
         if getattr(settings, field) != getattr(original, field):
             raise ValueError("Workspace drafts cannot change imported data or mitochondrial matching; create a revision first.")
     cells, metrics = workspace_metrics(run)

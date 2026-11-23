@@ -184,7 +184,9 @@ The bottom Console is a read-only drawer on setup/QC. `activity.py` records UTC 
 
 `GET /api/runs/{id}/activity?after=<id>` validates the run path and returns up to 250 events with a cursor and continuation flag. `static/console.js` loads successive pages while open, follows new events optionally, cancels stale requests when switching runs, renders text safely and persists only the open preference. Closing suspends polling; Escape closes the focused drawer. Event history stays in the runs volume across restarts. Draft exploration is not a scientific processing event; algorithms report observed boundaries rather than invented internal progress. The console is inside main so existing navigation focus/inert handling applies.
 
-Console regression tests cover concurrent writers, incremental pages, historical timestamps, reused checkpoints, failure severity, unchanged import inputs, text rendering and stale-run responses; the multi-sample browser regression now checks real console messages. **These new/updated tests have not been executed, and no image build or installed-app execution was performed for this change.** The passing counts below belong to earlier checkpoints.
+Console regression tests cover concurrent writers, incremental pages, historical timestamps, reused checkpoints, failure severity, unchanged import inputs, text rendering and stale-run responses; the multi-sample browser regression checks real console messages. SQLite failures preserve analysis state and write `activity_error.json`; the console keeps its incomplete-history warning after logging recovers. Legacy events are seeded in the same transaction as the first recorded event.
+
+Code-review validation (2026-11-23): **100 Python tests, 53 JavaScript unit tests and two Chrome regressions passed**; one opt-in network test was skipped. Cleanup shares the browser API client, immutable input-field contract and common-threshold calculation; indexes 10x companion files once; closes paginated CSV readers on early exit; and ignores stale download responses. The pagination-reader warning is resolved. Console tests are now executed. QC calculations/settings, raw counts, checkpoints and dependencies are unchanged. Tests used mounted source in the existing image; no installed-app rebuild/recreation was performed.
 
 Multi-sample validation (2026-11-23): 93 Python checks passed (one opt-in network check skipped), alongside 45 JavaScript unit checks and two Chrome regressions. Nine multi-sample checks cover raw-count/barcode preservation, feature matching, capture grouping, pooled cell weighting, adaptive/fixed/Off overrides, combined distributions, gene views, provenance and revision reuse. The browser test starts an isolated synthetic-data API in the existing image, creates real runs/revisions, verifies per-sample/combined scopes, saved exceptions, reset and source/threshold tables, and checks light/dark/mobile layouts. The public-loader Chrome regression also checks adding several prepared matrices. No dependencies or installed app images were changed. Screenshots are in ignored results/multi-sample-browser and results/dataset-tests. Tests do not establish biological threshold validity.
 
@@ -200,9 +202,11 @@ The scalar-division fix passed seven doublet tests on 2026-11-23, including real
 | workspace.py; static/workspace.js | Exact selections, draft previews, cell plots and metadata comparisons |
 | doublets.py | Library-wise Scrublet scoring, score alignment and explicit calls/unknown states |
 | worker.py; runs.py; storage.py | Stages, coordination, revisions and sealed persistence |
+| activity.py; static/console.js | Durable event history and read-only bottom console |
 | api.py | Local UI, reports, controls and optional advice endpoint |
 | datasets.py; dataset_service.py; dataset_client.py | Accession adapters, safe local preparation, isolated downloader and internal relay |
 | llm.py | Local runtime client, model discovery and bounded advice only |
+| static/api.js | Shared browser JSON requests and API error handling |
 | static/controls.js | Shared explicit/adaptive/Off controls |
 | static/plots.js | Local SVG charts, viewport controls, hover, fullscreen and export |
 | static/app.js; static/qc.js | Setup and dedicated QC/advice UI |

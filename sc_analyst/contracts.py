@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, model_validator
 
 CELL_FIELDS = ("min_genes", "max_genes", "min_counts", "max_counts", "max_pct_mt")
+INPUT_FIELDS = ("input_path", "inputs", "metadata_path", "counts_layer", "mt_prefix")
 TEMPLATE_VERSION = "qc_v2"
 QC_ENGINE_VERSION = "qc_rules_v1"
 PARAMETERS = {

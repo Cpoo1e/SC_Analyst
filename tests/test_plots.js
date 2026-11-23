@@ -10,6 +10,12 @@ new vm.Script(fs.readFileSync(filename, "utf8"), {filename}).runInContext(contex
 const plots = vm.runInContext("QCPlots", context);
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
+test("combined threshold lines show common values without averaging sample exceptions", () => {
+  assert.deepEqual(plain(plots.commonThresholds({a: {min_counts: 10, max_counts: 100, max_pct_mt: null}, b: {min_counts: 10, max_counts: 200, max_pct_mt: null}})), {min_counts: 10, max_counts: null, max_pct_mt: null});
+  assert.deepEqual(plain(plots.commonThresholds({})), {});
+  assert.deepEqual(plain(plots.commonThresholds({a: {min_counts: 0}})), {min_counts: 0});
+});
+
 test("zoom preserves the anchor and leaves source data bounds unchanged", () => {
   const domain = {x: [0, 100], y: [0, 200]};
   const view = plots.zoomView(domain, domain, 2, {x: .5, y: .5});
