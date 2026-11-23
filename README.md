@@ -104,6 +104,10 @@ Advice cannot change settings, execute code or control a run. Apply any suggesti
 
 ## Results and persistence
 
+Toggle **Console** at the bottom of setup or QC to read timestamped analysis activity. It shows imports, raw-count validation, metric calculations, threshold decisions, filtering/export, warnings, run controls and checkpoint reuse. Timestamps use UTC. Turn off **Follow latest** to read earlier entries; Escape closes the drawer when it has focus. Open/closed preference is remembered locally. The console is read-only and accepts no commands. Long algorithms report observable boundaries; older runs may have only stage-level history. Draft plot/filter exploration does not change saved data or add scientific processing events.
+
+Console activity is stored in each run's `activity.sqlite3`, independently of immutable scientific checkpoints. **Console tests were added/updated but not run**, as instructed; this update has not rebuilt the installed app. The earlier validation results below describe the combined-loading checkpoint.
+
 The Docker `runs` volume stores immutable checkpoints, input hashes, package versions, selected rules, measured adaptive facts, executed code, exclusion tables, filtered `.h5ad` counts and HTML/JSON reports. Input files are preserved. Git backs up source and documentation, not datasets, analyses or model weights.
 
 Checkpoint reuse verifies artifact hashes and recorded analysis/Python/app versions. FastAPI is recorded for provenance but does not block reuse when only the web framework changes. A genuine analysis-version mismatch names the changed packages and still requires the original environment or a new run.

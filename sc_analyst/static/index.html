@@ -8,7 +8,7 @@
   <script src="/static/navigation.js" defer></script>
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/qc.css">
-  <script src="/static/controls.js" defer></script>
+  <script src="/static/console.js" defer></script><script src="/static/controls.js" defer></script>
   <script src="/static/inputs.js" defer></script>
   <script src="/static/app.js" defer></script>
   <script src="/static/datasets.js" defer></script>
@@ -49,6 +49,7 @@
       <section class="panel run-checkpoint" aria-labelledby="progress-title"><div class="section-heading"><h2 id="progress-title">Run progress</h2><span id="status" class="badge"></span></div><div id="stages" class="stages"></div><p id="progress-detail" role="status"></p><div class="actions"><button id="resume" class="primary">Continue</button><button id="pause">Pause</button><button id="cancel" class="danger">Cancel</button></div><p class="hint">Pause finishes the current stage. Continue uses saved settings; edits create a revision.</p></section>
       <section class="panel report-entry"><div><h2>Open the QC workspace</h2><p id="qc-summary" class="hint">Inspect distributions, filter effects and individual genes.</p></div><a id="qc-link" class="button-link primary" href="/">Open QC report →</a></section>
     </section>
+  <aside id="activity-console" class="activity-console" aria-label="Analysis activity console"><div class="console-bar"><button id="console-toggle" type="button" aria-expanded="false" aria-controls="console-panel">Console</button><span id="console-run">No analysis selected</span><span id="console-count"></span></div><section id="console-panel" aria-label="Recorded data operations" hidden><div class="console-toolbar"><p id="console-status" class="hint" role="status">Select or start an analysis to view its activity.</p><label><input id="console-follow" type="checkbox" checked>Follow latest</label></div><div id="console-output" tabindex="0" aria-label="Timestamped activity history"><ol id="console-events"></ol></div></section></aside>
   </main>
   <dialog id="file-dialog"><div class="section-heading"><h2>Local data</h2><button id="close-browser" aria-label="Close browser">Close</button></div><p id="browser-path" class="breadcrumb"></p><div class="actions"><button id="browser-up">↑ Parent folder</button><button id="use-folder" class="primary">Use this 10x folder</button></div><div id="browser-entries" class="file-list"></div><p class="hint">Only the mounted data folder is accessible.</p></dialog>
 </body>

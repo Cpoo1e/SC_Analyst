@@ -10,6 +10,7 @@ from typing import Any
 from uuid import uuid4
 
 from sc_analyst.contracts import DoubletSettings, QC_ENGINE_VERSION, RunRequest, TEMPLATE_VERSION
+from sc_analyst.activity import record_activity
 from sc_analyst.storage import STAGES, environment, now, read_json, verify_checkpoint, write_json
 
 
@@ -40,8 +41,16 @@ class RunManager:
         return path
 
     def save(self, path: Path, manifest: dict[str, Any]) -> None:
-        """Persist a run state transition with its update time."""
+        """Persist state and timestamped activity without changing scientific artifacts."""
+        previous = read_json(path / "run.json") if (path / "run.json").exists() else None
         manifest["updated_at"] = now()
+        if previous is None:
+            record_activity(path, "run", "created", "Analysis created" + (f" as a revision of {manifest['parent_id']}." if manifest.get("parent_id") else "."), at=manifest.get("created_at"))
+        for event in manifest.get("events", [])[len(previous.get("events", [])) if previous else 0:]:
+            record_activity(path, event.get("stage") or "run", event["event"], event.get("message") or event["event"].replace("_", " "), at=event.get("at"))
+        if previous and previous["status"] != manifest["status"]:
+            message = manifest.get("error") if manifest["status"] == "failed" else manifest.get("pause_reason") if manifest["status"] == "paused" else None
+            record_activity(path, manifest.get("stage") or "run", manifest["status"], message or manifest["status"].replace("_", " "), "error" if manifest["status"] == "failed" else "info", at=manifest["updated_at"])
         write_json(path / "run.json", manifest)
 
     def get(self, run_id: str) -> dict[str, Any]:
@@ -88,6 +97,7 @@ class RunManager:
                             except OSError:
                                 shutil.copy2(file, target / file.name)
                         manifest["completed"].append(stage)
+                        manifest["events"].append({"stage": stage, "event": "checkpoint_reused", "at": now(), "message": f"Reused verified {stage} checkpoint from {parent_id}; this stage was not rerun."})
             self.save(path, manifest)
             self.start(run_id)
             return self.get(run_id)
@@ -144,6 +154,7 @@ class RunManager:
                         manifest = read_json(path / "run.json")
                         if stage not in manifest["completed"]:
                             manifest["completed"].append(stage)
+                            manifest["events"].append({"stage": stage, "event": "checkpoint_recovered", "at": now(), "message": f"Verified an existing {stage} checkpoint after interruption; this stage was not rerun."})
                             self.save(path, manifest)
                     continue
                 with self.lock:

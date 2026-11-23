@@ -3,6 +3,7 @@
 import csv
 import gzip
 import hashlib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -125,13 +126,15 @@ def prepare_counts(path: Path, metadata: Path | None, layer: str | None) -> ad.A
     return result
 
 
-def prepare_combined_counts(sources: list[tuple[SampleInput, Path, Path | None]]) -> ad.AnnData:
+def prepare_combined_counts(sources: list[tuple[SampleInput, Path, Path | None]], progress: Callable[[str], None] | None = None) -> ad.AnnData:
     """Align matching feature sets and preserve sample, capture and original cell IDs."""
     matrices, observations = [], []
     var: pd.DataFrame | None = None
     provenance: dict[str, Any] = {}
     resolved_paths: set[Path] = set()
     for entry, path, metadata in sources:
+        if progress:
+            progress(f"{entry.sample_id}: loading {entry.input_path}; counts source {entry.counts_layer or 'X / count files'}. Validating raw counts and original cell IDs.")
         if path.resolve() in resolved_paths:
             raise ValueError("The same matrix cannot be loaded twice through different paths.")
         resolved_paths.add(path.resolve())
@@ -165,6 +168,8 @@ def prepare_combined_counts(sources: list[tuple[SampleInput, Path, Path | None]]
         matrices.append(sparse.csr_matrix(data.X))
         observations.append(obs)
         provenance[entry.sample_id] = {"input_path": entry.input_path, "metadata_path": entry.metadata_path or "", "counts_layer": entry.counts_layer or "", "capture": entry.capture_id, "donor": entry.donor or "", "condition": entry.condition or "", "input_cells": data.n_obs, "input_genes": data.n_vars}
+        if progress:
+            progress(f"{entry.sample_id}: validated {data.n_obs:,} cells and {data.n_vars:,} genes; capture {entry.capture_id}. Metadata attached; original barcodes preserved. Counts remain unnormalised.")
     if var is None:
         raise ValueError("Choose at least one sample matrix.")
     combined_obs = pd.concat(observations, axis=0, sort=False)
@@ -175,6 +180,8 @@ def prepare_combined_counts(sources: list[tuple[SampleInput, Path, Path | None]]
             combined_obs[column] = combined_obs[column].astype("string").fillna("").astype(str)
     result = ad.AnnData(sparse.vstack(matrices, format="csr"), obs=combined_obs, var=var)
     result.uns["sample_inputs"] = provenance
+    if progress:
+        progress(f"Combined {len(sources)} samples by matching feature IDs; no genes dropped or zero-filled. Cell IDs qualified by sample; raw count values preserved.")
     result.var_names.name = "gene_id"
     return result
 

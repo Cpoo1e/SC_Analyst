@@ -66,6 +66,7 @@ async function refreshHistory() {
 }
 
 function renderRun(run) {
+  QCConsole.selectRun(run);
   currentRun = run;
   $("setup-heading").textContent = $("workspace-context").textContent = "Analysis settings";
   $("setup-description").textContent = "Edit the inputs or rules to create a new revision.";
@@ -147,6 +148,7 @@ for (const action of ["pause", "resume", "cancel"]) $(action).addEventListener("
 $("new-run").addEventListener("click", () => {
   selected = null;
   currentRun = null;
+  QCConsole.selectRun(null);
   history.replaceState(null, "", "/");
   $("setup-heading").textContent = $("workspace-context").textContent = "New analysis";
   $("setup-description").textContent = "Start with a count matrix. Review every step.";

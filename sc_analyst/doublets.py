@@ -1,6 +1,7 @@
 """Optional library-wise Scrublet scoring and auditable doublet calls."""
 
 import warnings
+from collections.abc import Callable
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -14,7 +15,7 @@ from sc_analyst.reporting import distribution
 from sc_analyst.storage import read_json
 
 
-def score_doublets(data: ad.AnnData, settings: DoubletSettings) -> tuple[pd.DataFrame, dict[str, Any]]:
+def score_doublets(data: ad.AnnData, settings: DoubletSettings, progress: Callable[[str], None] | None = None) -> tuple[pd.DataFrame, dict[str, Any]]:
     """Score raw counts independently per capture group without changing the input."""
     import scanpy as sc
     from skimage.filters import threshold_minimum
@@ -28,6 +29,8 @@ def score_doublets(data: ad.AnnData, settings: DoubletSettings) -> tuple[pd.Data
     cells.index.name = "cell_id"
     groups: dict[str, Any] = {}
     for group in sorted(batches.unique()):
+        if progress:
+            progress(f"Capture/library {group}: starting Scrublet on a copy of input counts. Its internal filtering, normalisation and feature selection do not change the QC/export count matrix.")
         selected = batches.eq(group).to_numpy(dtype=bool)
         subset = data[selected].copy()
         entry: dict[str, Any] = {"input_cells": subset.n_obs, "scored_cells": 0, "auto_threshold": None, "warnings": []}
@@ -61,6 +64,8 @@ def score_doublets(data: ad.AnnData, settings: DoubletSettings) -> tuple[pd.Data
                 entry["auto_threshold_warning"] = "No automatic threshold could be resolved. Inspect the score distributions and supply a threshold, or keep score-only mode."
         except (ValueError, RuntimeError, IndexError, ZeroDivisionError, FloatingPointError) as error:
             entry["warnings"].append("Scrublet could not assess this group: " + str(error)[:500])
+        if progress:
+            progress(f"Capture/library {group}: scoring finished; {entry['scored_cells']:,} / {entry['input_cells']:,} cells have valid scores. Predictions require the separately resolved threshold.")
     return cells, {"method": "Scanpy Scrublet", "scanpy_version": version("scanpy"), "batch_key": settings.batch_key,
                    "expected_rate": settings.expected_rate, "random_state": 0, "scoring_call_threshold": 0.0, "groups": groups,
                    "basis": "Raw input counts, separately per supplied capture/library group. Scrublet internally filters features/cells; omitted cells remain unassessed. Calls use score > threshold; predicted doublets are not confirmed identities."}

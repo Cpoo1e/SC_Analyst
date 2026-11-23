@@ -27,7 +27,7 @@ function render(file, run, values = {}) {
   const context = vm.createContext({run, currentRun: null, submitting: false, settingsLoaded: false, revising: false, adviceBusy: false,
     stages: {import: "Import", metrics: "Metrics", plan: "Plan", preview: "Preview", export: "Export"},
     $: (id) => fields[id] ||= element(), number: (value) => String(value ?? ""),
-    report: null, QCWorkspace: {update() {}}, QCReview: {updateRun() {}}, updateRecordControls() {}, fillThresholdSettings() {}, document: {createElement: element}});
+    report: null, QCConsole: {selectRun() {}}, QCWorkspace: {update() {}}, QCReview: {updateRun() {}}, updateRecordControls() {}, fillThresholdSettings() {}, document: {createElement: element}});
   new vm.Script(source.slice(start, end), {filename}).runInContext(context);
   context.renderRun(run);
   return fields;

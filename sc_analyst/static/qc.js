@@ -63,6 +63,7 @@ function mountHistogram(container, metric, label, minimum = null, maximum = null
 }
 
 function renderRun() {
+  QCConsole.selectRun(run);
   $("run-title").textContent = `${run.request.inputs?.length ? inputLabel(run.request) : run.request.input_path} · run ${run.id.slice(0, 8)}` + (run.parent_id ? ` · revision of ${run.parent_id.slice(0, 8)}` : "");
   $("status").textContent = run.status.replaceAll("_", " ");
   $("status").dataset.status = run.status;

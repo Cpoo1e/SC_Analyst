@@ -19,6 +19,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from sc_analyst.contracts import AdviceRequest, DownloadRequest, RunRequest, WorkspaceRequest, validate_code
 from sc_analyst.doublets import attach_doublets
 from sc_analyst.dataset_client import dataset_request
+from sc_analyst.activity import read_activity
 from sc_analyst.exploration import find_genes, gene_profile
 from sc_analyst.llm import ask_adviser, local_models
 from sc_analyst.runs import RunManager
@@ -163,6 +164,12 @@ def get_run(run_id: str) -> dict[str, Any]:
         manifest["resolved_thresholds"] = validate_code(code, list(manifest["metrics"]["samples"]), RunRequest.model_validate(manifest["request"]).thresholds, manifest["metrics"]["mt_genes"] > 0, manifest["request"].get("disabled", []), manifest["request"].get("sample_overrides", {}))
     manifest["artifacts"] = [f"{stage}/{file.name}" for stage in STAGES if stage in manifest["completed"] for file in (path / stage).iterdir() if file.is_file()]
     return manifest
+
+
+@app.get("/api/runs/{run_id}/activity")
+def run_activity(run_id: str, after: int = Query(default=0, ge=0)) -> dict[str, Any]:
+    """Return incremental read-only console history for a validated run."""
+    return read_activity(jobs().path(run_id), after)
 
 
 @app.post("/api/runs/{run_id}/revise", status_code=201)

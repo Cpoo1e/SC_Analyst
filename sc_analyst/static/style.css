@@ -17,6 +17,29 @@
   --plot-grid:#343434; --plot-selection:#ededeb; --plot-selection-fill:#8bc7b625;
 }
 * { box-sizing:border-box; }
+.activity-console { position:fixed; bottom:0; left:232px; right:0; z-index:35; background:var(--rail); border-top:1px solid var(--border); color:var(--text); }
+.console-bar { min-height:42px; display:flex; align-items:center; gap:14px; padding:0 20px; font-size:11px; }
+.console-bar button { border:0; background:transparent; padding:10px 0; }
+.console-bar button::before { content:"⌃"; display:inline-block; margin-right:8px; }
+.console-bar button[aria-expanded="true"]::before { content:"⌄"; }
+#console-run { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); }
+#console-count { color:var(--muted); white-space:nowrap; }
+#console-panel { border-top:1px solid var(--border); }
+.console-toolbar { display:flex; align-items:center; gap:16px; padding:8px 20px; }
+.console-toolbar p { flex:1; margin:0; font-size:11px; }
+.console-toolbar label { display:flex; align-items:center; gap:6px; font-size:11px; white-space:nowrap; }
+.console-toolbar input { width:auto; margin:0; }
+#console-output { height:min(34vh,340px); overflow:auto; overscroll-behavior:contain; padding:8px 20px 16px; }
+#console-events { list-style:none; padding:0; margin:0; font:11px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace; }
+#console-events li { display:flex; flex-wrap:wrap; gap:4px 12px; padding:5px 0; overflow-wrap:anywhere; }
+#console-events time,.console-stage { color:var(--muted); }
+#console-events li > span:last-child { flex:1 1 360px; white-space:pre-wrap; }
+#console-events li[data-level="warning"] > span:last-child { color:var(--threshold); }
+#console-events li[data-level="error"] > span:last-child { color:#c2685e; }
+body.console-open main { padding-bottom:calc(150px + min(34vh,340px)); }
+.nav-collapsed .activity-console { left:72px; }
+@media(min-width:761px) and (max-width:1100px) { .activity-console { left:208px; } .nav-collapsed .activity-console { left:72px; } }
+@media(max-width:760px) { .activity-console,.nav-collapsed .activity-console { left:0; } .console-bar,.console-toolbar { padding-left:16px; padding-right:16px; } #console-output { padding-left:16px; padding-right:16px; } .console-toolbar { align-items:flex-start; } }
 .dataset-source { margin-bottom:24px; }
 .input-layout { margin-bottom:24px; }
 .sample-input-row { min-width:0; margin:16px 0; padding:16px 0; border:0; border-top:1px solid var(--border); }

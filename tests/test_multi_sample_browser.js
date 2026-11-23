@@ -62,6 +62,13 @@ test("multiple samples retain shared rules and exceptions across real QC revisio
     await waitFor("document.querySelectorAll('#stats strong').length === 3 && document.querySelector('#stats strong').textContent === '10'");
     assert.equal(await evaluate("document.querySelector('#sample-select').value"), "");
     assert.equal(await evaluate("document.querySelectorAll('#sample-select option').length"), 3);
+    await click("console-toggle");
+    await waitFor("document.querySelector('#console-events').textContent.includes('Counts remain unnormalised')");
+    assert.equal(await evaluate("document.querySelector('#console-toggle').getAttribute('aria-expanded')"), "true");
+    assert.match(await evaluate("document.querySelector('#console-events time').textContent"), /UTC$/);
+    assert.equal(await evaluate("document.querySelectorAll('#console-output input, #console-output textarea').length"), 0);
+    await capture("console-processing-history");
+    await click("console-toggle");
     await click("tab-cell-qc");
     await waitFor("document.querySelector('#draft-retention strong').textContent.includes('6') && document.querySelector('#ws-status').textContent === ''");
     await set("sample-select", "A");
