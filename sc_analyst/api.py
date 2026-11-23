@@ -217,7 +217,9 @@ def qc_report(run_id: str) -> dict[str, Any]:
         report["thresholds"] = threshold_rows(manifest["resolved_thresholds"], manifest["request"], manifest["decision"], mt_available=manifest["metrics"]["mt_genes"] > 0)
     settings = RunRequest.model_validate(manifest["request"])
     if settings.doublets.mode != "off" and "doublets" in manifest["completed"]:
-        _, report["doublets"] = attach_doublets(path, read_cells(path / "metrics" / "cells.tsv"), settings.doublets)
+        doublet_cells, report["doublets"] = attach_doublets(path, read_cells(path / "metrics" / "cells.tsv"), settings.doublets)
+        for sample, sample_report in report["samples"].items():
+            sample_report["doublet_groups"] = sorted(doublet_cells.loc[doublet_cells["sample"].eq(sample), "doublet_group"].unique().tolist())
     return {"report": report, "run": manifest}
 
 

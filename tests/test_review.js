@@ -39,6 +39,27 @@ test("overview rule impact never mixes counts from other samples", () => {
   assert.deepEqual(overview(run, report).rules.map((row) => row.failed_cells), [3]);
 });
 
+test("combined overview sums disjoint sample rule counts and preserves pending values", () => {
+  const run = {request: {}};
+  const report = {filtered: true, samples: {a: {before: 10, retained: 7}, b: {before: 20, retained: 15}}, totals: {cells_before: 30, cells_retained: 22}, thresholds: [
+    {sample: "a", parameter: "min_genes", failed_cells: 3, unique_failures: 2, sample_cells: 10},
+    {sample: "b", parameter: "min_genes", failed_cells: 5, unique_failures: 4, sample_cells: 20},
+  ]};
+  const result = overview(run, report, "");
+  assert.deepEqual([result.input, result.retained, result.removed], [30, 22, 8]);
+  assert.equal(result.rules[0].failed_cells, 8);
+  assert.equal(result.rules[0].unique_failures, 6);
+  report.thresholds[1].failed_cells = null;
+  assert.equal(overview(run, report, "").rules[0].failed_cells, null);
+});
+
+test("individual doublet exclusions remain sample scoped when a capture is shared", () => {
+  const run = {request: {doublets: {mode: "remove"}}};
+  const report = {filtered: true, totals: {}, samples: {a: {before: 10, retained: 9, doublet_rule: {parameter: "doublet", failed_cells: 1, unique_failures: 1}}}, doublets: {mode: "remove", batch_key: "capture", groups: {shared: {unassessed_cells: 0}}}, thresholds: [{sample: "Library shared", parameter: "doublet", failed_cells: 6}]};
+  assert.equal(overview(run, report, "a").rules[0].failed_cells, 1);
+  assert.equal(overview(run, report, "").rules[0].failed_cells, 6);
+});
+
 test("view navigation switches accessible panels and resolves old section links", () => {
   const fields = {};
   const element = () => ({hidden: false, open: false, tabIndex: -1, attributes: {}, parentElement: null, setAttribute(name, value) { this.attributes[name] = value; }, scrollIntoView() {}, showModal() { this.open = true; }, close() { this.open = false; }});
@@ -102,6 +123,13 @@ test("unavailable Overview mitochondrial measurements produce an explanation", (
   const {plots, fields} = overviewDistribution(report, "pct_mt");
   assert.equal(plots.length, 0);
   assert.match(fields["overview-distribution"].innerHTML, /unavailable/);
+});
+
+test("combined Overview distributions use the saved full population", () => {
+  const report = {samples: {a: {metrics: {total_counts: {before: {n: 5}}}}}, combined: {metrics: {total_counts: {before: {n: 11}}}}, mt_available: true, after_basis: "Saved preview"};
+  const {plots} = overviewDistribution(report, "total_counts", "");
+  assert.equal(plots.length, 1);
+  assert.equal(plots[0][1].before.n, 11);
 });
 
 test("Overview waits for saved metrics instead of showing empty synthetic distributions", () => {

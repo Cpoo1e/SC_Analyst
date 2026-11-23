@@ -13,7 +13,9 @@ from sc_analyst.contracts import DoubletSettings, QC_ENGINE_VERSION, RunRequest,
 from sc_analyst.qc import build_policy
 from sc_analyst.runs import RunManager
 from sc_analyst.doublets import score_doublets
-from sc_analyst.science import prepare_combined_counts
+from sc_analyst.exploration import gene_profile
+from sc_analyst.reporting import build_report
+from sc_analyst.science import calculate_metrics, prepare_combined_counts
 from sc_analyst.storage import STAGES, environment, read_json, seal_checkpoint, write_json
 from sc_analyst.worker import run_stage
 from sc_analyst.workspace import WorkspaceRequest, sample_comparison, workspace_population
@@ -69,13 +71,20 @@ class CombinedImportTests(unittest.TestCase):
             (root / "counts.csv").write_text("cell_id,A\n001,2\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "same matrix"):
                 prepare_combined_counts([(entry, root / "counts.csv", None), (entry.model_copy(update={"sample_id": "B"}), root / "." / "counts.csv", None)])
+            (root / "counts2.csv").write_text("cell_id,A\n001,3\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "same capture"):
+                prepare_combined_counts([(entry, root / "counts.csv", None), (entry.model_copy(update={"sample_id": "B"}), root / "counts2.csv", None)])
+            data = ad.AnnData(np.ones((2, 3)), obs=pd.DataFrame({"sample": ["A", "A"], "capture": ["lib1", "lib2"]}, index=["001", "002"]))
+            data.write_h5ad(root / "captures.h5ad")
+            with self.assertRaisesRegex(ValueError, "multiple captures"):
+                prepare_combined_counts([(entry, root / "captures.h5ad", None)])
 
     def test_capture_identity_controls_doublet_groups_independently_of_sample(self) -> None:
         """Score samples from a shared capture together and independent captures separately."""
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
             root = Path(directory)
             for name in ("A", "B"):
-                (root / (name + ".csv")).write_text("cell_id,A,B,C\n001,1,2,3\n002,3,2,1\n003,2,2,2\n004,1,1,1\n", encoding="utf-8")
+                (root / (name + ".csv")).write_text(f"cell_id,A,B,C\n{name}001,1,2,3\n{name}002,3,2,1\n{name}003,2,2,2\n{name}004,1,1,1\n", encoding="utf-8")
 
             def fake_scrublet(data: ad.AnnData, **arguments: object) -> None:
                 """Return finite scores and assert each call contains exactly one capture."""
@@ -115,6 +124,9 @@ class CombinedImportTests(unittest.TestCase):
                 by_sample = workspace_population(run, WorkspaceRequest(sample="A", settings=request))
                 self.assertEqual(int((by_sample["scope"] & by_sample["keep"]).sum()), 1)
                 comparison = sample_comparison(run, "", "")
+                expression = gene_profile(run, "", "MT-A", "preview", "all")
+                self.assertEqual(expression["summary"]["sample_input_cells"], 4)
+                self.assertEqual(expression["summary"]["total_raw_counts"], 17)
             output = ad.read_h5ad(run / "export" / "filtered_counts.h5ad")
             self.assertEqual(list(output.obs["sample"]), ["A", "B", "B"])
             self.assertEqual(list(output.obs["original_cell_id"]), ["001", "001", "003"])
@@ -126,6 +138,9 @@ class CombinedImportTests(unittest.TestCase):
             self.assertEqual(sum(report["combined"]["metrics"]["pct_mt"]["before"]["histogram"]["counts"]), 4)
             self.assertEqual(report["samples"]["B"]["retained"], 2)
             self.assertEqual([row["sample"] for row in comparison["rows"]], ["A", "B"])
+            self.assertEqual(comparison["samples"][0]["capture"], ["lib_A"])
+            self.assertEqual(comparison["samples"][1]["donor"], ["donor_B"])
+            self.assertEqual(comparison["samples"][0]["input_path"], "a.csv")
             inputs = read_json(run / "import" / "inputs.json")
             self.assertEqual(len(inputs["sample_inputs"]), 2)
             self.assertEqual(len(inputs["files"]), 2)
@@ -153,6 +168,21 @@ class CombinedImportTests(unittest.TestCase):
                     self.assertEqual(changed["completed"], [])
             finally:
                 manager.shutdown()
+
+
+    def test_saved_doublet_exclusions_are_scoped_to_each_sample(self) -> None:
+        """Keep per-sample doublet impact exact when samples share a capture."""
+        data = ad.AnnData(np.ones((4, 2)), obs=pd.DataFrame({"sample": ["A", "A", "B", "B"]}, index=["a", "b", "c", "d"]))
+        cells, genes, _ = calculate_metrics(data, "MT-")
+        cells["retained"] = [False, True, False, True]
+        cells["exclusion_reason"] = ["doublet;", "", "max_counts;doublet;", ""]
+        cells["doublet_status"] = "called"
+        genes["retained"] = True
+        genes["n_cells_after_cell_filter"] = 2
+        report = build_report(cells, genes, False)
+        self.assertEqual(report["samples"]["A"]["doublet_rule"]["failed_cells"], 1)
+        self.assertEqual(report["samples"]["A"]["doublet_rule"]["unique_failures"], 1)
+        self.assertEqual(report["samples"]["B"]["doublet_rule"]["unique_failures"], 0)
 
 
 class MADScopeTests(unittest.TestCase):

@@ -18,6 +18,22 @@
 }
 * { box-sizing:border-box; }
 .dataset-source { margin-bottom:24px; }
+.input-layout { margin-bottom:24px; }
+.sample-input-row { min-width:0; margin:16px 0; padding:16px 0; border:0; border-top:1px solid var(--border); }
+.sample-input-row legend { font-size:12px; color:var(--muted); padding-right:12px; }
+.sample-input-main { display:grid; grid-template-columns:1fr 2fr; gap:16px; }
+.sample-input-main label:last-child { grid-column:1/-1; max-width:360px; }
+.sample-input-row .text-button { margin-top:16px; }
+.source-path { max-width:260px; overflow-wrap:anywhere; }
+.rule-origin { display:block; color:var(--muted); margin-top:5px; font-size:10px; white-space:normal; }
+#loaded-samples table { min-width:800px; }
+#sample-thresholds table { min-width:720px; }
+#sample-comparison table { min-width:900px; }
+.sample-row-actions { display:flex; gap:12px; white-space:nowrap; }
+#view-samples .section-heading { flex-wrap:wrap; }
+#view-samples .section-heading > div { min-width:200px; flex:1; }
+#view-samples .section-heading .text-button { white-space:nowrap; }
+@media(max-width:600px) { .sample-input-main { grid-template-columns:1fr; } .sample-input-main label:last-child { max-width:none; } }
 .dataset-source .input-group button { white-space:nowrap; flex-shrink:0; }
 .dataset-study { margin:24px 0; padding-top:16px; border-top:1px solid var(--border); }
 .dataset-study h3 { margin:0 0 8px; font-size:15px; }

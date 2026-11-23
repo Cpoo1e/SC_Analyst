@@ -28,7 +28,7 @@ def gene_profile(run: Path, sample: str, gene_id: str, stage: str, state: str) -
     if state != "all" and stage != "preview":
         raise ValueError("Cell retention is available after the filtering preview.")
     cells = pd.read_csv(run / stage / "cells.tsv", sep="\t", index_col="cell_id", dtype={"cell_id": str, "sample": str}, keep_default_na=False)
-    selected_sample = cells["sample"].eq(sample).to_numpy()
+    selected_sample = cells["sample"].eq(sample).to_numpy() if sample else np.ones(len(cells), dtype=bool)
     if not selected_sample.any():
         raise ValueError("Select a sample present in this QC checkpoint.")
     data = ad.read_h5ad(run / "import" / "counts.h5ad", backed="r")

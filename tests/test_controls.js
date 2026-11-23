@@ -29,6 +29,13 @@ test("QC controls start with explicit Off options and need no model", () => {
   assert.ok(Object.values(settings.thresholds).every((value) => value === null));
 });
 
+test("MAD population defaults per sample and preserves an explicit pooled choice", () => {
+  const {context} = controls();
+  assert.equal(context.thresholdSettings().mad_scope, "per_sample");
+  context.$("mad-scope").value = "pooled";
+  assert.equal(context.thresholdSettings().mad_scope, "pooled");
+});
+
 test("zero is a fixed value and adaptive rules do not become manual cutoffs", () => {
   const {context} = controls();
   context.$("min_counts-mode").value = "value";

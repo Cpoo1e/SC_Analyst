@@ -63,7 +63,7 @@ function mountHistogram(container, metric, label, minimum = null, maximum = null
 }
 
 function renderRun() {
-  $("run-title").textContent = `${run.request.input_path} · run ${run.id.slice(0, 8)}` + (run.parent_id ? ` · revision of ${run.parent_id.slice(0, 8)}` : "");
+  $("run-title").textContent = `${run.request.inputs?.length ? inputLabel(run.request) : run.request.input_path} · run ${run.id.slice(0, 8)}` + (run.parent_id ? ` · revision of ${run.parent_id.slice(0, 8)}` : "");
   $("status").textContent = run.status.replaceAll("_", " ");
   $("status").dataset.status = run.status;
   $("parent-report").hidden = !run.parent_id;
@@ -92,7 +92,7 @@ function renderRun() {
   }
   if (!settingsLoaded) { fillThresholdSettings(run.request); settingsLoaded = true; }
   $("preview-settings").disabled = revising || !run.completed.includes("metrics") || ["running", "pause_requested", "cancelling"].includes(run.status);
-  $("ask-advice").disabled = adviceBusy || !run.completed.includes("metrics") || !$("advice-model").value;
+  $("ask-advice").disabled = adviceBusy || !run.completed.includes("metrics") || !$("advice-model").value || !$("sample-select").value;
   $("load-advice-models").disabled = adviceBusy;
   $("advice-model").disabled = adviceBusy;
   $("clear-advice").disabled = adviceBusy;
@@ -132,11 +132,18 @@ function renderRun() {
 
 function renderDistributions() {
   if (!report) return;
-  const sample = $("sample-select").value, data = report.samples[sample];
-  if (!data) return;
-  const thresholds = run.resolved_thresholds?.samples[sample] || {};
+  const sample = $("sample-select").value, data = sample ? report.samples[sample] : report.combined;
+  if (!data) {
+    $("metric-charts").innerHTML = empty("Combined distributions are not recorded in this older checkpoint. Create a revision to save them.");
+    $("metric-summary").replaceChildren();
+    $("after-basis").textContent = "All samples combined · saved distributions unavailable.";
+    return;
+  }
+  const savedBounds = run.resolved_thresholds?.samples || {};
+  const allBounds = Object.values(savedBounds);
+  const thresholds = sample ? savedBounds[sample] || {} : Object.fromEntries(["min_genes", "max_genes", "min_counts", "max_counts", "max_pct_mt"].map(rule => [rule, allBounds.length && allBounds.every(bounds => bounds[rule] === allBounds[0][rule]) ? allBounds[0][rule] : null]));
   const available = (key) => report.metric_availability?.[key] ?? (key !== "pct_mt" || report.mt_available);
-  $("after-basis").textContent = report.after_basis + ". Thresholds are evaluated on input cell metrics; after-gene-filter metrics can cross these lines without triggering another filtering pass.";
+  $("after-basis").textContent = (sample || "All samples combined") + " · " + report.after_basis + ". Thresholds are evaluated on input metrics; retained metrics are not filtered again." + (!sample ? " Shared limits may have sample exceptions; inspect resolved thresholds on Samples." : "");
   $("metric-charts").replaceChildren();
   for (const [key, metric] of Object.entries(data.metrics)) {
     const holder = document.createElement("div"); $("metric-charts").append(holder);
@@ -282,8 +289,11 @@ function renderDoublets() {
     $("doublet-summary").innerHTML = empty(run.request.doublets?.mode && run.request.doublets.mode !== "off" ? "Doublet analysis is selected and has not completed yet." : "Doublet analysis is Off. Enable Score only or Remove predicted doublets under Edit filters and create a revision.");
     return;
   }
-  $("doublet-summary").innerHTML = `<p class="hint">${escapeHtml(result.basis)} Mode: ${escapeHtml(result.mode)}. Expected rate: ${number(result.expected_rate)} · grouping column: ${escapeHtml(result.batch_key)}.</p>` + table(["Library", "Input cells", "Scored cells", "Threshold", "Threshold source", "Predicted doublets", "Without a call"], Object.entries(result.groups).map(([group, row]) => [group, number(row.input_cells), number(row.scored_cells), number(row.threshold), row.threshold_source, number(row.predicted_doublets), number(row.unassessed_cells)])) + result.warnings.map((warning) => `<p class="warning">${escapeHtml(warning)}</p>`).join("");
-  for (const [group, row] of Object.entries(result.groups)) {
+  const sample = $("sample-select").value;
+  const selectedGroups = sample ? report.samples[sample]?.doublet_groups : null;
+  const groups = Object.entries(result.groups).filter(([group]) => !selectedGroups || selectedGroups.includes(group));
+  $("doublet-summary").innerHTML = `<p class="hint">${escapeHtml(result.basis)} Mode: ${escapeHtml(result.mode)}. Expected rate: ${number(result.expected_rate)} · grouping column: ${escapeHtml(result.batch_key)}. Capture distributions include every cell in that capture, including samples sharing a capture.</p>` + table(["Library", "Input cells", "Scored cells", "Threshold", "Threshold source", "Predicted doublets", "Without a call"], groups.map(([group, row]) => [group, number(row.input_cells), number(row.scored_cells), number(row.threshold), row.threshold_source, number(row.predicted_doublets), number(row.unassessed_cells)])) + result.warnings.map((warning) => `<p class="warning">${escapeHtml(warning)}</p>`).join("");
+  for (const [group, row] of groups) {
     if (!row.observed) continue;
     const holder = document.createElement("div"); $("doublet-charts").append(holder);
     const observed = row.observed.histogram, simulated = row.simulated.histogram;
@@ -309,13 +319,15 @@ function renderReport() {
   $("report-phase").textContent = run.status === "completed" ? "Saved QC results" : report.filtered ? "Saved filtering preview" : "Input metrics · filtering pending";
   $("sample-summary").innerHTML = table(["Sample", "Input cells", "Retained", "Removed", "% retained", "Input counts", "Final counts"], Object.entries(report.samples).map(([sample, data]) => [sample, number(data.before), number(data.retained), number(data.removed), percent(data.retained, data.before), number(data.input_counts), number(data.final_counts)]));
   const previousSample = $("sample-select").value;
-  $("sample-select").replaceChildren();
+  const firstSampleList = !$("sample-select").options.length;
+  $("sample-select").replaceChildren(new Option("All samples (combined)", ""));
   $("record-sample").replaceChildren(new Option("All samples", ""));
   for (const sample of Object.keys(report.samples)) {
     $("sample-select").add(new Option(sample, sample));
     $("record-sample").add(new Option(sample, sample));
   }
   if (Object.hasOwn(report.samples, previousSample)) $("sample-select").value = previousSample;
+  else if (firstSampleList && Object.keys(report.samples).length === 1) $("sample-select").value = Object.keys(report.samples)[0];
   renderDistributions();
   renderDiagnostics();
   renderDecisions();
@@ -385,7 +397,7 @@ for (const action of ["pause", "resume", "cancel"]) $(action).addEventListener("
   try { message(); await api(`/api/runs/${runId}/${action}`, {}); await refresh(); }
   catch (error) { message(error.message); }
 });
-$("sample-select").addEventListener("change", () => { renderDistributions(); clearAdvice(); if (selectedGene) loadGeneProfile().catch(geneError); });
+$("sample-select").addEventListener("change", () => { renderDistributions(); renderDoublets(); clearAdvice(); if (run) renderRun(); if (selectedGene) loadGeneProfile().catch(geneError); });
 $("record-filters").addEventListener("submit", (event) => { event.preventDefault(); offset = 0; loadRecords().catch((error) => message(error.message)); });
 $("previous-records").addEventListener("click", () => { offset = Math.max(0, offset - 50); loadRecords().catch((error) => message(error.message)); });
 $("next-records").addEventListener("click", () => { if (hasMore) offset += 50; loadRecords().catch((error) => message(error.message)); });
@@ -438,6 +450,7 @@ $("clear-advice").addEventListener("click", clearAdvice);
 $("advice-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (adviceBusy) return;
+  if (!$("sample-select").value) { $("advice-status").textContent = "Choose an individual sample for local advice."; return; }
   const question = $("advice-question").value.trim();
   if (!question) return;
   const version = adviceVersion;

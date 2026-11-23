@@ -40,7 +40,7 @@ test("public dataset search, download, matrix selection and cancellation work in
       if (url.pathname.startsWith("/api/datasets/downloads/")) {
         if (++polls >= 2 && state.id.startsWith("b")) {
           state.status = "ready"; state.files[0].downloaded_bytes = 1024; state.current_file = null;
-          state.candidates = [{path: `public/${state.id}/matrices/1`, name: "PBMC", format: "10x MTX", note: "Exact matching triplet."}];
+          state.candidates = [{path: `public/${state.id}/matrices/1`, name: "PBMC", format: "10x MTX", note: "Exact matching triplet."}, {path: `public/${state.id}/matrices/2`, name: "PBMC_2", format: "10x MTX", note: "Second sample."}];
           state.metadata = [{path: `public/${state.id}/files/metadata.csv`, name: "metadata.csv"}];
         }
         response.end(JSON.stringify(state)); return;
@@ -100,6 +100,12 @@ test("public dataset search, download, matrix selection and cancellation work in
     assert.match(await evaluate("document.querySelector('#metadata-path').value"), /metadata.csv$/);
     assert.equal(await evaluate("document.querySelector('#context-species').value"), "Homo sapiens");
     assert.ok(await evaluate("document.querySelector('#dataset-saved') !== null"));
+    await evaluate("[...document.querySelectorAll('.dataset-multiple button')].find(b => b.textContent === 'Select all matrix files').click(); [...document.querySelectorAll('.dataset-multiple button')].find(b => b.textContent === 'Add selected samples').click()");
+    assert.equal(await evaluate("document.querySelector('#input-mode').value"), "multiple");
+    assert.deepEqual(await evaluate("requestFromForm().inputs.map(input => input.sample_id)"), ["PBMC", "PBMC_2"]);
+    assert.equal(await evaluate("requestFromForm().input_path"), "");
+    assert.equal(await evaluate("requestFromForm().metadata_path"), null);
+    assert.equal(await evaluate("requestFromForm().doublets.batch_key"), "capture");
     await evaluate("window.scrollTo({top: 0, behavior: 'instant'})");
     await capture("dataset-ready-light");
     await evaluate("document.querySelector('#theme-toggle').click()");

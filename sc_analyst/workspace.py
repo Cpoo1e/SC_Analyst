@@ -249,10 +249,11 @@ def workspace_view(run: Path, request: WorkspaceRequest) -> dict[str, Any]:
 
 
 def sample_comparison(run: Path, group_by: str, sample: str) -> dict[str, Any]:
-    """Summarise saved retention and input QC metrics across supplied metadata groups."""
+    """Summarise loaded sources, saved retention and supplied sample metadata."""
     manifest = read_json(run / "run.json")
+    settings = RunRequest.model_validate(manifest["request"])
     cells, _ = workspace_metrics(run)
-    columns = [name for name in cells if name.startswith(("metadata__", "annotation__"))]
+    columns = [name for name in cells if name.startswith(("metadata__", "annotation__")) and name != "metadata__original_cell_id"]
     if group_by and group_by not in columns:
         raise ValueError("Choose a supplied metadata column for comparison.")
     frame = cells.copy()
@@ -266,6 +267,15 @@ def sample_comparison(run: Path, group_by: str, sample: str) -> dict[str, Any]:
         frame = frame[frame["sample"].eq(sample)]
         if frame.empty:
             raise ValueError("Choose a sample present in the saved report.")
+    sources = {entry.sample_id: entry for entry in settings.inputs}
+    loaded_samples = []
+    for name, group in frame.groupby("sample", sort=True):
+        source = sources.get(str(name))
+        entry = {"sample": str(name), "input_path": source.input_path if source else settings.input_path, "input_cells": len(group)}
+        for key in ("capture", "donor", "condition"):
+            column = "metadata__" + key
+            entry[key] = sorted({str(value) for value in group[column] if str(value) not in {"", "Unlabelled"}}) if column in group else []
+        loaded_samples.append(entry)
     keys = ["sample", group_by] if group_by else ["sample"]
     groups = frame.groupby(keys, sort=True, dropna=False)
     rows = []
@@ -278,5 +288,5 @@ def sample_comparison(run: Path, group_by: str, sample: str) -> dict[str, Any]:
                      "median_counts": float(group["total_counts"].median()), "median_genes": float(group["n_genes"].median()), "median_mt": float(group["pct_mt"].median())})
         if len(rows) == 200:
             break
-    return {"columns": columns, "rows": rows, "total_groups": total_groups, "filtered": filtered,
+    return {"columns": columns, "rows": rows, "samples": loaded_samples, "total_groups": total_groups, "filtered": filtered,
             "basis": "Saved checkpoint retention and original input QC metric medians, before gene filtering. All cells contribute to each group. Up to 200 groups are displayed; full records are available in the downloaded tables."}

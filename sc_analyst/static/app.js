@@ -5,6 +5,7 @@ const stages = {import: "Import counts", metrics: "QC metrics", doublets: "Doubl
 let selected = null;
 let currentRun = null;
 let browsing = "";
+let browseTarget = null;
 let polling = false;
 let submitting = false;
 const number = (value) => Number(value).toLocaleString(undefined, {maximumFractionDigits: 2});
@@ -22,8 +23,9 @@ async function api(path, body) {
 }
 
 function requestFromForm() {
-  return {input_path: $("input-path").value.trim(), metadata_path: $("metadata-path").value.trim() || null,
-    counts_layer: $("counts-layer").value.trim() || null, mt_prefix: $("mt-prefix").value,
+  const inputs = SampleInputs.collect();
+  return {input_path: inputs.length ? "" : $("input-path").value.trim(), inputs, metadata_path: inputs.length ? null : $("metadata-path").value.trim() || null,
+    counts_layer: inputs.length ? null : $("counts-layer").value.trim() || null, mt_prefix: $("mt-prefix").value,
     ...thresholdSettings(), sample_overrides: currentRun?.request.sample_overrides || {},
     dataset_context: {species: $("context-species").value.trim() || null, tissue: $("context-tissue").value.trim() || null, preparation: $("context-preparation").value, assay: $("context-assay").value.trim() || null, notes: $("context-notes").value.trim() || null},
     pause_after_metrics: $("pause-metrics").checked, pause_after_preview: $("pause-preview").checked};
@@ -43,6 +45,7 @@ function fillForm(request) {
   $("pause-metrics").checked = request.pause_after_metrics;
   $("pause-preview").checked = request.pause_after_preview;
   fillThresholdSettings(request);
+  SampleInputs.fill(request);
 }
 
 async function refreshHistory() {
@@ -53,8 +56,8 @@ async function refreshHistory() {
     link.className = "history-item" + (run.id === selected ? " active" : "");
     link.href = `/qc/${run.id}`;
     const title = document.createElement("span");
-    title.textContent = run.request.input_path.replaceAll("\\", "/").split("/").filter(Boolean).at(-1) + (run.parent_id ? " · revision" : "");
-    link.title = run.request.input_path;
+    title.textContent = inputLabel(run.request) + (run.parent_id ? " · revision" : "");
+    link.title = run.request.inputs?.length ? run.request.inputs.map(input => input.sample_id).join(", ") : run.request.input_path;
     const detail = document.createElement("small");
     detail.textContent = `${run.status.replaceAll("_", " ")} · ${new Date(run.created_at).toLocaleString()}`;
     link.append(title, detail);
@@ -106,7 +109,9 @@ async function loadRun(id, populate = false) {
   await refreshHistory();
 }
 
-async function browse(path = "") {
+async function browse(path = "", target = null) {
+  if (target) browseTarget = target;
+  browseTarget ||= $("input-path");
   const listing = await api(`/api/files?path=${encodeURIComponent(path)}`);
   browsing = listing.path === "." ? "" : listing.path;
   $("browser-path").textContent = browsing === "public" || browsing.startsWith("public/") ? "Public downloads / " + browsing.slice(7) : "/data/" + browsing;
@@ -116,7 +121,7 @@ async function browse(path = "") {
     button.textContent = (entry.directory ? "Folder · " : "File · ") + entry.name;
     button.addEventListener("click", () => {
       if (entry.directory) browse(entry.path).catch((error) => message(error.message));
-      else { $("input-path").value = entry.path; $("file-dialog").close(); }
+      else { browseTarget.value = entry.path; $("file-dialog").close(); }
     });
     $("browser-entries").append(button);
   }
@@ -146,6 +151,7 @@ $("new-run").addEventListener("click", () => {
   $("setup-heading").textContent = $("workspace-context").textContent = "New analysis";
   $("setup-description").textContent = "Start with a count matrix. Review every step.";
   $("setup").reset();
+  SampleInputs.fill({});
   $("legacy-settings-note").hidden = true;
   for (const key of Object.keys(qcFields)) $(key + "-mode").dispatchEvent(new Event("change"));
   $("doublet-mode").dispatchEvent(new Event("change"));
@@ -157,10 +163,10 @@ $("new-run").addEventListener("click", () => {
   message();
   refreshHistory().catch((error) => message(error.message));
 });
-$("browse").addEventListener("click", () => browse().catch((error) => message(error.message)));
+$("browse").addEventListener("click", () => browse("", $("input-path")).catch((error) => message(error.message)));
 $("close-browser").addEventListener("click", () => $("file-dialog").close());
 $("browser-up").addEventListener("click", () => browse(browsing.split("/").slice(0, -1).join("/")).catch((error) => message(error.message)));
-$("use-folder").addEventListener("click", () => { $("input-path").value = browsing || "."; $("file-dialog").close(); });
+$("use-folder").addEventListener("click", () => { (browseTarget || $("input-path")).value = browsing || "."; $("file-dialog").close(); });
 renderThresholdControls();
 refreshHistory().catch((error) => message(error.message)).then(() => {
   const saved = new URLSearchParams(location.search).get("run");

@@ -14,7 +14,7 @@ const QCReview = (() => {
       $("tab-" + key).tabIndex = key === view ? 0 : -1;
     }
     $("sample-context").hidden = ["samples", "methods"].includes(view);
-    $("review-settings").hidden = view !== "cell-qc";
+    $("review-settings").hidden = view === "methods";
     $("view-title").textContent = titles[view][0];
     $("view-description").textContent = titles[view][1];
     const drawer = $("filter-dialog");
@@ -38,8 +38,18 @@ const QCReview = (() => {
     const selected = report.samples[sample];
     const input = selected ? selected.before : report.totals.cells_before;
     const retained = report.filtered ? selected ? selected.retained : report.totals.cells_retained : null;
-    const rules = (report.thresholds || []).filter((rule) => rule.parameter !== "min_cells_per_gene" &&
+    let rules = (report.thresholds || []).filter((rule) => rule.parameter !== "min_cells_per_gene" &&
       (rule.sample === sample || rule.parameter === "doublet" && report.doublets?.batch_key === "sample" && rule.sample === "Library " + sample));
+    if (!sample) {
+      const combined = new Map();
+      for (const rule of (report.thresholds || []).filter(rule => rule.parameter !== "min_cells_per_gene")) {
+        const existing = combined.get(rule.parameter);
+        if (!existing) combined.set(rule.parameter, {...rule});
+        else for (const key of ["failed_cells", "unique_failures", "sample_cells"]) existing[key] = existing[key] == null || rule[key] == null ? null : existing[key] + rule[key];
+      }
+      rules = [...combined.values()];
+    }
+    if (sample && selected?.doublet_rule) rules = [...rules.filter(rule => rule.parameter !== "doublet"), selected.doublet_rule];
     const notAssessed = ["Ambient RNA", "Empty-droplet calling", "Inferred cell types"];
     if (!report.doublets || report.doublets.mode === "off") notAssessed.unshift(run.request.doublets?.mode && run.request.doublets.mode !== "off" ? "Doublets (pending)" : "Doublets");
     else {
@@ -73,7 +83,8 @@ const QCReview = (() => {
   function renderOverviewDistribution() {
     const host = $("overview-distribution"), name = $("overview-metric").value;
     const labels = {total_counts: "Total counts", n_genes: "Detected genes", pct_mt: "Mitochondrial %"};
-    const metric = currentReport?.samples[$("sample-select").value]?.metrics[name];
+    const sample = $("sample-select").value;
+    const metric = (sample ? currentReport?.samples[sample] : currentReport?.combined)?.metrics[name];
     $("overview-distribution-basis").textContent = currentReport ? "Saved checkpoint · " + currentReport.after_basis + "." : "";
     if (!metric) { host.innerHTML = empty("Available after QC metrics."); return; }
     const available = currentReport.metric_availability?.[name] ?? (name !== "pct_mt" || currentReport.mt_available);
@@ -92,14 +103,15 @@ const QCReview = (() => {
       $("sample-group").replaceChildren(new Option("Sample", ""));
       for (const name of data.columns) $("sample-group").add(new Option(name.split("__", 2)[1], name));
       $("sample-group").value = chosen;
-      $("sample-comparison").innerHTML = table(["Sample", "Supplied label", "Input cells", "Retained", "Removed", "Median counts (input)", "Median genes (input)", "Median mitochondrial % (input)"], data.rows.map((row) => [row.sample, row.label || "—", number(row.input), number(row.retained), number(row.removed), number(row.median_counts), number(row.median_genes), currentReport.mt_available ? number(row.median_mt) : "Unavailable"]));
+      $("sample-comparison").innerHTML = table(["Sample", "Supplied label", "Input cells", "Retained", "% retained", "Removed", "Median counts (input)", "Median genes (input)", "Median mitochondrial % (input)"], data.rows.map((row) => [row.sample, row.label || "—", number(row.input), number(row.retained), percent(row.retained, row.input), number(row.removed), number(row.median_counts), number(row.median_genes), currentReport.mt_available ? number(row.median_mt) : "Unavailable"]));
+      $("loaded-samples").innerHTML = '<div class="table-scroll"><table><thead><tr><th>Sample</th><th>Matrix source</th><th>Capture / library</th><th>Donor</th><th>Condition</th><th>Input cells</th><th>QC</th></tr></thead><tbody>' + (data.samples || []).map(row => `<tr><td>${escapeHtml(row.sample)}</td><td class="source-path">${escapeHtml(row.input_path)}</td><td>${escapeHtml(row.capture.join(", ") || "Not supplied")}</td><td>${escapeHtml(row.donor.join(", ") || "—")}</td><td>${escapeHtml(row.condition.join(", ") || "—")}</td><td>${number(row.input_cells)}</td><td><div class="sample-row-actions"><button type="button" class="text-button" data-sample-qc="${escapeHtml(row.sample)}">View QC</button><button type="button" class="text-button" data-sample-qc="${escapeHtml(row.sample)}" data-edit-rules>Exceptions</button></div></td></tr>`).join("") + '</tbody></table></div>';
       $("sample-comparison-status").textContent = `${data.basis}${data.total_groups > data.rows.length ? ` Showing ${number(data.rows.length)} of ${number(data.total_groups)} groups.` : ""}${!data.columns.length ? " No condition, donor or other grouping metadata was supplied." : ""}`;
     } catch (error) { if (ownVersion === comparisonVersion) $("sample-comparison-status").textContent = error.message; }
   }
 
   function updateRun(run) {
     currentRun = run;
-    const name = run.request.input_path.replaceAll("\\", "/").split("/").filter(Boolean).at(-1) || "Local analysis";
+    const name = run.request.inputs?.length ? inputLabel(run.request) : run.request.input_path.replaceAll("\\", "/").split("/").filter(Boolean).at(-1) || "Local analysis";
     $("dataset-name").textContent = $("sidebar-dataset").textContent = $("sidebar-project-name").textContent = name;
     $("sidebar-run").textContent = `Run ${run.id.slice(0, 8)}${run.parent_id ? " · revision" : ""}`;
     $("resume").hidden = !["paused", "failed"].includes(run.status);
@@ -112,14 +124,29 @@ const QCReview = (() => {
     $("export-results").disabled = !downloadable && (!run.completed.includes("preview") || !["paused", "failed"].includes(run.status) || Boolean(run.preview?.empty_result));
   }
 
+  function renderSavedThresholds() {
+    const request = currentRun.request, resolved = currentRun.resolved_thresholds?.samples;
+    $("sample-rule-basis").textContent = `Saved shared MAD reference: ${request.mad_scope === "pooled" ? "all input cells pooled, equal weight per cell" : "within each sample"}. Sample exceptions take precedence. Gene prevalence is calculated across all retained cells.`;
+    if (!resolved) { $("sample-thresholds").innerHTML = empty("Resolved thresholds appear after the planning checkpoint. Preview draft rules in Cell QC."); return; }
+    const labels = {min_genes: "Min genes", max_genes: "Max genes", min_counts: "Min counts", max_counts: "Max counts", max_pct_mt: "Max mitochondrial %"};
+    $("sample-thresholds").innerHTML = '<div class="table-scroll"><table><thead><tr><th>Sample</th>' + Object.values(labels).map(label => `<th>${label}</th>`).join("") + '</tr></thead><tbody>' + Object.entries(resolved).map(([sample, bounds]) => `<tr><td><button class="text-button" type="button" data-sample-qc="${escapeHtml(sample)}" data-edit-rules>${escapeHtml(sample)}</button></td>${Object.keys(labels).map(rule => {
+      const value = request.sample_overrides?.[sample]?.[rule], overridden = Object.hasOwn(request.sample_overrides?.[sample] || {}, rule);
+      const source = overridden ? value === "adaptive" ? "Sample MAD" : value === null ? "Sample Off" : "Sample value" : request.adaptive?.includes(rule) ? request.mad_scope === "pooled" ? "Shared pooled MAD" : "Shared per-sample MAD" : bounds[rule] === null ? "Shared Off" : "Shared value";
+      return `<td>${bounds[rule] === null ? "Off" : number(bounds[rule])}<small class="rule-origin">${escapeHtml(source)}</small></td>`;
+    }).join("")}</tr>`).join("") + '</tbody></table></div>';
+  }
+
   function render(run, report) {
     currentRun = run; currentReport = report;
     renderOverview();
     if (!report) return;
+    renderSavedThresholds();
     if (!sampleSynced) {
       sampleSynced = true;
-      $("ws-sample").value = $("sample-select").value;
-      $("ws-sample").dispatchEvent(new Event("change"));
+      if ($("ws-sample").value !== $("sample-select").value) {
+        $("ws-sample").value = $("sample-select").value;
+        $("ws-sample").dispatchEvent(new Event("change"));
+      }
     }
     loadComparisons();
   }
@@ -128,6 +155,13 @@ const QCReview = (() => {
     if (initialized) return;
     initialized = true;
     document.addEventListener("click", (event) => {
+      const sampleButton = event.target.closest("[data-sample-qc]");
+      if (sampleButton) {
+        $("sample-select").value = sampleButton.dataset.sampleQc;
+        $("sample-select").dispatchEvent(new Event("change"));
+        show("cell-qc", sampleButton.hasAttribute("data-edit-rules") ? "filter-settings" : null);
+        return;
+      }
       const target = event.target.closest("[data-view]");
       if (target) { event.preventDefault(); show(target.dataset.view, target.dataset.section || null); }
       const rule = event.target.closest("[data-overview-rule]");
@@ -143,8 +177,10 @@ const QCReview = (() => {
     $("close-filters").addEventListener("click", () => $("filter-dialog").close());
     $("sample-select").addEventListener("change", () => {
       renderOverview();
-      $("ws-sample").value = $("sample-select").value;
-      $("ws-sample").dispatchEvent(new Event("change"));
+      if ($("ws-sample").value !== $("sample-select").value) {
+        $("ws-sample").value = $("sample-select").value;
+        $("ws-sample").dispatchEvent(new Event("change"));
+      }
     });
     $("sample-group").addEventListener("change", loadComparisons);
     $("overview-metric").addEventListener("change", renderOverviewDistribution);

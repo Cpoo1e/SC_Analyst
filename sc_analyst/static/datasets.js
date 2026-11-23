@@ -160,6 +160,7 @@ function renderDatasetTransfer(state) {
     use.type = "button";
     use.disabled = true;
     use.addEventListener("click", () => {
+      SampleInputs.fill({});
       $("input-path").value = matrix.value;
       $("metadata-path").value = metadata.value;
       $("counts-layer").value = "";
@@ -169,6 +170,30 @@ function renderDatasetTransfer(state) {
       $("input-path").focus();
     });
     host.append(use);
+    const multiple = datasetNode("details", undefined, "dataset-multiple");
+    multiple.open = state.candidates.length > 1;
+    multiple.append(datasetNode("summary", "Load multiple samples"));
+    multiple.append(datasetNode("p", "Select one count matrix per sample. Review sample IDs, capture/library IDs and optional metadata in the sample list. Table candidates may be metadata or custom expression tables; select them only after checking their contents.", "hint"));
+    const all = document.createElement("button"); all.type = "button"; all.textContent = "Select all matrix files";
+    const list = datasetNode("div", undefined, "dataset-files");
+    const add = datasetNode("button", "Add selected samples", "primary"); add.type = "button"; add.disabled = true;
+    for (const item of state.candidates) {
+      const label = datasetNode("label", undefined, "dataset-file");
+      const checkbox = document.createElement("input"); checkbox.type = "checkbox"; checkbox.value = item.path;
+      checkbox.dataset.matrixFormat = item.format;
+      checkbox.addEventListener("change", () => { add.disabled = !list.querySelector("input:checked"); });
+      label.append(checkbox, datasetNode("span", `${item.name} · ${item.format}`)); list.append(label);
+    }
+    all.addEventListener("click", () => {
+      for (const checkbox of list.querySelectorAll("input")) checkbox.checked = checkbox.dataset.matrixFormat !== "Table candidate";
+      add.disabled = !list.querySelector("input:checked");
+    });
+    add.addEventListener("click", () => {
+      const selected = new Set([...list.querySelectorAll("input:checked")].map(input => input.value));
+      SampleInputs.add(state.candidates.filter(item => selected.has(item.path)).map(item => ({sample_id: item.name, input_path: item.path})));
+      $("dataset-status").textContent = `${selected.size} sample matrices added. Review their IDs and capture/library assignments before starting QC.`;
+    });
+    multiple.append(all, list, add); host.append(multiple);
   }
   updateDatasetSelection();
 }

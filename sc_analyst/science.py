@@ -135,9 +135,14 @@ def prepare_combined_counts(sources: list[tuple[SampleInput, Path, Path | None]]
         if path.resolve() in resolved_paths:
             raise ValueError("The same matrix cannot be loaded twice through different paths.")
         resolved_paths.add(path.resolve())
-        data = prepare_counts(path, metadata, entry.counts_layer)
+        try:
+            data = prepare_counts(path, metadata, entry.counts_layer)
+        except (ValueError, OSError) as error:
+            raise ValueError(f"{entry.sample_id}: {error}") from error
         if data.obs["sample"].nunique() > 1:
             raise ValueError(f"{entry.sample_id}: this matrix already contains multiple samples. Load it as a single annotated matrix instead of assigning it one sample ID.")
+        if "capture" in data.obs and data.obs["capture"].nunique() > 1:
+            raise ValueError(f"{entry.sample_id}: this matrix already contains multiple captures. Load it as a single annotated matrix to preserve its capture assignments.")
         if var is None:
             var = data.var.copy()
         elif set(var.index) != set(data.var_names):
@@ -163,6 +168,8 @@ def prepare_combined_counts(sources: list[tuple[SampleInput, Path, Path | None]]
     if var is None:
         raise ValueError("Choose at least one sample matrix.")
     combined_obs = pd.concat(observations, axis=0, sort=False)
+    if combined_obs.duplicated(["capture", "original_cell_id"]).any():
+        raise ValueError("A barcode appears in more than one sample assigned to the same capture. Check capture IDs and repeated/overlapping inputs before combined QC.")
     for column in combined_obs:
         if pd.api.types.is_object_dtype(combined_obs[column].dtype) or isinstance(combined_obs[column].dtype, (pd.StringDtype, pd.CategoricalDtype)):
             combined_obs[column] = combined_obs[column].astype("string").fillna("").astype(str)

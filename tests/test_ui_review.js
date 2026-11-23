@@ -108,7 +108,7 @@ test("optional chat does not block analysis controls or imply analysis changes",
   run.qc_engine_version = "qc_rules_v1";
   run.status = "running";
   run.stage = "preview";
-  const fields = render("qc.js", run, {"advice-model": "local"});
+  const fields = render("qc.js", run, {"advice-model": "local", "sample-select": "a"});
   assert.equal(fields["ask-advice"].disabled, false);
   assert.equal(fields.pause.disabled, false);
   assert.equal(fields["preview-settings"].disabled, true);

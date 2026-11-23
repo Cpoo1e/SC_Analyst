@@ -1,6 +1,6 @@
 # SC_Analyst handover
 
-Snapshot: 2026-11-23, accession-import feature and doublet warning fix following the merged workspace design. App version: `0.1.0`; QC engine: `qc_rules_v1`; executable template: `qc_v2`. Repository: [Cpoo1e/SC_Analyst](https://github.com/Cpoo1e/SC_Analyst). Workspace: `D:\Coding_Projects\sc_ana`.
+Snapshot: 2026-11-23, multi-sample QC following accession import and the doublet warning fix. App version: `0.1.0`; QC engine: `qc_rules_v1`; executable template: `qc_v2`. Repository: [Cpoo1e/SC_Analyst](https://github.com/Cpoo1e/SC_Analyst). Workspace: `D:\Coding_Projects\sc_ana`.
 
 ## 1. Purpose and scope
 
@@ -42,7 +42,11 @@ Supported inputs are 10x MTX directories, modern 10x HDF5, AnnData and cells-by-
 
 Metadata requires unique `cell_id` rows and `sample` labels matching every cell. Without it, an AnnData sample column or `sample_1` is used. Context records species, tissue, whole-cell/nucleus preparation, assay and notes; unknown fields can stay blank. Context is recorded for users/advice, not used to infer numerical thresholds.
 
-`RunRequest` contains input/metadata paths, optional counts layer, mitochondrial prefix, dataset context, `thresholds`, `disabled`, `adaptive`, `mad_multiplier`, `mad_transform`, `sample_overrides`, `doublets` and checkpoint options. Sample overrides preserve explicit values/nulls by sample and cell rule; omitted rules inherit global settings. The old `model` field is retained only to read legacy manifests; it never controls new QC.
+`RunRequest` accepts either a nonblank `input_path` or `inputs: list[SampleInput]`. Each combined input specifies unique `sample_id`, `input_path`, required `capture_id`, optional `metadata_path`, `counts_layer`, `donor` and `condition`. Global metadata/count-layer fields are prohibited with combined inputs. Metadata matches original cell IDs before combining. A row represents one sample/capture; existing multiple sample/capture assignments are rejected in this mode rather than overwritten. Single-matrix mode retains support for annotated multi-sample objects.
+
+`science.py:prepare_combined_counts()` validates inputs independently, requires identical feature-ID sets, aligns their order and rejects conflicting case-insensitive symbols. It stacks sparse raw counts without feature intersections or zero padding. Cell IDs use `length:sample_id:original_id`; `obs.original_cell_id` preserves original barcodes. Sample/capture identity and optional donor/condition are attached explicitly; missing metadata stays blank. Duplicate original cell IDs are allowed across independent captures and rejected within a shared capture. `uns.sample_inputs` and sealed import provenance retain each source and its settings. Gene prevalence is calculated across all retained cells. Matrix loading is in memory and uses one analysis worker.
+
+The request also records mitochondrial prefix, dataset context, `thresholds`, `disabled`, `adaptive`, `mad_multiplier`, `mad_transform`, `mad_scope`, `sample_overrides`, `doublets` and checkpoints. Sample override values are numeric, null (Off), or `"adaptive"` (within-sample MAD); missing keys inherit shared rules. The old `model` field is retained only to read legacy manifests; it never controls new QC.
 
 | Setting | Meaning |
 | --- | --- |
@@ -52,13 +56,14 @@ Metadata requires unique `cell_id` rows and `sample` labels matching every cell.
 | adaptive | Selected cell-rule names; cannot overlap fixed or disabled rules |
 | mad_multiplier | Positive finite multiplier; editable initial value 5 |
 | mad_transform | `log1p` initially, or `identity`, for counts/genes only |
+| mad_scope | `per_sample` initially; `pooled` calculates statistics directly from all input cells with equal cell weights |
 | pause_after_metrics / pause_after_preview | Both enabled initially |
 
 All UI filtering modes start Off. Blank fixed-value inputs are rejected rather than becoming zero. Zero is a valid explicit cell bound. Gene prevalence must be a positive integer when enabled.
 
 ## 4. Scientific QC engine
 
-`qc.py:build_policy()` uses saved metric tables and no model. Each selected adaptive rule is calculated independently for each sample:
+`qc.py:build_policy()` uses saved metric tables and no model. Shared adaptive rules choose per-sample or pooled reference populations. Pooled calculations include every input cell, including samples with overrides; larger samples contribute more. They do not average sample medians, MADs or bounds. A sample adaptive exception always uses that sample's own input cells. Explicit numeric/null exceptions take precedence over shared modes. Each reference follows these steps:
 
 1. Optionally transform counts/genes with log1p. Mitochondrial percentage stays untransformed.
 2. Measure median and unscaled MAD.
@@ -67,6 +72,8 @@ All UI filtering modes start Off. Blank fixed-value inputs are rejected rather t
 5. Record exact statistics, units, input-cell population, resulting bound and explanation.
 
 Zero MAD, unavailable mitochondrial measurements and non-finite bounds produce a warning and null bound, not a guessed cutoff. Warnings require a planning-stage review pause. Contradictory resulting bounds fail clearly. MAD rules flag statistical outliers; they do not establish biological quality.
+
+Statistics are cached per metric/reference during policy construction. Recorded evidence identifies pooled versus sample populations, reference cell counts, transformations and measurements; rationales record the applied formula. Per-sample MAD is the default for heterogeneous batches. Pooled MAD is an explicit option for comparable populations; UI/methods explain unequal sample contributions and potential confounding by biology/depth/chemistry. The Samples table shows each resolved bound and its shared/exception origin.
 
 The engine renders literal `qc.apply_sample(...)` calls followed by `qc.filter_genes(...)`. The existing AST validator permits only that subset and checks sample coverage, threshold types/ranges and preserved fixed/off settings. This supports safe reading/execution of older saved policies too.
 
@@ -94,7 +101,7 @@ Checkpoints are atomically published with hashes and exact package versions. Res
 
 Compose sets `NUMBA_CACHE_DIR=/tmp/numba-cache` and `MPLCONFIGDIR=/tmp/matplotlib` on the existing writable `/tmp` tmpfs. This lets Scanpy/Numba import and compile as the nonroot user while keeping the application filesystem read-only. Cache state is temporary and is not scientific provenance or a dependency-version change. A failed doublet stage can retry from its saved import/metrics after the containers are recreated with this configuration.
 
-Revisions preserve parents and reuse verified import/metric checkpoints when input path, metadata path, layer and mitochondrial prefix match. Doublet scores additionally reuse only when grouping and expected rate match; changing threshold or score/remove mode reuses scores. Off omits that stage. Reuse is path/settings-based; replacing input files at the same path requires a fresh run to guarantee reimport. Checkpoint validation requires recorded analysis/Python/app versions to match and verifies artifact hashes. FastAPI is retained as provenance only; its version does not affect reuse. Newly installed packages absent from an old checkpoint do not invalidate it by themselves. Genuine mismatches report recorded/current versions; saved checkpoints are never rewritten to bypass a mismatch.
+Revisions preserve parents and reuse verified import/metric checkpoints when the complete input list, single input path, metadata path, layer and mitochondrial prefix match. Doublet scores additionally reuse only when grouping and expected rate match; changing threshold or score/remove mode reuses scores. Off omits that stage. Reuse is path/settings-based; replacing input files at the same path requires a fresh run to guarantee reimport. Checkpoint validation requires recorded analysis/Python/app versions to match and verifies artifact hashes. FastAPI is retained as provenance only; its version does not affect reuse. Newly installed packages absent from an old checkpoint do not invalidate it by themselves. Genuine mismatches report recorded/current versions; saved checkpoints are never rewritten to bypass a mismatch.
 
 A warning pause allows review of unset adaptive rules. A no-filter policy is explicitly labelled; unchanged counts can be exported. An empty preview forces a pause regardless of checkpoint settings; coordinator and UI require revision before export. The worker also rejects exporting a matrix with no retained cells or no retained genes.
 
@@ -112,11 +119,11 @@ Overview contains one full-width saved-result histogram at the bottom, after Ret
 
 Cell QC has six independent native details panels: Inspect cells, Explore cells, Distributions, Distribution statistics, Doublets and Cell exclusions. Explore cells starts open; others start closed. Inspect cells retains QC summary metrics without the sample/label breakdown. Distribution statistics is a separate sibling panel. Section links expand the target panel and ancestors before scrolling. Rule investigation opens inspection, exploration and exclusions. Exclusion values include counts and percentages: full-scope failures/unique failures divide by scope size, while selected failures divide by selected size; a zero denominator displays a dash. The basis identifies current/draft settings and sample scope. Samples, metadata colouring and portable reports remain available.
 
-The sample/global threshold editors are in `filter-dialog`; validated draft changes can apply from its footer or the main workspace. Inherit global rules and revision details live in that drawer. Selecting a rule or its unique failures highlights full-population matches; rule totals remain scoped to all cells even while a subset is selected. Draft counts are explicitly separate from saved Overview counts. `WorkspaceRequest.rule`/`rule_only` affect selection only; responses include scope/unique failure counts and input/draft-retained/selected histograms. The shared sample selector sets the initial plot scope and gene inspector; explicit plot options can switch to all samples.
+The sample/global threshold editors are in `filter-dialog`; validated draft changes can apply from its footer or the main workspace. Inherit global rules and revision details live in that drawer. Selecting a rule or its unique failures highlights full-population matches; rule totals remain scoped to all cells even while a subset is selected. Draft counts are explicitly separate from saved Overview counts. `WorkspaceRequest.rule`/`rule_only` affect selection only; responses include scope/unique failure counts and exact selection summaries. The Viewing and exception-sample selectors stay synchronized across combined and individual scopes. Shared controls and per-rule exception selectors remain separate; Inherit removes an override, Off saves null and within-sample MAD saves the adaptive sentinel.
 
-Samples compares saved preview retention and original input QC medians across supplied metadata, including donor/condition columns when present. `/qc/samples` aligns preview rows by cell ID and reports up to 200 display groups, without subsampling group calculations. Labels are supplied, never inferred; metrics are identified as before gene filtering.
+Samples lists loaded matrix sources and supplied capture/donor/condition identities, offers per-sample QC/exception links, and displays resolved saved thresholds with origins. It also compares saved retention percentages and original input QC medians across supplied metadata. `/qc/samples` aligns preview rows by cell ID and reports up to 200 display groups, without subsampling group calculations. Labels are supplied, never inferred; metrics are identified as before gene filtering.
 
-`workspace.py`/`static/workspace.js` provide **What am I removing?**: original-metric axes, point/density rendering, sample/metadata/gene/doublet colours, click/rectangle/lasso selection, zoom/pan/fullscreen/PNG and sample-specific draft bounds. Points are capped at 12,000 for display; auto density uses every visible cell. Polygon tests, QC medians, rule failures and label summaries use every matching cell in sample scope, independently of zoom/sampling. Density categories show the dominant label and its share; continuous tiles average available values, including expression zeros. Missing doublet scores remain unassessed. Drafts cannot change imported paths/layer/mitochondrial matching. Pending doublet settings are labelled incomplete until a revision scores them. Server previews use the same policy builder and inequalities as saved filtering; gene prevalence runs only in the revision. Browser stale responses/errors are ignored.
+`workspace.py`/`static/workspace.js` provide **What am I removing?**: original-metric axes, point/density rendering, sample/metadata/gene/doublet colours, click/rectangle/lasso selection, zoom/pan/fullscreen/PNG and sample-specific draft bounds. Points are capped at 12,000 for display; auto density uses every visible cell. Polygon tests, QC medians, rule failures and label summaries use every matching cell in sample scope, independently of zoom/sampling. Density categories show the dominant label and its share; continuous tiles average available values, including expression zeros. Missing doublet scores remain unassessed. Drafts cannot change imported sources, paths, layers or mitochondrial matching. Pending doublet settings are labelled incomplete until a revision scores them. Server previews use the same policy builder and inequalities as saved filtering; gene prevalence runs only in the revision. Browser stale responses/errors are ignored.
 
 One immutable metric snapshot is cached in RAM to avoid repeated TSV parsing during threshold edits; long calculations still depend on local resources. High-cardinality metadata summaries show the top 30 labels plus an exact combined remainder; legends show at most 32 labels and explicitly note repeated colours. These display limits do not subsample calculations. PNG exports include scope, colour legend and sampling information.
 
@@ -173,6 +180,8 @@ Hosts are restricted to localhost, 127.0.0.1 and testserver. Cross-origin mutati
 
 ## 9. Source map and validation
 
+Multi-sample validation (2026-11-23): 93 Python checks passed (one opt-in network check skipped), alongside 45 JavaScript unit checks and two Chrome regressions. Nine multi-sample checks cover raw-count/barcode preservation, feature matching, capture grouping, pooled cell weighting, adaptive/fixed/Off overrides, combined distributions, gene views, provenance and revision reuse. The browser test starts an isolated synthetic-data API in the existing image, creates real runs/revisions, verifies per-sample/combined scopes, saved exceptions, reset and source/threshold tables, and checks light/dark/mobile layouts. The public-loader Chrome regression also checks adding several prepared matrices. No dependencies or installed app images were changed. Screenshots are in ignored results/multi-sample-browser and results/dataset-tests. Tests do not establish biological threshold validity.
+
 The scalar-division fix passed seven doublet tests on 2026-11-23, including real scoring, unchanged scores across temporary calling thresholds and preservation of unrelated warnings. Existing checkpoints retain recorded warnings; revisions may reuse those scores. A fresh run after rebuilding uses the corrected call. Saved mitochondrial settings and results were not changed.
 
 | Source | Responsibility |
@@ -191,6 +200,7 @@ The scalar-division fix passed seven doublet tests on 2026-11-23, including real
 | static/controls.js | Shared explicit/adaptive/Off controls |
 | static/plots.js | Local SVG charts, viewport controls, hover, fullscreen and export |
 | static/app.js; static/qc.js | Setup and dedicated QC/advice UI |
+| static/inputs.js | Multiple-source sample editor, per-source options and typed request assembly |
 | static/datasets.js | Accession search, file selection, cancellable progress and prepared-matrix chooser |
 | static/review.js | Accessible QC views, filter drawer, saved overview, metadata comparisons and export shortcuts |
 | static/theme.js | Initial system theme, persisted light/dark toggle, CSS palette and redraw notifications |

@@ -143,7 +143,7 @@ test("QC views, linked drafts and responsive layout work in a real browser", {sk
     await capture("filters-desktop");
     assert.equal(await evaluate("document.querySelectorAll('#linked-qc .interactive-plot').length"), 0);
     assert.equal(await evaluate("document.querySelector('#overview-distribution svg > rect').getAttribute('fill') === SCTheme.colors().background"), true);
-    await evaluate("for (const id of ['ws-bound-min_genes', 'ws-bound-max_genes']) { document.getElementById(id).value = '0'; document.getElementById(id).dispatchEvent(new Event('change')); }");
+    await evaluate("for (const rule of ['min_genes', 'max_genes']) { document.getElementById('ws-mode-' + rule).value = 'value'; document.getElementById('ws-mode-' + rule).dispatchEvent(new Event('change')); document.getElementById('ws-bound-' + rule).value = '0'; document.getElementById('ws-bound-' + rule).dispatchEvent(new Event('change')); }");
     await waitFor("!document.querySelector('#ws-export').disabled && /^0\\s/.test(document.querySelector('#draft-retention strong').textContent)");
     await evaluate("document.querySelector('#close-filters').click(); document.querySelector('#removals').open = true; document.querySelector('#cell-rule-select').value = 'max_genes'; document.querySelector('#cell-rule-select').dispatchEvent(new Event('change'))");
     await waitFor("!document.querySelector('#ws-export').disabled && document.querySelector('#cell-rule-select').value === 'max_genes'");

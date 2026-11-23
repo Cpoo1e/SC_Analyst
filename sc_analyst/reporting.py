@@ -123,6 +123,8 @@ def build_report(cells: pd.DataFrame, genes: pd.DataFrame, mt_available: bool) -
         sample_report["retained_counts_before_gene_filter"] = float(retained["total_counts"].sum()) if filtered else None
         sample_report["final_counts"] = float(retained["final_total_counts"].sum()) if filtered and "final_total_counts" in retained else None
         sample_report["zero_count_cells"] = int(frame["total_counts"].eq(0).sum())
+        if "doublet_status" in frame:
+            sample_report["doublet_rule"] = {"parameter": "doublet", "label": "Doublet exclusions", "sample_cells": len(frame), "failed_cells": int(frame["exclusion_reason"].str.contains("doublet;", regex=False).sum()) if filtered else None, "unique_failures": int(frame["exclusion_reason"].eq("doublet;").sum()) if filtered else None}
         if sample:
             report["samples"][str(sample)] = sample_report
         else:

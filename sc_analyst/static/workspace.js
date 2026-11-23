@@ -74,7 +74,7 @@ const QCWorkspace = (() => {
     el("draft-retention").innerHTML = `<span class="retention-label">${dirty ? "Draft filters" : "Current filters"}</span><strong>${number(summary.scope_retained)} <small>/ ${number(summary.scope_cells)} retained</small></strong><span>${number(summary.scope_cells - summary.scope_retained)} excluded</span>`;
     el("selection-summary").textContent = data.selection_active ? `Inspect cells · ${number(summary.selected_cells)} selected` : "Inspect cells";
     el("draft-actions").hidden = !dirty;
-    el("ws-basis").textContent = data.basis;
+    el("ws-basis").textContent = data.basis + (!el("ws-sample").value ? " Combined view shows threshold lines shared by every sample; varying limits are listed on Samples." : "");
     el("ws-scatter-title").textContent = `${labels[el("ws-y").value]} vs ${labels[el("ws-x").value]}`;
     el("ws-gene-name").hidden = el("ws-color").value !== "gene";
     const focused = summary.rules.find((item) => item.rule === focusedRule);
@@ -122,6 +122,8 @@ const QCWorkspace = (() => {
   function syncBounds() {
     const sample = el("ws-sample").value;
     const host = el("ws-bounds");
+    const pooled = el("mad-scope").value === "pooled";
+    el("qc-reference-note").textContent = (pooled ? "Shared MAD uses all input cells with equal weight per cell; larger samples contribute more." : "Shared adaptive rules calculate a separate median and MAD within each sample.") + (sample ? " Explicit exceptions below take precedence." : " Combined view applies every sample's resolved rules. Choose a sample to inspect or change its exceptions; varying thresholds are shown in the Samples table.");
     if (host.dataset.sample !== sample) {
       host.dataset.sample = sample;
       host.replaceChildren();
@@ -129,23 +131,48 @@ const QCWorkspace = (() => {
         if (rule === "doublet") continue;
         const field = document.createElement("label");
         field.textContent = label;
+        const mode = document.createElement("select");
+        mode.id = "ws-mode-" + rule;
+        mode.setAttribute("aria-label", label + " exception mode");
+        mode.setAttribute("form", "qc-settings");
+        for (const [value, text] of [["inherit", "Inherit shared rule"], ["off", "Off for this sample"], ["value", "Value for this sample"], ["adaptive", "Adaptive MAD within this sample"]]) mode.add(new Option(text, value));
         const input = document.createElement("input");
         input.id = "ws-bound-" + rule; input.type = "number"; input.min = "0";
+        input.setAttribute("aria-label", label + " exception value");
+        input.setAttribute("form", "qc-settings");
         input.step = rule.endsWith("genes") ? "1" : "any";
         if (rule === "max_pct_mt") input.max = "100";
-        input.placeholder = "Off";
+        input.placeholder = "No bound";
         input.addEventListener("change", () => {
           if (!input.reportValidity()) return;
-          setBound(rule, input.value.trim() ? Number(input.value) : null);
+          setBound(rule, Number(input.value));
         });
-        field.append(input); host.append(field);
+        mode.addEventListener("change", () => {
+          input.disabled = mode.value !== "value";
+          input.required = mode.value === "value";
+          if (mode.value === "inherit") {
+            if (overrides[sample]) { delete overrides[sample][rule]; if (!Object.keys(overrides[sample]).length) delete overrides[sample]; }
+            dirty = true; schedule();
+          } else if (mode.value === "value") {
+            if (input.value.trim()) setBound(rule, Number(input.value));
+            else { valid = false; el("drawer-apply").disabled = true; input.focus(); input.reportValidity(); }
+          } else setBound(rule, mode.value === "adaptive" ? "adaptive" : null);
+        });
+        const resolved = document.createElement("small"); resolved.id = "ws-resolved-" + rule; resolved.className = "hint";
+        field.append(mode, input, resolved); host.append(field);
       }
-      if (!sample) host.textContent = "Choose a sample above to edit its thresholds, or open Global rules & doublets.";
+      if (!sample) host.textContent = "Use Shared rules below to change defaults for every sample. Select an individual sample above to add an exception.";
     }
     if (sample && data.thresholds[sample]) for (const rule of Object.keys(ruleLabels)) {
       const input = el("ws-bound-" + rule);
+      const mode = el("ws-mode-" + rule);
+      if (!mode) continue;
+      const overridden = Object.hasOwn(overrides[sample] || {}, rule), value = overrides[sample]?.[rule];
+      mode.value = !overridden ? "inherit" : value === "adaptive" ? "adaptive" : value === null ? "off" : "value";
       if (input && document.activeElement !== input) input.value = data.thresholds[sample][rule] ?? "";
-      if (input && rule === "max_pct_mt") input.disabled = !data.mt_available;
+      input.disabled = mode.value !== "value" || rule === "max_pct_mt" && !data.mt_available;
+      input.required = mode.value === "value" && !input.disabled;
+      el("ws-resolved-" + rule).textContent = `Resolved: ${data.thresholds[sample][rule] === null ? "Off" : number(data.thresholds[sample][rule])} · ${overridden ? mode.value === "adaptive" ? "within-sample MAD exception" : "sample exception" : "inherited " + (el(rule + "-mode").value === "adaptive" ? pooled ? "pooled MAD" : "within-sample MAD" : "shared rule")}`;
     }
   }
 
@@ -223,7 +250,9 @@ const QCWorkspace = (() => {
     for (const axis of ["x", "y"]) {
       const seen = new Set();
       for (const sample of samples) for (const rule of axisRules[el("ws-" + axis).value] || []) {
-        const bound = overrides[sample] && Object.hasOwn(overrides[sample], rule) ? overrides[sample][rule] : data.thresholds[sample][rule];
+        const explicit = overrides[sample]?.[rule];
+        const bound = explicit === null || typeof explicit === "number" ? explicit : data.thresholds[sample][rule];
+        if (!el("ws-sample").value && samples.some(name => data.thresholds[name][rule] !== bound)) continue;
         if (bound === null || bound === undefined) continue;
         const value = plotValue(bound, axis), key = rule + ":" + value;
         if (seen.has(key)) continue;
@@ -239,7 +268,7 @@ const QCWorkspace = (() => {
         ctx.textAlign = axis === "x" && upper ? "right" : "left";
         const labelY = axis === "x" ? top + (upper ? 30 : 15) : Math.max(top + 14, pixel - 6);
         const offset = axis === "y" && upper ? labelY < top + 28 ? 14 : -14 : 0;
-        ctx.fillText(`${el("ws-sample").value ? "" : sample + ": "}${ruleLabels[rule]} ${number(bound)}`, axis === "x" ? pixel + (upper ? -4 : 4) : left + 6, labelY + offset);
+        ctx.fillText(`${el("ws-sample").value ? "" : "Shared: "}${ruleLabels[rule]} ${number(bound)}`, axis === "x" ? pixel + (upper ? -4 : 4) : left + 6, labelY + offset);
       }
     }
     const shape = gesture?.mode === "rectangle" ? rectangle(gesture.start, gesture.last).map(([x, y]) => [geometry.dx(x), geometry.dy(y)]) : gesture?.mode === "lasso" ? gesture.path.map(([x, y]) => [geometry.dx(x), geometry.dy(y)]) : polygon;
@@ -313,6 +342,12 @@ const QCWorkspace = (() => {
       if (event.key === "Escape" && menu?.open) { event.preventDefault(); menu.open = false; menu.querySelector("summary").focus(); }
     });
     for (const id of ["ws-sample", "ws-x", "ws-y", "ws-log-x", "ws-log-y"]) el(id).addEventListener("change", () => { invalidateSelection(); el("ws-bounds").dataset.sample = "pending"; schedule(true); });
+    el("ws-sample").addEventListener("change", () => {
+      if (el("sample-select").value !== el("ws-sample").value) {
+        el("sample-select").value = el("ws-sample").value;
+        el("sample-select").dispatchEvent(new Event("change"));
+      }
+    });
     for (const id of ["ws-color", "ws-display"]) el(id).addEventListener("change", () => schedule());
     el("qc-settings").addEventListener("change", (event) => { dirty = true; if (["doublet-mode", "doublet-batch", "doublet-rate"].includes(event.target.id) && el("ws-color").value === "doublet_score") el("ws-color").value = "retention"; schedule(); });
     el("cell-rule-select").addEventListener("change", () => focusRule(el("cell-rule-select").value || null));
@@ -424,7 +459,7 @@ const QCWorkspace = (() => {
     metricAvailability = report.metric_availability || {};
     checkpoint = run.completed.join("|");
     const previous = el("ws-sample").value;
-    el("ws-sample").replaceChildren(new Option("All samples", ""));
+    el("ws-sample").replaceChildren(new Option("All samples (combined)", ""));
     for (const sample of Object.keys(report.samples)) el("ws-sample").add(new Option(sample, sample));
     if (Object.hasOwn(report.samples, previous)) el("ws-sample").value = previous;
     else if (!sampleInitialized && Object.keys(report.samples).length === 1) el("ws-sample").value = Object.keys(report.samples)[0];
