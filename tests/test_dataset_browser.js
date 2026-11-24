@@ -110,7 +110,13 @@ test("public dataset search, download, matrix selection and cancellation work in
     assert.equal(await evaluate("requestFromForm().doublets.batch_key"), "capture");
     assert.match(await evaluate("requestFromForm().inputs[0].metadata_path"), /metadata.csv$/);
     assert.equal(await evaluate("document.querySelectorAll('#sample-editor').length"), 1);
-    await evaluate("document.querySelector('#sample-rule-max_pct_mt').value='value'; document.querySelector('#sample-rule-max_pct_mt').dispatchEvent(new Event('change')); document.querySelector('#sample-value-max_pct_mt').value='18'; document.querySelector('#sample-value-max_pct_mt').dispatchEvent(new Event('input')); document.querySelector('#sample-edit-select').selectedIndex=1; document.querySelector('#sample-edit-select').dispatchEvent(new Event('change')); document.querySelector('#sample-rule-max_counts').value='adaptive'; document.querySelector('#sample-rule-max_counts').dispatchEvent(new Event('change'))");
+    await evaluate("document.querySelector('#sample-exception-rule').value='max_pct_mt'; document.querySelector('#sample-exception-rule').dispatchEvent(new Event('change')); document.querySelector('#sample-exception-value').value='18'; document.querySelector('#sample-exception-value').dispatchEvent(new Event('input'))");
+    assert.deepEqual(await evaluate("requestFromForm().sample_overrides"), {});
+    assert.equal(await evaluate("document.querySelector('#sample-exception-value').form.id"), "sample-exception-draft");
+    await evaluate("document.querySelector('#add-sample-exception').click(); document.querySelector('#sample-edit-select').selectedIndex=1; document.querySelector('#sample-edit-select').dispatchEvent(new Event('change')); document.querySelector('#sample-exception-rule').value='max_counts'; document.querySelector('#sample-exception-rule').dispatchEvent(new Event('change')); document.querySelector('#sample-exception-mode').value='adaptive'; document.querySelector('#sample-exception-mode').dispatchEvent(new Event('change')); document.querySelector('#add-sample-exception').click()");
+    assert.equal(await evaluate("document.querySelector('#sample-exceptions').open"), true);
+    assert.equal(await evaluate("document.querySelector('#sample-metadata-options').open"), false);
+    assert.match(await evaluate("document.querySelector('#sample-added-exceptions').textContent"), /MAD within this sample/);
     assert.deepEqual(await evaluate("requestFromForm().sample_overrides"), {PBMC: {max_pct_mt: 18}, PBMC_2: {max_counts: "adaptive"}});
     await evaluate("document.querySelectorAll('#sample-input-list input')[1].click()");
     assert.deepEqual(await evaluate("requestFromForm().inputs.map(input=>input.sample_id)"), ["PBMC"]);

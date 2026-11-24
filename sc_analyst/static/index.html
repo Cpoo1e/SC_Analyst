@@ -27,7 +27,7 @@
         <section class="data-loading" aria-labelledby="data-loading-title">
           <div class="section-heading"><h2 id="data-loading-title">Choose your data</h2><span class="hint">Raw count matrices</span></div>
           <div class="source-tabs" role="tablist" aria-label="Dataset source"><button id="source-local" type="button" role="tab" aria-selected="true" aria-controls="local-data-source">Local files</button><button id="source-public" type="button" role="tab" aria-selected="false" aria-controls="public-datasets" tabindex="-1">Public repository</button></div>
-          <div id="local-data-source" role="tabpanel" aria-labelledby="source-local"><p id="input-location-hint" class="hint">Choose a path inside the mounted data folder. Raw integer counts · 10x, AnnData, CSV or TSV. CSV/TSV uses cells as rows.</p></div>
+          <div id="local-data-source" role="tabpanel" aria-labelledby="source-local"><p id="input-location-hint" class="hint">Choose a path inside the mounted data folder. Raw integer counts · 10x, AnnData, CSV or TSV. CSV/TSV uses cells as rows.</p><button id="choose-local-data" type="button">Choose count data</button></div>
           <section id="public-datasets" role="tabpanel" aria-labelledby="source-public" hidden>
             <ol class="dataset-steps" aria-label="Repository loading progress"><li id="dataset-step-find" aria-current="step">Find data</li><li id="dataset-step-download">Download</li><li id="dataset-step-select">Select samples</li></ol>
             <label for="dataset-accession">Accession number</label><div class="input-group"><input id="dataset-accession" placeholder="GSE…, GSM…, E-MTAB-… or S-BSST…" maxlength="80" autocomplete="off" spellcheck="false"><button id="dataset-search" type="button">Find dataset</button></div>
@@ -45,12 +45,28 @@
           <div id="sample-editor-fields">
             <div id="sample-editor-heading" class="sample-editor-heading"><label>Configure sample<select id="sample-edit-select" aria-label="Sample settings"></select></label><button id="remove-sample-input" type="button" class="text-button">Remove from list</button></div>
             <fieldset id="sample-editor" class="sample-editor"><legend class="sr-only">Selected sample settings</legend>
-              <label>Count matrix or 10x folder<div class="input-group"><input id="input-path" required placeholder="Choose a count matrix or 10x folder"><button type="button" id="browse">Browse</button></div></label>
-              <label id="preserve-labels-option" class="check preserve-labels"><input id="preserve-sample-labels" type="checkbox" checked>Use sample and capture labels from this matrix or its metadata</label>
-              <div id="assigned-sample-fields" class="fields" hidden><label>Sample ID<input id="sample-id" maxlength="200"></label><label>Capture / library ID<input id="sample-capture" maxlength="200"></label></div>
-              <details id="sample-metadata-options" class="sample-editor-options"><summary>Metadata & count source</summary><div class="fields"><label>Cell metadata <span class="optional">optional</span><div class="input-group"><input id="metadata-path" list="dataset-metadata-options" placeholder="CSV/TSV matched to cell IDs"><datalist id="dataset-metadata-options"></datalist><button id="browse-metadata" type="button">Browse</button></div></label><label>AnnData counts layer<input id="counts-layer" placeholder="Blank uses X"></label></div><div id="named-sample-metadata" class="fields"><label>Donor <span class="optional">optional</span><input id="sample-donor" maxlength="200"></label><label>Condition <span class="optional">optional</span><input id="sample-condition" maxlength="200"></label></div><p class="hint">Combine matrices only when they describe separate samples with matching feature sets. Capture IDs identify independent libraries for doublet scoring.</p></details>
-              <p id="sample-override-note" class="hint"></p>
-              <details id="sample-exceptions"><summary>QC exceptions for this sample</summary><div id="sample-exception-fields" class="fields"></div><button id="reset-sample-exceptions" type="button" class="text-button">Use shared rules for this sample</button></details>
+              <details id="sample-exceptions" open><summary>QC exceptions for this sample</summary>
+                <p id="sample-override-note" class="hint"></p>
+                <fieldset id="sample-exception-controls" class="exception-controls"><legend class="sr-only">Add a QC exception</legend>
+                  <div class="exception-composer">
+                    <label>Metric<select id="sample-exception-rule" form="sample-exception-draft"></select></label>
+                    <label>Exception<select id="sample-exception-mode" form="sample-exception-draft"><option value="value">Set a value</option><option value="adaptive">MAD within this sample</option><option value="off">Off for this sample</option></select></label>
+                    <label id="sample-exception-value-label">Value<input id="sample-exception-value" type="number" min="0" form="sample-exception-draft" required></label>
+                    <button id="add-sample-exception" type="submit" form="sample-exception-draft" class="primary">Add</button>
+                  </div>
+                </fieldset>
+                <h3 class="exception-list-title">Added exceptions</h3><ul id="sample-added-exceptions" class="added-exceptions" aria-live="polite"></ul>
+                <p class="hint">Only added exceptions are used. Adding the same metric again replaces its previous exception.</p>
+                <button id="reset-sample-exceptions" type="button" class="text-button">Remove all exceptions for this sample</button>
+              </details>
+              <details id="sample-metadata-options" class="sample-editor-options"><summary>File, sample & metadata</summary>
+                <label>Count matrix or 10x folder<div class="input-group"><input id="input-path" required placeholder="Choose a count matrix or 10x folder"><button type="button" id="browse">Browse</button></div></label>
+                <label id="preserve-labels-option" class="check preserve-labels"><input id="preserve-sample-labels" type="checkbox" checked>Use sample and capture labels from this matrix or its metadata</label>
+                <div id="assigned-sample-fields" class="fields" hidden><label>Sample ID<input id="sample-id" maxlength="200"></label><label>Capture / library ID<input id="sample-capture" maxlength="200"></label></div>
+                <div class="fields"><label>Cell metadata <span class="optional">optional</span><div class="input-group"><input id="metadata-path" list="dataset-metadata-options" placeholder="CSV/TSV matched to cell IDs"><datalist id="dataset-metadata-options"></datalist><button id="browse-metadata" type="button">Browse</button></div></label><label>AnnData counts layer<input id="counts-layer" placeholder="Blank uses X"></label></div>
+                <div id="named-sample-metadata" class="fields"><label>Donor <span class="optional">optional</span><input id="sample-donor" maxlength="200"></label><label>Condition <span class="optional">optional</span><input id="sample-condition" maxlength="200"></label></div>
+                <p class="hint">Combine matrices only when they describe separate samples with matching feature sets. Capture IDs identify independent libraries for doublet scoring.</p>
+              </details>
             </fieldset>
           </div>
         </section>
@@ -61,6 +77,7 @@
         <div class="checkpoints"><label><input type="checkbox" id="pause-metrics" checked> Review after QC metrics</label><label><input type="checkbox" id="pause-preview" checked> Review before export</label></div>
         <div class="actions form-actions"><button type="submit" class="primary" id="run-button">Start QC</button><span class="hint">Counts stay local. Revisions preserve earlier results.</span></div>
       </form>
+      <form id="sample-exception-draft"></form>
     </section>
     <section id="workspace" hidden>
       <section class="panel run-checkpoint" aria-labelledby="progress-title"><div class="section-heading"><h2 id="progress-title">Run progress</h2><span id="status" class="badge"></span></div><div id="stages" class="stages"></div><p id="progress-detail" role="status"></p><div class="actions"><button id="resume" class="primary">Continue</button><button id="pause">Pause</button><button id="cancel" class="danger">Cancel</button></div><p class="hint">Pause finishes the current stage. Continue uses saved settings; edits create a revision.</p></section>

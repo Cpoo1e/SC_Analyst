@@ -166,6 +166,7 @@ $("new-run").addEventListener("click", () => {
   refreshHistory().catch((error) => message(error.message));
 });
 $("browse").addEventListener("click", () => browse("", $("input-path")).catch((error) => message(error.message)));
+$("choose-local-data").addEventListener("click", () => { $("sample-metadata-options").open = true; $("browse").click(); });
 $("browse-metadata").addEventListener("click", () => browse("", $("metadata-path")).catch((error) => message(error.message)));
 $("close-browser").addEventListener("click", () => $("file-dialog").close());
 $("browser-up").addEventListener("click", () => browse(browsing.split("/").slice(0, -1).join("/")).catch((error) => message(error.message)));
