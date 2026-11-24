@@ -6,7 +6,7 @@ See [handover.md](handover.md) for architecture, contracts, persistence and main
 
 ## Download the desktop app (Windows)
 
-On `design/dataset-loading`, use the locally built `SC_Analyst-0.2.0-beta.1-dataset-design-preview-windows-x64-setup.exe` in `desktop/dist` to review the updated loading interface. The latest exception layout passed 29 targeted JavaScript/browser checks; desktop UI inspection was authorised separately.
+On `design/dataset-loading`, use the locally built `SC_Analyst-0.2.0-beta.1-dataset-design-preview-windows-x64-setup.exe` in `desktop/dist` to review the updated loading interface. The latest exception layout passed 30 targeted JavaScript/browser checks; desktop UI inspection was authorised separately.
 
 Open [Releases](https://github.com/Cpoo1e/SC_Analyst/releases), select **v0.2.0-beta.1**, and download **SC_Analyst-0.2.0-beta.1-windows-x64-setup.exe** from Assets. Run the installer, then open **SC_Analyst** from the Start menu or desktop shortcut. No separate Docker, Python, Node or scientific-package installation is required. The repository is currently private, so downloads require GitHub access to it.
 

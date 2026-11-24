@@ -184,3 +184,12 @@ test("choosing a local matrix closes setup details again after the path is suppl
   assert.equal(get("sample-exceptions").open, false);
   assert.equal(get("sample-metadata-options").open, false);
 });
+
+test("typing a local path leaves the editor open so the path can be completed", () => {
+  const {get} = sampleEditor();
+  get("sample-exceptions").open = get("sample-metadata-options").open = true;
+  get("input-path").value = "c";
+  get("input-path").dispatchEvent({type: "input", inputType: "insertText"});
+  assert.equal(get("sample-exceptions").open, true);
+  assert.equal(get("sample-metadata-options").open, true);
+});

@@ -195,13 +195,13 @@ const SampleInputs = (() => {
     if (source === "public") document.dispatchEvent(new Event("dataset-source-open"));
   }
 
-  for (const [field, id] of Object.entries(fields)) el(id).addEventListener("input", () => {
+  for (const [field, id] of Object.entries(fields)) el(id).addEventListener("input", event => {
     const hadPath = Boolean(entries.find(item => item.key === active)?.input_path);
     saveEditor();
     if (field === "sample_id") el("sample-capture").value = entries.find(entry => entry.key === active)?.capture_id || "";
     if (field === "input_path") {
       render();
-      if (!hadPath && el(id).value) el("sample-exceptions").open = el("sample-metadata-options").open = false;
+      if (!hadPath && el(id).value && !event.inputType) el("sample-exceptions").open = el("sample-metadata-options").open = false;
     } else { renderList(); renderExceptions(); }
   });
   el("preserve-sample-labels").addEventListener("change", () => {
