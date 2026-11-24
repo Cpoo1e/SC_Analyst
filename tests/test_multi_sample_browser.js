@@ -52,10 +52,8 @@ test("multiple samples retain shared rules and exceptions across real QC revisio
     await call("Runtime.enable"); await call("Page.enable"); await call("Network.enable");
     await call("Emulation.setDeviceMetricsOverride", {width: 1440, height: 1050, deviceScaleFactor: 1, mobile: false});
     await call("Page.navigate", {url: base});
-    await waitFor("document.querySelector('#input-mode') && document.querySelector('#max_counts-mode')");
-    await set("input-mode", "multiple");
-    await click("add-sample-input");
-    await evaluate("for (const [index, row] of [...document.querySelectorAll('.sample-input-row')].entries()) { const name = index ? 'B' : 'A'; for (const [key,value] of Object.entries({sample_id:name,input_path:name+'.csv',capture_id:'lib_'+name,donor:'patient_'+name,condition:index?'treated':'control'})) row.querySelector('[data-field='+key+']').value=value; }");
+    await waitFor("document.querySelector('#sample-edit-select') && document.querySelector('#max_counts-mode')");
+    await evaluate("SampleInputs.add([{sample_id:'A',input_path:'A.csv',capture_id:'lib_A',donor:'patient_A',condition:'control'},{sample_id:'B',input_path:'B.csv',capture_id:'lib_B',donor:'patient_B',condition:'treated'}])");
     await set("max_counts-mode", "adaptive"); await set("mad-scope", "pooled"); await set("mad-transform", "identity"); await set("mad-multiplier", "1");
     assert.deepEqual(await evaluate("requestFromForm().inputs.map(input=>input.sample_id)"), ["A", "B"]);
     await capture("multi-import");

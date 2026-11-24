@@ -25,7 +25,7 @@
     "extraResources": [{"from": "build/python", "to": "python"}],
     "win": {
       "target": [{"target": "nsis", "arch": ["x64"]}],
-      "artifactName": "SC_Analyst-${version}-windows-x64-setup.${ext}",
+      "artifactName": "SC_Analyst-${version}-dataset-design-preview-windows-x64-setup.${ext}",
       "icon": "icon.ico",
       "signExecutable": false
     },

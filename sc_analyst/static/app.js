@@ -16,10 +16,8 @@ function message(text = "") {
 }
 
 function requestFromForm() {
-  const inputs = SampleInputs.collect();
-  return {input_path: inputs.length ? "" : $("input-path").value.trim(), inputs, metadata_path: inputs.length ? null : $("metadata-path").value.trim() || null,
-    counts_layer: inputs.length ? null : $("counts-layer").value.trim() || null, mt_prefix: $("mt-prefix").value,
-    ...thresholdSettings(), sample_overrides: currentRun?.request.sample_overrides || {},
+  return {...SampleInputs.settings(), mt_prefix: $("mt-prefix").value,
+    ...thresholdSettings(),
     dataset_context: {species: $("context-species").value.trim() || null, tissue: $("context-tissue").value.trim() || null, preparation: $("context-preparation").value, assay: $("context-assay").value.trim() || null, notes: $("context-notes").value.trim() || null},
     pause_after_metrics: $("pause-metrics").checked, pause_after_preview: $("pause-preview").checked};
 }
@@ -120,12 +118,16 @@ async function browse(path = "", target = null) {
     button.textContent = (entry.directory ? "Folder · " : "File · ") + entry.name;
     button.addEventListener("click", () => {
       if (entry.directory) browse(entry.path).catch((error) => message(error.message));
-      else { browseTarget.value = entry.path; $("file-dialog").close(); }
+      else { browseTarget.value = entry.path; browseTarget.dispatchEvent(new Event("input", {bubbles: true})); $("file-dialog").close(); }
     });
     $("browser-entries").append(button);
   }
   if (!$("file-dialog").open) $("file-dialog").showModal();
 }
+
+$("setup").addEventListener("keydown", event => {
+  if (event.key === "Enter" && event.target.matches('input[type="search"]')) event.preventDefault();
+});
 
 $("setup").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -164,9 +166,10 @@ $("new-run").addEventListener("click", () => {
   refreshHistory().catch((error) => message(error.message));
 });
 $("browse").addEventListener("click", () => browse("", $("input-path")).catch((error) => message(error.message)));
+$("browse-metadata").addEventListener("click", () => browse("", $("metadata-path")).catch((error) => message(error.message)));
 $("close-browser").addEventListener("click", () => $("file-dialog").close());
 $("browser-up").addEventListener("click", () => browse(browsing.split("/").slice(0, -1).join("/")).catch((error) => message(error.message)));
-$("use-folder").addEventListener("click", () => { (browseTarget || $("input-path")).value = browsing || "."; $("file-dialog").close(); });
+$("use-folder").addEventListener("click", () => { const target = browseTarget || $("input-path"); target.value = browsing || "."; target.dispatchEvent(new Event("input", {bubbles: true})); $("file-dialog").close(); });
 renderThresholdControls();
 refreshHistory().catch((error) => message(error.message)).then(() => {
   const saved = new URLSearchParams(location.search).get("run");

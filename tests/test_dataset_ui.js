@@ -4,6 +4,29 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
+function fileGroups(files) {
+  const source = fs.readFileSync(path.join(__dirname, "../sc_analyst/static/datasets.js"), "utf8");
+  const context = vm.createContext({});
+  new vm.Script(source.slice(source.indexOf("function groupDatasetFiles("), source.indexOf("\nfunction datasetStep("))).runInContext(context);
+  return JSON.parse(JSON.stringify(context.groupDatasetFiles(files)));
+}
+
+test("one 10x checkbox includes its exact matrix, barcode and feature file IDs", () => {
+  const file = (id, name) => ({id, name, selectable: true, size: 10, kind: "Counts"});
+  const groups = fileGroups([file("b", "sample_barcodes.tsv.gz"), file("f", "sample_features.tsv.gz"), file("m", "sample_matrix.mtx.gz"), file("o", "other.csv")]);
+  assert.equal(groups.length, 2);
+  assert.deepEqual(groups[0].files.map(item => item.id), ["m", "b", "f"]);
+  assert.equal(groups[0].size, 30);
+  assert.equal(groups[1].name, "other.csv");
+});
+
+test("incomplete or ambiguous 10x companions remain explicit individual choices", () => {
+  const file = (id, name) => ({id, name, selectable: true, size: null, kind: "Counts"});
+  const groups = fileGroups([file("m", "matrix.mtx"), file("b", "barcodes.tsv"), file("b2", "barcodes.tsv.gz"), file("f", "features.tsv")]);
+  assert.equal(groups.length, 4);
+  assert.ok(groups.every(group => group.files.length === 1));
+});
+
 function downloads() {
   const source = fs.readFileSync(path.join(__dirname, "..", "sc_analyst", "static", "datasets.js"), "utf8");
   const start = source.indexOf("async function pollDatasetDownload()");
