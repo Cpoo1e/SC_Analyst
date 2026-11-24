@@ -30,10 +30,10 @@
 .console-toolbar label { display:flex; align-items:center; gap:6px; font-size:11px; white-space:nowrap; }
 .console-toolbar input { width:auto; margin:0; }
 #console-output { height:min(34vh,340px); overflow:auto; overscroll-behavior:contain; padding:8px 20px 16px; }
-#console-events { list-style:none; padding:0; margin:0; font:11px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace; }
-#console-events li { display:flex; flex-wrap:wrap; gap:4px 12px; padding:5px 0; overflow-wrap:anywhere; }
-#console-events time,.console-stage { color:var(--muted); }
-#console-events li > span:last-child { flex:1 1 360px; white-space:pre-wrap; }
+#console-output ol { list-style:none; padding:0; margin:0; font:11px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace; }
+#console-output li { display:flex; flex-wrap:wrap; gap:4px 12px; padding:5px 0; overflow-wrap:anywhere; }
+#console-output time,.console-stage { color:var(--muted); }
+#console-output li > span:last-child { flex:1 1 360px; white-space:pre-wrap; }
 #console-events li[data-level="warning"] > span:last-child { color:var(--threshold); }
 #console-events li[data-level="error"] > span:last-child { color:#c2685e; }
 body.console-open main { padding-bottom:calc(150px + min(34vh,340px)); }
@@ -66,11 +66,15 @@ body.console-open main { padding-bottom:calc(150px + min(34vh,340px)); }
 .exception-controls { padding:0; margin:0; border:0; min-width:0; }
 .exception-composer { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1.2fr) minmax(80px,.6fr) auto; align-items:end; gap:12px; margin:18px 0 24px; }
 .exception-composer button { min-height:41px; }
-.exception-list-title { margin:20px 0 10px; font-size:13px; font-weight:600; }
+.setup-details.exception-review { border:1px solid var(--border); border-radius:8px; padding:0 16px; margin:20px 0; }
+.setup-details.exception-review[open] { padding-bottom:12px; }
+.exception-review>summary { padding:14px 0; }
 .added-exceptions { list-style:none; margin:0; padding:0; }
 .added-exceptions li { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px 0; border-bottom:1px solid var(--border); }
 .added-exceptions strong,.added-exceptions small { display:block; }
 .added-exceptions strong { font-size:13px; font-weight:500; }
+.added-exceptions li>span { min-width:0; overflow-wrap:anywhere; }
+.added-exceptions .icon-button { flex-shrink:0; font-size:20px; }
 .added-exceptions small { margin-top:5px; font-size:12px; color:var(--muted); }
 @media(max-width:700px) { .exception-composer { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 .preserve-labels { margin:18px 0; font-size:12px; line-height:1.6; }
