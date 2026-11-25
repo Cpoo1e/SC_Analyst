@@ -33,7 +33,10 @@ const QCConsole = (() => {
     el("console-panel").hidden = !open;
     document.body.classList.toggle("console-open", open);
     try { (window.scAnalyst || localStorage).setItem("sc_analyst_console_open", String(open)); } catch (_) {}
-    if (open) refresh();
+    if (open) {
+      if (el("console-follow").checked) el("console-output").scrollTop = el("console-output").scrollHeight;
+      refresh();
+    }
     else { version++; controller?.abort(); busy = false; }
   }
 

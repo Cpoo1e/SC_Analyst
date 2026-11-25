@@ -109,6 +109,21 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), expected)
         self.assertEqual(set(before), {path for path in self.run.rglob("*") if path.is_file()})
 
+    def test_sample_bounds_keep_off_zero_and_equality_distinct(self) -> None:
+        """Apply each cell's own bounds with inclusive cutoffs and disabled rules."""
+        draft = self.settings.model_copy(update={"thresholds": Thresholds(min_counts=5, max_counts=8, max_genes=2, max_pct_mt=0), "sample_overrides": {
+            "a": {"min_counts": None, "max_counts": 10},
+            "b": {"min_counts": 0, "max_counts": None, "max_genes": 1},
+        }})
+        population = workspace_population(self.run, WorkspaceRequest(settings=draft))
+        np.testing.assert_array_equal(population["keep"], [True, True, False, True])
+        np.testing.assert_array_equal(population["failures"]["max_genes"], [False, False, True, False])
+        self.assertFalse(population["failures"]["min_counts"].any())
+        self.assertFalse(population["failures"]["max_counts"].any())
+        self.assertFalse(population["failures"]["max_pct_mt"].any())
+        code, _ = build_policy(draft, population["metrics"], self.cells)
+        np.testing.assert_array_equal(population["keep"], execute_filters(code, self.data, self.cells).cell_mask)
+
     def test_click_identity_annotations_and_gene_colours(self) -> None:
         """Preserve zero-prefixed cell IDs and include zero expression in tile means."""
         clicked = workspace_view(self.run, WorkspaceRequest(cell_id="001"))

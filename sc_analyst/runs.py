@@ -24,6 +24,7 @@ class RunManager:
         self.lock = threading.RLock()
         self.active: str | None = None
         self.process: subprocess.Popen[bytes] | None = None
+        self.thread: threading.Thread | None = None
         self.stopping = False
         for path in self.root.glob("*/run.json"):
             manifest = read_json(path)
@@ -118,7 +119,8 @@ class RunManager:
             manifest.update(status="running", error=None, pause_reason=None)
             self.save(path, manifest)
             self.active = run_id
-            threading.Thread(target=self.drive, args=(run_id,), daemon=True).start()
+            self.thread = threading.Thread(target=self.drive, args=(run_id,), daemon=True)
+            self.thread.start()
 
     def control(self, run_id: str, action: str) -> dict[str, Any]:
         """Request a safe pause or terminate the active scientific process."""
@@ -219,8 +221,17 @@ class RunManager:
                 self.active = None
 
     def shutdown(self) -> None:
-        """Stop the worker during application shutdown without discarding checkpoints."""
+        """Reap the worker and let its coordinator save state before exiting."""
         with self.lock:
             self.stopping = True
-            if self.process:
-                self.process.terminate()
+            process, thread = self.process, self.thread
+            if process and process.poll() is None:
+                process.terminate()
+        if process:
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        if thread and thread is not threading.current_thread():
+            thread.join(timeout=5)

@@ -21,16 +21,8 @@ def find_genes(run: Path, query: str, limit: int) -> list[dict[str, Any]]:
     return [{"id": str(identifier), "symbol": str(row["gene_symbols"]), "input_counts": float(row["total_counts"]), "input_detected_cells": int(row["n_cells"])} for identifier, row in genes.iterrows()]
 
 
-def gene_profile(run: Path, sample: str, gene_id: str, stage: str, state: str) -> dict[str, Any]:
-    """Summarize one raw-count column across all selected cells without changing checkpoints."""
-    if state not in {"all", "retained", "removed"}:
-        raise ValueError("Choose all, retained or removed cells.")
-    if state != "all" and stage != "preview":
-        raise ValueError("Cell retention is available after the filtering preview.")
-    cells = pd.read_csv(run / stage / "cells.tsv", sep="\t", index_col="cell_id", dtype={"cell_id": str, "sample": str}, keep_default_na=False)
-    selected_sample = cells["sample"].eq(sample).to_numpy() if sample else np.ones(len(cells), dtype=bool)
-    if not selected_sample.any():
-        raise ValueError("Select a sample present in this QC checkpoint.")
+def read_gene_values(run: Path, cells: pd.DataFrame, gene_id: str, scope: np.ndarray) -> tuple[np.ndarray, str]:
+    """Read one feature in bounded row blocks, aligned to the supplied cell IDs."""
     data = ad.read_h5ad(run / "import" / "counts.h5ad", backed="r")
     try:
         gene_index = data.var_names.get_indexer([gene_id])[0]
@@ -41,7 +33,7 @@ def gene_profile(run: Path, sample: str, gene_id: str, stage: str, state: str) -
             raise ValueError("Cell IDs in this checkpoint do not match the imported counts.")
         values = np.zeros(len(cells), dtype=float)
         matrix = data.X
-        target_rows = np.flatnonzero(selected_sample)
+        target_rows = np.flatnonzero(scope)
         order = np.argsort(positions[target_rows])
         target_rows = target_rows[order]
         source_rows = positions[target_rows]
@@ -53,9 +45,22 @@ def gene_profile(run: Path, sample: str, gene_id: str, stage: str, state: str) -
             block = np.asarray(column.toarray() if sparse.issparse(column) else column, dtype=float).reshape(-1)
             values[target_rows[offset:end]] = block[source_rows[offset:end] - start]
             offset = end
-        symbol = str(data.var.iloc[gene_index].get("gene_symbols", gene_id))
+        return values, str(data.var.iloc[gene_index].get("gene_symbols", gene_id))
     finally:
         data.file.close()
+
+
+def gene_profile(run: Path, sample: str, gene_id: str, stage: str, state: str) -> dict[str, Any]:
+    """Summarize one raw-count column across all selected cells without changing checkpoints."""
+    if state not in {"all", "retained", "removed"}:
+        raise ValueError("Choose all, retained or removed cells.")
+    if state != "all" and stage != "preview":
+        raise ValueError("Cell retention is available after the filtering preview.")
+    cells = pd.read_csv(run / stage / "cells.tsv", sep="\t", index_col="cell_id", dtype={"cell_id": str, "sample": str}, keep_default_na=False)
+    selected_sample = cells["sample"].eq(sample).to_numpy() if sample else np.ones(len(cells), dtype=bool)
+    if not selected_sample.any():
+        raise ValueError("Select a sample present in this QC checkpoint.")
+    values, symbol = read_gene_values(run, cells, gene_id, selected_sample)
     selected = selected_sample.copy()
     if state != "all":
         retained = cells["retained"].astype(str).eq("True").to_numpy()

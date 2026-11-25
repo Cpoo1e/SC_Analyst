@@ -20,8 +20,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Own one durable local downloader for the service lifetime."""
     global downloads
     downloads = DatasetDownloads(Path(os.environ.get("SC_DOWNLOAD_ROOT", "data/public")))
-    yield
-    downloads.shutdown()
+    try:
+        yield
+    finally:
+        downloads.shutdown()
+        downloads = None
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)

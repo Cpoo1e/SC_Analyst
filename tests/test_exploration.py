@@ -12,7 +12,7 @@ import pandas as pd
 from scipy import sparse
 
 from sc_analyst.api import qc_gene, qc_genes
-from sc_analyst.exploration import find_genes, gene_profile
+from sc_analyst.exploration import find_genes, gene_profile, read_gene_values
 from sc_analyst.science import calculate_metrics
 
 
@@ -101,6 +101,24 @@ class GeneExplorationTests(unittest.TestCase):
         self.assertEqual(profile["summary"]["mean_raw_counts"], 0.0)
         self.assertIsNone(profile["gene"]["retained_in_export"])
         self.assertTrue(all(value == 0 for row in profile["density"]["detection_percent"] for value in row))
+
+    def test_shared_reader_aligns_dense_and_sparse_rows_without_changing_counts(self) -> None:
+        """Both QC views read identical values even when the saved cell order differs."""
+        source = self.run / "import" / "counts.h5ad"
+        cells = pd.read_csv(self.run / "preview" / "cells.tsv", sep="\t", index_col="cell_id", dtype={"cell_id": str})
+        for dense in (False, True):
+            with self.subTest(dense=dense):
+                if dense:
+                    data = ad.read_h5ad(source)
+                    data.X = data.X.toarray()
+                    data.write_h5ad(source)
+                original = hashlib.sha256(source.read_bytes()).hexdigest()
+                values, symbol = read_gene_values(self.run, cells, "g002", cells["sample"].eq("a").to_numpy())
+                self.assertEqual(symbol, "DUP")
+                np.testing.assert_array_equal(values, [0, 0, 4, 2])
+                empty, _ = read_gene_values(self.run, cells, "g002", np.zeros(len(cells), dtype=bool))
+                np.testing.assert_array_equal(empty, np.zeros(len(cells)))
+                self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), original)
 
     def test_unknown_ids_samples_and_unavailable_retention_are_rejected(self) -> None:
         """Reject invalid selections without interpreting query values as paths."""

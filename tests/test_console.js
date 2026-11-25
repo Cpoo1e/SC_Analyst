@@ -27,6 +27,19 @@ test("closed console is read only and requests no activity", () => {
   assert.equal(requests.length, 0);
 });
 
+test("opening a setup-only console follows the newest entry only when requested", () => {
+  const {console, fields} = consoleView();
+  console.recordSetup("Added exception");
+  fields["console-output"].scrollTop = 0;
+  fields["console-toggle"].click();
+  assert.equal(fields["console-output"].scrollTop, 100);
+  fields["console-toggle"].click();
+  fields["console-follow"].checked = false;
+  fields["console-output"].scrollTop = 10;
+  fields["console-toggle"].click();
+  assert.equal(fields["console-output"].scrollTop, 10);
+});
+
 test("QC results page still shows activity without a setup-events panel", async () => {
   const {console, fields, requests} = consoleView(false);
   console.selectRun({id: "a".repeat(32), status: "paused"});

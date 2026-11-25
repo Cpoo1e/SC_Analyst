@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from socket import socket
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -322,8 +322,20 @@ class DownloadTests(unittest.TestCase):
                     operation("../lookup?accession=GSE123")
         with self.assertRaises(ValidationError):
             DownloadRequest(catalog_id="a" * 32, file_ids=["id"], url="https://example.com")
-        with patch("sc_analyst.dataset_client.urlopen", side_effect=URLError("unavailable")), self.assertRaisesRegex(ValueError, "local file import still works"):
+        with patch("sc_analyst.dataset_client.build_opener", return_value=Mock(open=Mock(side_effect=URLError("unavailable")))), self.assertRaisesRegex(ValueError, "local file import still works"):
             dataset_request("/downloads")
+
+    def test_local_relay_disables_proxies_and_closes_error_responses(self) -> None:
+        """Keep the desktop token off system proxies and release failed HTTP reads."""
+        body = io.BytesIO(b'{"detail":"Choose files again."}')
+        error = HTTPError("http://127.0.0.1/downloads", 400, "Invalid", {}, body)
+        with patch.dict("os.environ", {"SC_DESKTOP_TOKEN": "a" * 64, "http_proxy": "http://proxy.invalid:8080"}), patch("sc_analyst.dataset_client.build_opener", return_value=Mock(open=Mock(side_effect=error))) as opener:
+            with self.assertRaisesRegex(ValueError, "Choose files again"):
+                dataset_request("/downloads")
+            self.assertEqual(opener.call_args.args[0].proxies, {})
+            request = opener.return_value.open.call_args.args[0]
+            self.assertEqual(request.get_header("X-sc-desktop-token"), "a" * 64)
+        self.assertTrue(body.closed)
 
     def test_http_proxy_and_readonly_public_folder_integration(self) -> None:
         """Exercise both actual ASGI services and browse a prepared external data root."""

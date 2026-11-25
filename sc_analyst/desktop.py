@@ -36,7 +36,7 @@ async def serve() -> None:
     @asynccontextmanager
     async def lifespan(app: Any) -> AsyncIterator[None]:
         """Start and stop both coordinators within the desktop service lifetime."""
-        async with api.lifespan(app), dataset_service.lifespan(dataset_service.app):
+        async with dataset_service.lifespan(dataset_service.app), api.lifespan(app):
             yield
 
     api.app.router.lifespan_context = lifespan

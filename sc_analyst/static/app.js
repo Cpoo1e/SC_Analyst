@@ -8,6 +8,7 @@ let browsing = "";
 let browseTarget = null;
 let polling = false;
 let submitting = false;
+let runRequest = 0, historyRequest = 0, historyKey = "";
 const number = (value) => Number(value).toLocaleString(undefined, {maximumFractionDigits: 2});
 
 function message(text = "") {
@@ -23,9 +24,6 @@ function requestFromForm() {
 }
 
 function fillForm(request) {
-  $("input-path").value = request.input_path;
-  $("metadata-path").value = request.metadata_path || "";
-  $("counts-layer").value = request.counts_layer || "";
   $("mt-prefix").value = request.mt_prefix;
   const context = request.dataset_context || {};
   $("context-species").value = context.species || "";
@@ -40,7 +38,14 @@ function fillForm(request) {
 }
 
 async function refreshHistory() {
-  const runs = await api("/api/runs");
+  const version = ++historyRequest;
+  let runs;
+  try { runs = await api("/api/runs?summary=true"); }
+  catch (error) { if (version === historyRequest) throw error; return; }
+  if (version !== historyRequest) return;
+  const key = JSON.stringify([selected, runs]);
+  if (key === historyKey) return;
+  historyKey = key;
   $("history").replaceChildren();
   for (const run of runs) {
     const link = document.createElement("a");
@@ -90,9 +95,12 @@ function renderRun(run) {
 }
 
 async function loadRun(id, populate = false) {
+  const version = ++runRequest;
   selected = id;
-  const run = await api(`/api/runs/${id}`);
-  if (selected !== id) return;
+  let run;
+  try { run = await api(`/api/runs/${id}`); }
+  catch (error) { if (version === runRequest && selected === id) throw error; return; }
+  if (version !== runRequest || selected !== id) return;
   if (populate) {
     fillForm(run.request);
     history.replaceState(null, "", `/?run=${id}`);
@@ -148,6 +156,7 @@ for (const action of ["pause", "resume", "cancel"]) $(action).addEventListener("
 $("new-run").addEventListener("click", () => {
   selected = null;
   currentRun = null;
+  runRequest++;
   QCConsole.selectRun(null);
   history.replaceState(null, "", "/");
   $("setup-heading").textContent = $("workspace-context").textContent = "New analysis";

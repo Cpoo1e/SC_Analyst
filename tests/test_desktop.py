@@ -7,12 +7,13 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from sc_analyst import __version__
 from sc_analyst.api import app
 from sc_analyst.desktop import configure
 from sc_analyst.worker import input_path
+from sc_analyst import api, dataset_service
 
 
 async def request_app(headers: list[tuple[bytes, bytes]], method: str = "GET") -> tuple[int, dict[str, Any]]:
@@ -36,6 +37,32 @@ async def request_app(headers: list[tuple[bytes, bytes]], method: str = "GET") -
 
 class DesktopTests(unittest.TestCase):
     """Keep desktop privileges explicit and Docker input confinement intact."""
+
+    def test_lifespans_stop_both_coordinators_on_failure(self) -> None:
+        """An exception inside either service still closes its background work."""
+        async def fail_service(service: Any) -> None:
+            """Exit a live service through an exception instead of normal shutdown."""
+            async with service.lifespan(service.app):
+                raise RuntimeError("interrupted")
+
+        for service, factory, attribute in ((api, "RunManager", "manager"), (dataset_service, "DatasetDownloads", "downloads")):
+            coordinator = Mock()
+            with self.subTest(service=service.__name__), patch.object(service, factory, return_value=coordinator):
+                with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                    asyncio.run(fail_service(service))
+                coordinator.shutdown.assert_called_once()
+                self.assertIsNone(getattr(service, attribute))
+
+    def test_history_summary_omits_large_settings_but_preserves_default_api(self) -> None:
+        """Keep sidebar polling small while full manifests remain available."""
+        manifest = {"id": "a" * 32, "parent_id": None, "created_at": "2026-11-25", "status": "paused", "request": {"input_path": "", "inputs": [{"sample_id": "A", "input_path": "A.csv", "metadata_path": "labels.csv"}]}, "events": [{"message": "full history"}], "environment": {"numpy": "test"}}
+        with patch.object(api, "jobs", return_value=Mock(list_runs=Mock(return_value=[manifest]))):
+            self.assertEqual(api.list_runs(), [manifest])
+            summary = api.list_runs(summary=True)[0]
+            self.assertEqual(summary["request"], {"input_path": "", "inputs": [{"sample_id": "A"}]})
+            self.assertNotIn("events", summary)
+            self.assertNotIn("environment", summary)
+            self.assertEqual(summary["status"], "paused")
 
     def test_desktop_requires_token_for_read_requests_and_checks_write_origins(self) -> None:
         """Block other local browser sessions even when they know the backend port."""

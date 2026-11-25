@@ -130,6 +130,8 @@ There is no artificial cell-count cap or runtime limit. Import/filtering and opt
 
 ## Validation
 
+Desktop review (2026-11-25): **110 Python checks passed** (one live repository check skipped), **80 JavaScript unit checks**, **two Chrome regressions** and **one packaged Electron workflow** passed. The review tightened shutdown and local-service requests, reduced history polling/rendering, removed duplicate gene readers and streamlined sample-aware preview masks. QC defaults and raw-count behaviour are unchanged.
+
 Use the [10x PBMC3K filtered matrix](https://cf.10xgenomics.com/samples/cell/pbmc3k/pbmc3k_filtered_gene_bc_matrices.tar.gz) from the [10x dataset page](https://www.10xgenomics.com/datasets/3-k-pbm-cs-from-a-healthy-donor-1-standard-1-1-0). Extract it under `data` and select its `hg19` folder. It contains already cell-called barcodes.
 
 The desktop checkpoint passes **103 Python tests**, **58 JavaScript unit tests**, **two Chrome regressions** and **one packaged Electron workflow**; one opt-in live repository check was skipped. The Windows tests use the bundled scientific environment. Coverage includes raw-count/ID preservation, optional doublets, pooled/per-sample MAD, revisions, private desktop access, native picker boundaries, exports, shutdown, restored history/theme and Unicode profile paths. The Electron regression removes external Python/Node from its search path. Multi-sample Chrome checks used a loopback fixture with the bundled Python; the public-loader browser test uses API fixtures. Screenshots are in ignored `results/desktop-browser`, `results/multi-sample-browser` and `results/dataset-tests`. The installed Docker services were not rebuilt/recreated.

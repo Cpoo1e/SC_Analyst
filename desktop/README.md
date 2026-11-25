@@ -1,6 +1,6 @@
 # Windows desktop application
 
-On `design/dataset-loading`, the rebuilt installer is `SC_Analyst-0.2.0-beta.1-dataset-design-preview-windows-x64-setup.exe` in `desktop/dist`. Use that local preview to review the new loading interface. It retains the current scientific application version and checkpoint compatibility; the published beta download is unchanged. Design regression tests were added/updated but not run, as instructed; desktop UI inspection was authorised separately.
+On `design/dataset-loading`, the rebuilt installer is `SC_Analyst-0.2.0-beta.1-dataset-design-preview-windows-x64-setup.exe` in `desktop/dist`. Use that local preview to review the new loading interface. It retains the current scientific application version and checkpoint compatibility; the published beta download is unchanged. The 2026-11-25 review passed 110 Python checks (one live check skipped), 80 JavaScript unit checks, two Chrome regressions and the packaged desktop workflow.
 
 SC_Analyst bundles its existing interface, Electron and a private Python scientific environment. End users install the setup EXE from [GitHub Releases](https://github.com/Cpoo1e/SC_Analyst/releases); they do not install Docker, Python, Node or scientific packages. Windows 10/11 x64 is the initial target. macOS/Linux installers are not provided yet.
 

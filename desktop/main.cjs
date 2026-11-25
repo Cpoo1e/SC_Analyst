@@ -79,7 +79,7 @@ async function requestQuit() {
   closing = true;
   try {
     if (origin && backend?.exitCode === null) {
-      const [runs, downloads] = await Promise.all([backendRequest("/api/runs"), backendRequest("/api/datasets/downloads")]);
+      const [runs, downloads] = await Promise.all([backendRequest("/api/runs?summary=true"), backendRequest("/api/datasets/downloads")]);
       if (runs.some(run => ["running", "pause_requested", "cancelling"].includes(run.status)) || downloads.some(job => ["queued", "downloading", "preparing"].includes(job.status))) {
         const answer = await dialog.showMessageBox(window, {type: "question", title: "Close SC_Analyst?", message: "Analysis or downloading is still running.", detail: "Closing stops the current operation. Completed analysis checkpoints are kept; an unfinished stage runs again when you resume. Incomplete downloads must be started again.", buttons: ["Keep working", "Stop and close"], defaultId: 0, cancelId: 0});
         if (answer.response === 0) return;

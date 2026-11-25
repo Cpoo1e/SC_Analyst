@@ -2,6 +2,7 @@
 
 import tempfile
 import subprocess
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -13,6 +14,39 @@ from sc_analyst.storage import environment, read_json, seal_checkpoint, write_js
 
 class RunTests(unittest.TestCase):
     """Protect durable pause state and immutable revision artifacts."""
+
+    def test_shutdown_reaps_worker_and_joins_driver_without_holding_lock(self) -> None:
+        """Allow the driver to save its final state before shutdown returns."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            manager = RunManager(Path(directory))
+            process = Mock(poll=Mock(return_value=None))
+            manager.process = process
+            finished = threading.Event()
+
+            def save_shutdown_state() -> None:
+                """Model the driver needing its coordinator lock to finish."""
+                with manager.lock:
+                    finished.set()
+
+            with manager.lock:
+                manager.thread = threading.Thread(target=save_shutdown_state)
+                manager.thread.start()
+            manager.shutdown()
+            process.terminate.assert_called_once()
+            process.wait.assert_called_once_with(timeout=5)
+            self.assertTrue(finished.is_set())
+            self.assertFalse(manager.thread.is_alive())
+            self.assertTrue(manager.stopping)
+
+    def test_shutdown_kills_worker_that_ignores_termination(self) -> None:
+        """Reap an unresponsive worker rather than leaving it behind the app."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            manager = RunManager(Path(directory))
+            process = Mock(poll=Mock(return_value=None), wait=Mock(side_effect=[subprocess.TimeoutExpired("worker", 5), 0]))
+            manager.process = process
+            manager.shutdown()
+            process.kill.assert_called_once()
+            self.assertEqual(process.wait.call_count, 2)
 
     def test_threshold_revisions_reuse_doublet_scores_but_rate_changes_do_not(self) -> None:
         """Reuse expensive scores only when capture grouping and the scoring rate match."""

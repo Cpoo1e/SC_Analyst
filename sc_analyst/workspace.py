@@ -7,10 +7,10 @@ from typing import Any
 import anndata as ad
 import numpy as np
 import pandas as pd
-from scipy import sparse
 
 from sc_analyst.contracts import INPUT_FIELDS, RunRequest, WorkspaceRequest, validate_code
 from sc_analyst.doublets import attach_doublets
+from sc_analyst.exploration import read_gene_values
 from sc_analyst.qc import build_policy
 from sc_analyst.storage import read_json
 
@@ -69,12 +69,9 @@ def workspace_population(run: Path, request: WorkspaceRequest) -> dict[str, Any]
     keep = np.ones(len(cells), dtype=bool)
     failures: dict[str, np.ndarray] = {}
     for parameter, metric, lower in (("min_genes", "n_genes", True), ("max_genes", "n_genes", False), ("min_counts", "total_counts", True), ("max_counts", "total_counts", False), ("max_pct_mt", "pct_mt", False)):
-        failed = np.zeros(len(cells), dtype=bool)
-        for sample, bounds in plan["samples"].items():
-            value = bounds[parameter]
-            if value is not None:
-                values = cells[metric].to_numpy(dtype=float)
-                failed |= cells["sample"].eq(sample).to_numpy() & (values < value if lower else values > value)
+        bounds = cells["sample"].map({sample: values[parameter] for sample, values in plan["samples"].items()}).to_numpy(dtype=float, na_value=np.nan)
+        values = cells[metric].to_numpy(dtype=float)
+        failed = values < bounds if lower else values > bounds
         failures[parameter] = failed
         keep &= ~failed
     if settings.doublets.mode == "remove" and not doublets_pending:
@@ -107,33 +104,6 @@ def workspace_population(run: Path, request: WorkspaceRequest) -> dict[str, Any]
     return {"cells": cells, "settings": settings, "metrics": metrics, "plan": plan, "policy": policy,
             "doublets": doublets, "doublets_pending": doublets_pending, "keep": keep, "failures": failures,
             "scope": scope, "selected": selected, "x": x, "y": y}
-
-
-def raw_gene_values(run: Path, cells: pd.DataFrame, gene_id: str, scope: np.ndarray) -> np.ndarray:
-    """Read one exact feature in sparse row blocks and align it by immutable cell IDs."""
-    data = ad.read_h5ad(run / "import" / "counts.h5ad", backed="r")
-    try:
-        gene = data.var_names.get_indexer([gene_id])[0]
-        positions = data.obs_names.get_indexer(cells.index)
-        if gene < 0:
-            raise ValueError("Choose an exact gene ID from the gene search results.")
-        if (positions < 0).any() or not cells.index.is_unique or len(cells) != data.n_obs:
-            raise ValueError("QC cell IDs do not match the imported matrix.")
-        values = np.zeros(len(cells), dtype=float)
-        target = np.flatnonzero(scope)
-        target = target[np.argsort(positions[target])]
-        source = positions[target]
-        offset = 0
-        while offset < len(source):
-            start = int(source[offset] // 2048) * 2048
-            end = int(np.searchsorted(source, start + 2048))
-            column = data.X[start:start + 2048, [int(gene)]]
-            block = np.asarray(column.toarray() if sparse.issparse(column) else column).ravel()
-            values[target[offset:end]] = block[source[offset:end] - start]
-            offset = end
-        return values
-    finally:
-        data.file.close()
 
 
 def workspace_view(run: Path, request: WorkspaceRequest) -> dict[str, Any]:
@@ -182,7 +152,7 @@ def workspace_view(run: Path, request: WorkspaceRequest) -> dict[str, Any]:
     elif request.color == "gene":
         if not request.gene_id:
             raise ValueError("Choose a gene before colouring by expression.")
-        continuous = raw_gene_values(run, cells, request.gene_id, scope)
+        continuous, _ = read_gene_values(run, cells, request.gene_id, scope)
     else:
         raise ValueError("Choose an available plot colour.")
     if category is not None:

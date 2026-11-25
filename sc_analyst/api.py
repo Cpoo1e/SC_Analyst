@@ -39,8 +39,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Recover local run manifests and stop workers on server shutdown."""
     global manager
     manager = RunManager(Path(os.environ.get("SC_RUN_ROOT", "results")))
-    yield
-    manager.shutdown()
+    try:
+        yield
+    finally:
+        manager.shutdown()
+        manager = None
 
 
 app = FastAPI(title="SC_Analyst", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None)
@@ -145,9 +148,15 @@ def dataset_download_cancel(identifier: str) -> dict[str, Any]:
 
 
 @app.get("/api/runs")
-def list_runs() -> list[dict[str, Any]]:
-    """List projects saved on this computer."""
-    return jobs().list_runs()
+def list_runs(summary: bool = False) -> list[dict[str, Any]]:
+    """List projects, optionally omitting settings and event history for the sidebar."""
+    runs = jobs().list_runs()
+    if not summary:
+        return runs
+    return [{**{key: run.get(key) for key in ("id", "parent_id", "created_at", "status")}, "request": {
+        "input_path": run["request"]["input_path"],
+        "inputs": [{"sample_id": source["sample_id"]} for source in run["request"].get("inputs", [])],
+    }} for run in runs]
 
 
 @app.post("/api/runs", status_code=201)
