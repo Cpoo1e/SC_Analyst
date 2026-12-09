@@ -17,7 +17,7 @@ from sc_analyst.qc import TEMPLATE, build_policy
 from sc_analyst.reporting import METRICS, build_report, html_report, threshold_rows
 from sc_analyst.science import FilterContext, calculate_metrics, execute_filters, prepare_combined_counts, prepare_counts, sha256
 from sc_analyst.storage import environment, read_json, seal_checkpoint, write_json
-from sc_analyst.activity import record_activity
+from sc_analyst.activity import record_activity, record_activities
 
 
 def input_path(relative: str) -> Path:
@@ -138,8 +138,7 @@ def run_stage(run: Path, stage: str) -> None:
         (work / "generated_qc.py").write_text(code, encoding="utf-8")
         (work / "template.py.txt").write_text(TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8")
         write_json(work / "decision.json", {"template_version": TEMPLATE_VERSION, "template_sha256": sha256(TEMPLATE), **provenance})
-        for decision in provenance["rationales"]:
-            progress(f"{decision['sample']} · {decision['parameter']}: {decision['value'] if decision['value'] is not None else 'Off'}. {decision['rationale']}")
+        record_activities(run, [{"stage": stage, "event": "operation", "message": f"{decision['sample']} · {decision['parameter']}: {decision['value'] if decision['value'] is not None else 'Off'}. {decision['rationale']}"} for decision in provenance["rationales"]])
         for warning in provenance["warnings"]:
             record_activity(run, stage, "warning", warning, "warning")
     elif stage == "preview":

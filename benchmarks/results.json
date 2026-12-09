@@ -1,0 +1,2177 @@
+{
+  "date": "2026-12-09",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpu": "AMD Ryzen 7 7800X3D 8-Core Processor",
+  "host_ram_gib": 31.115131378173828,
+  "job_commit_limit_gib": 7,
+  "blas_openmp_threads": 1,
+  "environment": {
+    "sc_analyst": "0.2.0-beta.1",
+    "python": "3.14.10",
+    "anndata": "0.12.19",
+    "numpy": "2.5.5",
+    "pandas": "2.3.3",
+    "scipy": "1.18.1",
+    "h5py": "3.16.0",
+    "fastapi": "0.165.0",
+    "scanpy": "1.11.5",
+    "scikit-learn": "1.9.1",
+    "scikit-image": "0.26.0"
+  },
+  "source_fingerprints": [
+    {
+      "sc_analyst\\__init__.py": "861564b62ab60d342726dfd18c2cb79e021a434f8b235bc660d342cecf2edabb",
+      "sc_analyst\\activity.py": "3bafae36de150886fd1a7eabeef9cda4d0839fdb8a760ff30fa4a16cdbe01cf7",
+      "sc_analyst\\api.py": "04d83b20330b538f77f6d672c71f83a231dc373526ce4b9576afa7bee9731401",
+      "sc_analyst\\contracts.py": "4da00c8540d718c7c021db76e7d0b984c4e4c61d4972b0bbef11eec871dcd262",
+      "sc_analyst\\dataset_client.py": "e8bbd022824bf8cac70b6fe627398d9e0b90f7defb723ea23fded1075994acd0",
+      "sc_analyst\\dataset_service.py": "ced8a000e9e3bf1c56c70e150944d39d750a589772e619beb05dcc743eb8fe44",
+      "sc_analyst\\datasets.py": "dc39b93ab3d73e2f29099a9f07e2c5086dfdfe4daad7c64c1ed53b25165cb303",
+      "sc_analyst\\desktop.py": "b871494ebf522c7dd9ff19025bbed898a9fa48b1c934abbb3592ce3f510626af",
+      "sc_analyst\\doublets.py": "d502c222fcad7cc1e437d802b6afef6d7fe3369479757877f43861aa02f470b2",
+      "sc_analyst\\exploration.py": "ddb9a4049c6fa3b2f2998055d05b8b3ad850ece9541832f2e2d62f9a5d02d98f",
+      "sc_analyst\\llm.py": "2b1c5ad08ec6a2597be78c859269078f38b520fcaea42e4b9c4ca3b0bb4c809e",
+      "sc_analyst\\qc.py": "09128909848b20f2372c71784a7911dbce13ac48fbf7582a88ccb4ee8307efa5",
+      "sc_analyst\\reporting.py": "4f30f8caf73d27516873f745d795eff999c643519d574a00020a3950d9b619ca",
+      "sc_analyst\\runs.py": "0d0667b3ebe9712696eceb8dab54cc4cd3f5c1c44310df548502e47ba3508f9b",
+      "sc_analyst\\science.py": "4ad621bfd45efcb9ffb6bd45144d07f6da9b288dbe407a7f8ef21299e2d96e23",
+      "sc_analyst\\storage.py": "746839fb3c1947e13141be10cd9a2e5624347db80c773411d54778f1d9930269",
+      "sc_analyst\\worker.py": "1e346e4c8303a09b2a178679ae2c1479d10bcc93bfbe1c9d5de647770a1a623e",
+      "sc_analyst\\workspace.py": "506ad4bf8e0bba98339ebc929f4a82c26c9858a7fa773504c4e5d5d70eff9182"
+    }
+  ],
+  "sources": [
+    {
+      "file": "demuxlet.tar.gz",
+      "url": "https://kleintools.hms.harvard.edu/tools/scrublet/data/demuxlet_PBMCs.tar.gz",
+      "bytes": 19294450,
+      "sha256": "180d316c11917c1c063c831899e2ffcd715f9fc9d76c036664c725d561c2746a"
+    },
+    {
+      "file": "mouse_brain.h5",
+      "url": "https://cf.10xgenomics.com/samples/cell-exp/3.0.0/neuron_1k_v3/neuron_1k_v3_filtered_feature_bc_matrix.h5",
+      "bytes": 7396516,
+      "sha256": "78166dda24a6103f6b690e0e5a392d89f9da429b84ee265ee4a0f4621f607695"
+    },
+    {
+      "file": "mouse_nuclei.tar.gz",
+      "url": "https://cf.10xgenomics.com/samples/cell-exp/2.0.1/nuclei_900/nuclei_900_filtered_gene_bc_matrices.tar.gz",
+      "bytes": 8617498,
+      "sha256": "0775aadebb54c74e5a443fe99cafaeec2f2ab556d0579411ccd59bfe083923c1"
+    }
+  ],
+  "measurements": [
+    {
+      "case": {
+        "name": "pbmc_off",
+        "off": true
+      },
+      "input": {
+        "cells": 2700,
+        "genes": 32738,
+        "nnz": 2286884
+      },
+      "retention": {
+        "cells_before": 2700,
+        "cells_retained": 2700,
+        "genes_before": 32738,
+        "genes_retained": 32738,
+        "samples": {
+          "sample_1": {
+            "before": 2700,
+            "retained": 2700
+          }
+        },
+        "empty_result": false
+      },
+      "seconds": {
+        "import": 0.4879836000036448,
+        "metrics": 0.31108439998934045,
+        "plan": 0.053288099996279925,
+        "preview": 0.47049999999580905,
+        "export": 0.34715019998839125,
+        "workspace_cold": 0.056221600010758266,
+        "workspace_warm": 0.006080299994209781
+      },
+      "wall_seconds_including_verification": 7.054082000016933,
+      "pipeline_peak_rss_mib": 304.24609375,
+      "whole_case_peak_rss_mib": 342.54296875,
+      "peak_job_commit_mib": 301.6640625,
+      "source_fingerprint": 0,
+      "integrity_passed": true,
+      "independent_cell_metrics_passed": true,
+      "independent_source_counts_passed": true,
+      "scientific_stage_seconds": 1.6700062999734655,
+      "illustrative_bounds": {
+        "min_genes": null,
+        "max_genes": null,
+        "min_counts": null,
+        "max_counts": null,
+        "max_pct_mt": null
+      }
+    },
+    {
+      "case": {
+        "name": "pbmc_adaptive"
+      },
+      "input": {
+        "cells": 2700,
+        "genes": 32738,
+        "nnz": 2286884
+      },
+      "retention": {
+        "cells_before": 2700,
+        "cells_retained": 2575,
+        "genes_before": 32738,
+        "genes_retained": 32738,
+        "samples": {
+          "sample_1": {
+            "before": 2700,
+            "retained": 2575
+          }
+        },
+        "empty_result": false
+      },
+      "seconds": {
+        "import": 0.5203749000211246,
+        "metrics": 0.3020003999990877,
+        "plan": 0.052736900019226596,
+        "preview": 0.46241840001312084,
+        "export": 0.3564288000052329,
+        "workspace_cold": 0.058447300019906834,
+        "workspace_warm": 0.006004199996823445
+      },
+      "wall_seconds_including_verification": 6.9522944999916945,
+      "pipeline_peak_rss_mib": 303.6484375,
+      "whole_case_peak_rss_mib": 346.23046875,
+      "peak_job_commit_mib": 305.69140625,
+      "source_fingerprint": 0,
+      "integrity_passed": true,
+      "independent_cell_metrics_passed": true,
+      "independent_source_counts_passed": true,
+      "scientific_stage_seconds": 1.6939594000577927,
+      "illustrative_bounds": {
+        "min_genes": 366,
+        "max_genes": null,
+        "min_counts": 708.2021807320772,
+        "max_counts": null,
+        "max_pct_mt": 4.73045100047734
+      }
+    },
+    {
+      "case": {
+        "name": "mouse_brain"
+      },
+      "input": {
+        "cells": 1301,
+        "genes": 31053,
+        "nnz": 4220492
+      },
+      "retention": {
+        "cells_before": 1301,
+        "cells_retained": 1078,
+        "genes_before": 31053,
+        "genes_retained": 31053,
+        "samples": {
+          "sample_1": {
+            "before": 1301,
+            "retained": 1078
+          }
+        },
+        "empty_result": false
+      },
+      "seconds": {
+        "import": 0.745542699994985,
+        "metrics": 0.33176910001202486,
+        "plan": 0.047914399998262525,
+        "preview": 0.530518600018695,
+        "export": 0.4309462000092026,
+        "workspace_cold": 0.05438210000284016,
+        "workspace_warm": 0.004822499991860241
+      },
+      "wall_seconds_including_verification": 7.451297499996144,
+      "pipeline_peak_rss_mib": 411.32421875,
+      "whole_case_peak_rss_mib": 492.44140625,
+      "peak_job_commit_mib": 480.48828125,
+      "source_fingerprint": 0,
+      "integrity_passed": true,
+      "independent_cell_metrics_passed": true,
+      "independent_source_counts_passed": true,
+      "scientific_stage_seconds": 2.08669100003317,
+      "illustrative_bounds": {
+        "min_genes": 697,
+        "max_genes": null,
+        "min_counts": 671.9281236131378,
+        "max_counts": null,
+        "max_pct_mt": 18.354160786092695
+      }
+    },
+    {
+      "case": {
+        "name": "mouse_nuclei"
+      },
+      "input": {
+        "cells": 954,
+        "genes": 27998,
+        "nnz": 2714608
+      },
+      "retention": {
+        "cells_before": 954,
+        "cells_retained": 849,
+        "genes_before": 27998,
+        "genes_retained": 27998,
+        "samples": {
+          "sample_1": {
+            "before": 954,
+            "retained": 849
+          }
+        },
+        "empty_result": false
+      },
+      "seconds": {
+        "import": 0.46417169997585006,
+        "metrics": 0.2784358999924734,
+        "plan": 0.0480235000140965,
+        "preview": 0.47254839999368414,
+        "export": 0.3325958999921568,
+        "workspace_cold": 0.047472999984165654,
+        "workspace_warm": 0.004653199983295053
+      },
+      "wall_seconds_including_verification": 7.023601599998074,
+      "pipeline_peak_rss_mib": 308.8125,
+      "whole_case_peak_rss_mib": 366.91015625,
+      "peak_job_commit_mib": 339.328125,
+      "source_fingerprint": 0,
+      "integrity_passed": true,
+      "independent_cell_metrics_passed": true,
+      "independent_source_counts_passed": true,
+      "scientific_stage_seconds": 1.595775399968261,
+      "illustrative_bounds": {
+        "min_genes": 800,
+        "max_genes": null,
+        "min_counts": 1319.8042530513692,
+        "max_counts": null,
+        "max_pct_mt": 10.10704373803285
+      }
+    },
+    {
+      "case": {
+        "name": "demuxlet",
+        "doublets": true
+      },
+      "input": {
+        "cells": 14619,
+        "genes": 35635,
+        "nnz": 8732747
+      },
+      "retention": {
+        "cells_before": 14619,
+        "cells_retained": 13214,
+        "genes_before": 35635,
+        "genes_retained": 35635,
+        "samples": {
+          "capture_1": {
+            "before": 14619,
+            "retained": 13214
+          }
+        },
+        "empty_result": false
+      },
+      "seconds": {
+        "import": 0.5945120999822393,
+        "metrics": 0.454487999988487,
+        "doublets": 11.71088410000084,
+        "plan": 0.11034230000223033,
+        "preview": 0.9649238999991212,
+        "export": 0.7333316000003833,
+        "workspace_cold": 0.12195800000336021,
+        "workspace_warm": 0.043051499989815056
+      },
+      "wall_seconds_including_verification": 21.52086250000866,
+      "pipeline_peak_rss_mib": 2997.953125,
+      "whole_case_peak_rss_mib": 2997.953125,
+      "peak_job_commit_mib": 2940.515625,
+      "source_fingerprint": 0,
+      "integrity_passed": true,
+      "independent_cell_metrics_passed": true,
+      "independent_source_counts_passed": true,
+      "scientific_stage_seconds": 14.5684819999733,
+      "illustrative_bounds": {
+        "min_genes": 174,
+        "max_genes": null,
+        "min_counts": 236.83887620648028,
+        "max_counts": null,
+        "max_pct_mt": null
+      },
+      "doublet_reference": {
+        "label_source": "author-supplied Demuxlet calls; incomplete biological truth",
+        "evaluated": 14595,
+        "unscored": 0,
+        "reference_doublets": 1565,
+        "prevalence": 0.10722850291195615,
+        "auroc": 0.8785015165298071,
+        "average_precision": 0.5514428834509545,
+        "tn": 12543,
+        "fp": 487,
+        "fn": 739,
+        "tp": 826,
+        "precision": 0.6290936785986291,
+        "recall": 0.5277955271565495
+      },
+      "automatic_doublet_threshold": 0.14643929581664028
+    },
+    {
+      "case": {
+        "name": "scale_10000_1_per_sample",
+        "cells": 10000,
+        "samples": 1,
+        "scope": "per_sample"
+      },
+      "input": {
+        "cells": 10000,
+        "genes": 32738,
+        "nnz": 8470064
+      },
+      "retention": {
+        "cells_before": 10000,
+        "cells_retained": 9524,
+        "genes_before": 32738,
+        "genes_retained": 32738,
+        "samples": {
+          "sample_000": {
+            "before": 10000,
+            "retained": 9524
+          }
+        },
+        "empty_result": false
+      },
+      "seconds": {
+        "fixture_preparation": 0.4543147000076715,
+        "import": 0.5456808999879286,
+        "metrics": 0.41683249999186955,
+        "plan": 0.0750916000106372,
+        "preview": 0.8131639000202995,
+        "export": 0.6577985000039916,
+        "workspace_cold": 0.07199909997871146,
+        "workspace_warm": 0.010758199990959838
+      },
+      "wall_seconds_including_verification": 8.735921400017105,
+      "pipeline_peak_rss_mib": 523.0234375,
+      "whole_case_peak_rss_mib": 523.0234375,
+      "peak_job_commit_mib": 483.2109375,
+      "source_fingerprint": 0,
+      "integrity_passed": true,
+      "independent_cell_metrics_passed": true,
+      "independent_source_counts_passed": true,
+      "scientific_stage_seconds": 2.5085674000147264,
+      "illustrative_bounds": {
+        "min_genes": 368,
+        "max_genes": null,
+        "min_counts": 708.4232765438967,
+        "max_counts": null,
+        "max_pct_mt": 4.731182901295915
+      }
+    },
+    {
+      "case": {
+        "name": "scale_30000_1_per_sample",
+        "cells": 30000,
+        "samples": 1,
+        "scope": "per_sample"
+      },
+      "input": {
+        "cells": 30000,
+        "genes": 32738,
+        "nnz": 25410824
+      },
+      "retention": {
+        "cells_before": 30000,
+        "cells_retained": 28607,
+        "genes_before": 32738,
+        "genes_retained": 32738,
+        "samples": {
+          "sample_000": {
+            "before": 30000,
+            "retained": 28607
+          }
+        },
+        "empty_result": false
+      },
+      "seconds": {
+        "fixture_preparation": 0.6035982000175864,
+        "import": 1.5679969000048004,
+        "metrics": 0.8088434000092093,
+        "plan": 0.11347519999253564,
+        "preview": 1.873653699993156,
+        "export": 1.4747350999969058,
+        "workspace_cold": 0.13070820001303218,
+        "workspace_warm": 0.026579400000628084
+      },
+      "wall_seconds_including_verification": 15.113596099981805,
+      "pipeline_peak_rss_mib": 1122.61328125,
+      "whole_case_peak_rss_mib": 1122.61328125,
+      "peak_job_commit_mib": 1083.98828125,
+      "source_fingerprint": 0,
+      "integrity_passed": true,
+      "independent_cell_metrics_passed": true,
+      "independent_source_counts_passed": true,
+      "scientific_stage_seconds": 5.838704299996607,
+      "illustrative_bounds": {
+        "min_genes": 366,
+        "max_genes": null,
+        "min_counts": 706.9169288396762,
+        "max_counts": null,
+        "max_pct_mt": 4.731737418906601
+      }
+    },
+    {
+      "case": {
+        "name": "scale_100000_1_per_sample",
+        "cells": 100000,
+        "samples": 1,
+        "scope": "per_sample"
+      },
+      "input": {
+        "cells": 100000,
+        "genes": 32738,
+        "nnz": 84699443
+      },
+      "retention": {
+        "cells_before": 100000,
+        "cells_retained": 95370,
+        "genes_before": 32738,
+        "genes_retained": 32738,
+        "samples": {
+          "sample_000": {
+            "before": 100000,
+            "retained": 95370
+          }
+        },
+        "empty_result": false
+      },
+      "seconds": {
+        "fixture_preparation": 1.3601035999890883,
+        "import": 4.498527399991872,
+        "metrics": 2.447063200001139,
+        "plan": 0.26003050000872463,
+        "preview": 6.0503762000007555,
+        "export": 5.130497299978742,
+        "workspace_cold": 0.3083467000105884,
+        "workspace_warm": 0.08348089997889474
+      },
+      "wall_seconds_including_verification": 53.593406500003766,
+      "pipeline_peak_rss_mib": 3214.7578125,
+      "whole_case_peak_rss_mib": 3214.7578125,
+      "peak_job_commit_mib": 3179.29296875,
+      "source_fingerprint": 0,
+      "integrity_passed": true,
+      "independent_cell_metrics_passed": true,
+      "independent_source_counts_passed": true,
+      "scientific_stage_seconds": 18.386494599981233,
+      "illustrative_bounds": {
+        "min_genes": 366,
+        "max_genes": null,
+        "min_counts": 708.2021807320772,
+        "max_counts": null,
+        "max_pct_mt": 4.731737418906601
+      }
+    },
+    {
+      "case": {
+        "name": "scale_30000_10_per_sample",
+        "cells": 30000,
+        "samples": 10,
+        "scope": "per_sample"
+      },
+      "input": {
+        "cells": 30000,
+        "genes": 32738,
+        "nnz": 25410824
+      },
+      "retention": {
+        "cells_before": 30000,
+        "cells_retained": 28575,
+        "genes_before": 32738,
+        "genes_retained": 32738,
+        "samples": {
+          "sample_000": {
+            "before": 3000,
+            "retained": 2856
+          },
+          "sample_001": {
+            "before": 3000,
+            "retained": 2932
+          },
+          "sample_002": {
+            "before": 3000,
+            "retained": 2887
+          },
+          "sample_003": {
+            "before": 3000,
+            "retained": 2890
+          },
+          "sample_004": {
+            "before": 3000,
+            "retained": 2843
+          },
+          "sample_005": {
+            "before": 3000,
+            "retained": 2810
+          },
+          "sample_006": {
+            "before": 3000,
+            "retained": 2856
+          },
+          "sample_007": {
+            "before": 3000,
+            "retained": 2811
+          },
+          "sample_008": {
+            "before": 3000,
+            "retained": 2801
+          },
+          "sample_009": {
+            "before": 3000,
+            "retained": 2889
+          }
+        },
+        "empty_result": false
+      },
+      "seconds": {
+        "fixture_preparation": 0.746328800014453,
+        "import": 1.5970366999972612,
+        "metrics": 0.9413529000012204,
+        "plan": 0.13953359998413362,
+        "preview": 2.3096644999750424,
+        "export": 2.042667600006098,
+        "workspace_cold": 0.17675390001386404,
+        "workspace_warm": 0.03748940001241863
+      },
+      "wall_seconds_including_verification": 17.385519600007683,
+      "pipeline_peak_rss_mib": 1409.40234375,
+      "whole_case_peak_rss_mib": 1409.40234375,
+      "peak_job_commit_mib": 1372.0078125,
+      "source_fingerprint": 0,
+      "integrity_passed": true,
+      "independent_cell_metrics_passed": true,
+      "independent_source_counts_passed": true,
+      "scientific_stage_seconds": 7.0302552999637555
+    },
+    {
+      "case": {
+        "name": "scale_30000_100_per_sample",
+        "cells": 30000,
+        "samples": 100,
+        "scope": "per_sample"
+      },
+      "input": {
+        "cells": 30000,
+        "genes": 32738,
+        "nnz": 25410824
+      },
+      "retention": {
+        "cells_before": 30000,
+        "cells_retained": 28398,
+        "genes_before": 32738,
+        "genes_retained": 32738,
+        "samples": {
+          "sample_000": {
+            "before": 300,
+            "retained": 267
+          },
+          "sample_001": {
+            "before": 300,
+            "retained": 288
+          },
+          "sample_002": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_003": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_004": {
+            "before": 300,
+            "retained": 255
+          },
+          "sample_005": {
+            "before": 300,
+            "retained": 267
+          },
+          "sample_006": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_007": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_008": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_009": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_010": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_011": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_012": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_013": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_014": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_015": {
+            "before": 300,
+            "retained": 266
+          },
+          "sample_016": {
+            "before": 300,
+            "retained": 266
+          },
+          "sample_017": {
+            "before": 300,
+            "retained": 266
+          },
+          "sample_018": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_019": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_020": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_021": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_022": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_023": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_024": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_025": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_026": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_027": {
+            "before": 300,
+            "retained": 288
+          },
+          "sample_028": {
+            "before": 300,
+            "retained": 288
+          },
+          "sample_029": {
+            "before": 300,
+            "retained": 288
+          },
+          "sample_030": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_031": {
+            "before": 300,
+            "retained": 277
+          },
+          "sample_032": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_033": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_034": {
+            "before": 300,
+            "retained": 267
+          },
+          "sample_035": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_036": {
+            "before": 300,
+            "retained": 267
+          },
+          "sample_037": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_038": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_039": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_040": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_041": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_042": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_043": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_044": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_045": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_046": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_047": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_048": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_049": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_050": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_051": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_052": {
+            "before": 300,
+            "retained": 265
+          },
+          "sample_053": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_054": {
+            "before": 300,
+            "retained": 267
+          },
+          "sample_055": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_056": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_057": {
+            "before": 300,
+            "retained": 267
+          },
+          "sample_058": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_059": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_060": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_061": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_062": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_063": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_064": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_065": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_066": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_067": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_068": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_069": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_070": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_071": {
+            "before": 300,
+            "retained": 288
+          },
+          "sample_072": {
+            "before": 300,
+            "retained": 266
+          },
+          "sample_073": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_074": {
+            "before": 300,
+            "retained": 276
+          },
+          "sample_075": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_076": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_077": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_078": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_079": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_080": {
+            "before": 300,
+            "retained": 266
+          },
+          "sample_081": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_082": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_083": {
+            "before": 300,
+            "retained": 256
+          },
+          "sample_084": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_085": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_086": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_087": {
+            "before": 300,
+            "retained": 267
+          },
+          "sample_088": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_089": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_090": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_091": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_092": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_093": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_094": {
+            "before": 300,
+            "retained": 256
+          },
+          "sample_095": {
+            "before": 300,
+            "retained": 255
+          },
+          "sample_096": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_097": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_098": {
+            "before": 300,
+            "retained": 266
+          },
+          "sample_099": {
+            "before": 300,
+            "retained": 289
+          }
+        },
+        "empty_result": false
+      },
+      "seconds": {
+        "fixture_preparation": 0.7314511000004131,
+        "import": 1.5442981999949552,
+        "metrics": 1.2502181000018027,
+        "plan": 0.21092929999576882,
+        "preview": 3.5380375999957323,
+        "export": 2.6073429999814834,
+        "workspace_cold": 0.20036850002361462,
+        "workspace_warm": 0.06979800001136027
+      },
+      "wall_seconds_including_verification": 19.3875265000097,
+      "pipeline_peak_rss_mib": 1403.30078125,
+      "whole_case_peak_rss_mib": 1403.30078125,
+      "peak_job_commit_mib": 1364.796875,
+      "source_fingerprint": 0,
+      "integrity_passed": true,
+      "independent_cell_metrics_passed": true,
+      "independent_source_counts_passed": true,
+      "scientific_stage_seconds": 9.150826199969742
+    },
+    {
+      "case": {
+        "name": "scale_30000_100_pooled",
+        "cells": 30000,
+        "samples": 100,
+        "scope": "pooled"
+      },
+      "input": {
+        "cells": 30000,
+        "genes": 32738,
+        "nnz": 25410824
+      },
+      "retention": {
+        "cells_before": 30000,
+        "cells_retained": 28607,
+        "genes_before": 32738,
+        "genes_retained": 32738,
+        "samples": {
+          "sample_000": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_001": {
+            "before": 300,
+            "retained": 288
+          },
+          "sample_002": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_003": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_004": {
+            "before": 300,
+            "retained": 266
+          },
+          "sample_005": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_006": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_007": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_008": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_009": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_010": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_011": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_012": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_013": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_014": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_015": {
+            "before": 300,
+            "retained": 277
+          },
+          "sample_016": {
+            "before": 300,
+            "retained": 288
+          },
+          "sample_017": {
+            "before": 300,
+            "retained": 266
+          },
+          "sample_018": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_019": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_020": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_021": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_022": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_023": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_024": {
+            "before": 300,
+            "retained": 267
+          },
+          "sample_025": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_026": {
+            "before": 300,
+            "retained": 267
+          },
+          "sample_027": {
+            "before": 300,
+            "retained": 288
+          },
+          "sample_028": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_029": {
+            "before": 300,
+            "retained": 288
+          },
+          "sample_030": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_031": {
+            "before": 300,
+            "retained": 266
+          },
+          "sample_032": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_033": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_034": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_035": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_036": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_037": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_038": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_039": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_040": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_041": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_042": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_043": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_044": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_045": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_046": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_047": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_048": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_049": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_050": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_051": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_052": {
+            "before": 300,
+            "retained": 265
+          },
+          "sample_053": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_054": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_055": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_056": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_057": {
+            "before": 300,
+            "retained": 267
+          },
+          "sample_058": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_059": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_060": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_061": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_062": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_063": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_064": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_065": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_066": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_067": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_068": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_069": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_070": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_071": {
+            "before": 300,
+            "retained": 288
+          },
+          "sample_072": {
+            "before": 300,
+            "retained": 277
+          },
+          "sample_073": {
+            "before": 300,
+            "retained": 267
+          },
+          "sample_074": {
+            "before": 300,
+            "retained": 276
+          },
+          "sample_075": {
+            "before": 300,
+            "retained": 255
+          },
+          "sample_076": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_077": {
+            "before": 300,
+            "retained": 267
+          },
+          "sample_078": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_079": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_080": {
+            "before": 300,
+            "retained": 266
+          },
+          "sample_081": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_082": {
+            "before": 300,
+            "retained": 266
+          },
+          "sample_083": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_084": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_085": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_086": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_087": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_088": {
+            "before": 300,
+            "retained": 267
+          },
+          "sample_089": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_090": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_091": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_092": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_093": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_094": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_095": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_096": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_097": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_098": {
+            "before": 300,
+            "retained": 277
+          },
+          "sample_099": {
+            "before": 300,
+            "retained": 289
+          }
+        },
+        "empty_result": false
+      },
+      "seconds": {
+        "fixture_preparation": 0.6961207000131253,
+        "import": 1.493603000009898,
+        "metrics": 1.4415112000133377,
+        "plan": 0.19357410000520758,
+        "preview": 3.677195299998857,
+        "export": 2.895072400016943,
+        "workspace_cold": 0.2035833999980241,
+        "workspace_warm": 0.04945049999514595
+      },
+      "wall_seconds_including_verification": 20.814213699981337,
+      "pipeline_peak_rss_mib": 1408.34375,
+      "whole_case_peak_rss_mib": 1408.34375,
+      "peak_job_commit_mib": 1370.60546875,
+      "source_fingerprint": 0,
+      "integrity_passed": true,
+      "independent_cell_metrics_passed": true,
+      "independent_source_counts_passed": true,
+      "scientific_stage_seconds": 9.700956000044243
+    },
+    {
+      "case": {
+        "name": "pbmc_gene3",
+        "gene_prevalence": 3
+      },
+      "input": {
+        "cells": 2700,
+        "genes": 32738,
+        "nnz": 2286884
+      },
+      "retention": {
+        "cells_before": 2700,
+        "cells_retained": 2575,
+        "genes_before": 32738,
+        "genes_retained": 13657,
+        "samples": {
+          "sample_1": {
+            "before": 2700,
+            "retained": 2575
+          }
+        },
+        "empty_result": false
+      },
+      "seconds": {
+        "import": 0.5420419999863952,
+        "metrics": 0.319983699999284,
+        "plan": 0.07145180000225082,
+        "preview": 0.49619420000817627,
+        "export": 0.33576089999405667,
+        "workspace_cold": 0.07714950002264231,
+        "workspace_warm": 0.006742099998518825
+      },
+      "wall_seconds_including_verification": 7.5711690000025555,
+      "pipeline_peak_rss_mib": 297.6875,
+      "whole_case_peak_rss_mib": 334.67578125,
+      "peak_job_commit_mib": 294.6640625,
+      "source_fingerprint": 0,
+      "integrity_passed": true,
+      "independent_cell_metrics_passed": true,
+      "independent_source_counts_passed": true,
+      "scientific_stage_seconds": 1.765432599990163,
+      "illustrative_bounds": {
+        "min_genes": 366,
+        "max_genes": null,
+        "min_counts": 708.2021807320772,
+        "max_counts": null,
+        "max_pct_mt": 4.73045100047734
+      }
+    },
+    {
+      "case": {
+        "name": "scale_inputs_10",
+        "cells": 30000,
+        "samples": 10,
+        "separate_inputs": true
+      },
+      "input": {
+        "cells": 30000,
+        "genes": 32738,
+        "nnz": 25410824
+      },
+      "retention": {
+        "cells_before": 30000,
+        "cells_retained": 28575,
+        "genes_before": 32738,
+        "genes_retained": 32738,
+        "samples": {
+          "sample_000": {
+            "before": 3000,
+            "retained": 2856
+          },
+          "sample_001": {
+            "before": 3000,
+            "retained": 2932
+          },
+          "sample_002": {
+            "before": 3000,
+            "retained": 2887
+          },
+          "sample_003": {
+            "before": 3000,
+            "retained": 2890
+          },
+          "sample_004": {
+            "before": 3000,
+            "retained": 2843
+          },
+          "sample_005": {
+            "before": 3000,
+            "retained": 2810
+          },
+          "sample_006": {
+            "before": 3000,
+            "retained": 2856
+          },
+          "sample_007": {
+            "before": 3000,
+            "retained": 2811
+          },
+          "sample_008": {
+            "before": 3000,
+            "retained": 2801
+          },
+          "sample_009": {
+            "before": 3000,
+            "retained": 2889
+          }
+        },
+        "empty_result": false
+      },
+      "seconds": {
+        "fixture_preparation": 1.6564363999932539,
+        "import": 3.6741092999873217,
+        "metrics": 1.0376248999964446,
+        "plan": 0.18376479999278672,
+        "preview": 2.558492199983448,
+        "export": 2.197036300000036,
+        "workspace_cold": 0.2593924000102561,
+        "workspace_warm": 0.05318059999262914
+      },
+      "wall_seconds_including_verification": 21.676347200002056,
+      "pipeline_peak_rss_mib": 1425.984375,
+      "whole_case_peak_rss_mib": 1425.984375,
+      "peak_job_commit_mib": 1388.34375,
+      "source_fingerprint": 0,
+      "integrity_passed": true,
+      "independent_cell_metrics_passed": true,
+      "independent_source_counts_passed": true,
+      "scientific_stage_seconds": 9.651027499960037
+    },
+    {
+      "case": {
+        "name": "scale_inputs_100",
+        "cells": 30000,
+        "samples": 100,
+        "separate_inputs": true
+      },
+      "input": {
+        "cells": 30000,
+        "genes": 32738,
+        "nnz": 25410824
+      },
+      "retention": {
+        "cells_before": 30000,
+        "cells_retained": 28398,
+        "genes_before": 32738,
+        "genes_retained": 32738,
+        "samples": {
+          "sample_000": {
+            "before": 300,
+            "retained": 267
+          },
+          "sample_001": {
+            "before": 300,
+            "retained": 288
+          },
+          "sample_002": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_003": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_004": {
+            "before": 300,
+            "retained": 255
+          },
+          "sample_005": {
+            "before": 300,
+            "retained": 267
+          },
+          "sample_006": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_007": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_008": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_009": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_010": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_011": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_012": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_013": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_014": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_015": {
+            "before": 300,
+            "retained": 266
+          },
+          "sample_016": {
+            "before": 300,
+            "retained": 266
+          },
+          "sample_017": {
+            "before": 300,
+            "retained": 266
+          },
+          "sample_018": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_019": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_020": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_021": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_022": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_023": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_024": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_025": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_026": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_027": {
+            "before": 300,
+            "retained": 288
+          },
+          "sample_028": {
+            "before": 300,
+            "retained": 288
+          },
+          "sample_029": {
+            "before": 300,
+            "retained": 288
+          },
+          "sample_030": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_031": {
+            "before": 300,
+            "retained": 277
+          },
+          "sample_032": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_033": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_034": {
+            "before": 300,
+            "retained": 267
+          },
+          "sample_035": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_036": {
+            "before": 300,
+            "retained": 267
+          },
+          "sample_037": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_038": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_039": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_040": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_041": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_042": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_043": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_044": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_045": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_046": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_047": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_048": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_049": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_050": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_051": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_052": {
+            "before": 300,
+            "retained": 265
+          },
+          "sample_053": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_054": {
+            "before": 300,
+            "retained": 267
+          },
+          "sample_055": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_056": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_057": {
+            "before": 300,
+            "retained": 267
+          },
+          "sample_058": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_059": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_060": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_061": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_062": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_063": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_064": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_065": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_066": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_067": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_068": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_069": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_070": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_071": {
+            "before": 300,
+            "retained": 288
+          },
+          "sample_072": {
+            "before": 300,
+            "retained": 266
+          },
+          "sample_073": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_074": {
+            "before": 300,
+            "retained": 276
+          },
+          "sample_075": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_076": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_077": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_078": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_079": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_080": {
+            "before": 300,
+            "retained": 266
+          },
+          "sample_081": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_082": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_083": {
+            "before": 300,
+            "retained": 256
+          },
+          "sample_084": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_085": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_086": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_087": {
+            "before": 300,
+            "retained": 267
+          },
+          "sample_088": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_089": {
+            "before": 300,
+            "retained": 289
+          },
+          "sample_090": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_091": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_092": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_093": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_094": {
+            "before": 300,
+            "retained": 256
+          },
+          "sample_095": {
+            "before": 300,
+            "retained": 255
+          },
+          "sample_096": {
+            "before": 300,
+            "retained": 278
+          },
+          "sample_097": {
+            "before": 300,
+            "retained": 300
+          },
+          "sample_098": {
+            "before": 300,
+            "retained": 266
+          },
+          "sample_099": {
+            "before": 300,
+            "retained": 289
+          }
+        },
+        "empty_result": false
+      },
+      "seconds": {
+        "fixture_preparation": 5.18260420000297,
+        "import": 15.857578600000124,
+        "metrics": 1.5139932000020053,
+        "plan": 0.2389610999962315,
+        "preview": 3.6582093999895733,
+        "export": 3.16727180001908,
+        "workspace_cold": 0.4646315000136383,
+        "workspace_warm": 0.09689179999986663
+      },
+      "wall_seconds_including_verification": 40.23773630001233,
+      "pipeline_peak_rss_mib": 1474.1015625,
+      "whole_case_peak_rss_mib": 1474.1015625,
+      "peak_job_commit_mib": 1435.765625,
+      "source_fingerprint": 0,
+      "integrity_passed": true,
+      "independent_cell_metrics_passed": true,
+      "independent_source_counts_passed": true,
+      "scientific_stage_seconds": 24.436014100007014
+    },
+    {
+      "case": {
+        "name": "scale_brain_30000",
+        "cells": 30000
+      },
+      "input": {
+        "cells": 30000,
+        "genes": 31053,
+        "nnz": 97297533
+      },
+      "retention": {
+        "cells_before": 30000,
+        "cells_retained": 24850,
+        "genes_before": 31053,
+        "genes_retained": 31053,
+        "samples": {
+          "sample_000": {
+            "before": 30000,
+            "retained": 24850
+          }
+        },
+        "empty_result": false
+      },
+      "seconds": {
+        "fixture_preparation": 2.1833250999916345,
+        "import": 5.437752400001045,
+        "metrics": 2.7410639000008814,
+        "plan": 0.13328840001486242,
+        "preview": 6.365079199982574,
+        "export": 6.3510509000043385,
+        "workspace_cold": 0.15351999999256805,
+        "workspace_warm": 0.024657500005559996
+      },
+      "wall_seconds_including_verification": 43.36177560000215,
+      "pipeline_peak_rss_mib": 4674.6796875,
+      "whole_case_peak_rss_mib": 4674.6796875,
+      "peak_job_commit_mib": 4645.8671875,
+      "source_fingerprint": 0,
+      "integrity_passed": true,
+      "independent_cell_metrics_passed": true,
+      "independent_source_counts_passed": true,
+      "scientific_stage_seconds": 21.028234800003702,
+      "illustrative_bounds": {
+        "min_genes": 697,
+        "max_genes": null,
+        "min_counts": 671.9281236131378,
+        "max_counts": null,
+        "max_pct_mt": 18.354160786092695
+      }
+    },
+    {
+      "case": {
+        "name": "demuxlet_rate0122",
+        "doublets": true,
+        "rate": 0.122
+      },
+      "input": {
+        "cells": 14619,
+        "genes": 35635,
+        "nnz": 8732747
+      },
+      "retention": {
+        "cells_before": 14619,
+        "cells_retained": 12972,
+        "genes_before": 35635,
+        "genes_retained": 35635,
+        "samples": {
+          "capture_1": {
+            "before": 14619,
+            "retained": 12972
+          }
+        },
+        "empty_result": false
+      },
+      "seconds": {
+        "import": 0.6159170999890193,
+        "metrics": 0.49196289997780696,
+        "doublets": 13.089868799987016,
+        "plan": 0.11822180001763627,
+        "preview": 1.059712300018873,
+        "export": 0.7889190999849234,
+        "workspace_cold": 0.11627830000361428,
+        "workspace_warm": 0.04169249997357838
+      },
+      "wall_seconds_including_verification": 23.42937230001553,
+      "pipeline_peak_rss_mib": 3000.8203125,
+      "whole_case_peak_rss_mib": 3000.8203125,
+      "peak_job_commit_mib": 2942.9921875,
+      "source_fingerprint": 0,
+      "integrity_passed": true,
+      "independent_cell_metrics_passed": true,
+      "independent_source_counts_passed": true,
+      "scientific_stage_seconds": 16.164601999975275,
+      "illustrative_bounds": {
+        "min_genes": 174,
+        "max_genes": null,
+        "min_counts": 236.83887620648028,
+        "max_counts": null,
+        "max_pct_mt": null
+      },
+      "doublet_reference": {
+        "label_source": "author-supplied Demuxlet calls; incomplete biological truth",
+        "evaluated": 14595,
+        "unscored": 0,
+        "reference_doublets": 1565,
+        "prevalence": 0.10722850291195615,
+        "auroc": 0.8785015165298071,
+        "average_precision": 0.5514428834509545,
+        "tn": 12385,
+        "fp": 645,
+        "fn": 655,
+        "tp": 910,
+        "precision": 0.5852090032154341,
+        "recall": 0.5814696485623003
+      },
+      "automatic_doublet_threshold": 0.2791680344295924
+    }
+  ],
+  "browser_100k": {
+    "fixture": "replicated PBMC3K, 100000 cells",
+    "initial_seconds": 1.2241803999999998,
+    "changes": [
+      {
+        "control": "ws-color",
+        "value": "sample",
+        "seconds": 0.41008530000000065,
+        "response_bytes": 16486
+      },
+      {
+        "control": "ws-display",
+        "value": "points",
+        "seconds": 1.6124364999999998,
+        "response_bytes": 2468212
+      },
+      {
+        "control": "ws-display",
+        "value": "density",
+        "seconds": 0.41684830000000056,
+        "response_bytes": 16486
+      }
+    ],
+    "server_peak": {
+      "peak_rss_mib": 239.69140625,
+      "peak_job_commit_mib": 230.6953125,
+      "job_limit_mib": 7168
+    },
+    "page_errors": [],
+    "browser": {
+      "protocolVersion": "1.3",
+      "product": "Chrome/158.0.8127.108",
+      "revision": "@5ff9b21a37fbc784561076fb23670ae4694bb605",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "jsVersion": "15.8.62.84"
+    }
+  },
+  "plan_profile": {
+    "cells": 30000,
+    "samples": 100,
+    "before_seconds": 4.119,
+    "after_seconds": 0.371,
+    "measured_on": "2026-12-09",
+    "event_count": 502,
+    "paired_runs": 1
+  }
+}

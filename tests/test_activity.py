@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
-from sc_analyst.activity import read_activity, record_activity
+from sc_analyst.activity import read_activity, record_activity, record_activities
 from sc_analyst.contracts import RunRequest
 from sc_analyst.runs import RunManager
 from sc_analyst.storage import environment, read_json, seal_checkpoint, write_json
@@ -16,6 +16,29 @@ from sc_analyst.worker import run_stage
 
 class ActivityTests(unittest.TestCase):
     """Preserve concurrent event ordering, historical timestamps and run isolation."""
+
+    def test_batch_preserves_messages_order_timestamps_and_pagination(self) -> None:
+        """Keep each threshold explanation available as its own incremental console event."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            root = Path(directory)
+            record_activities(root, [{"stage": "plan", "event": "operation", "message": f"Rule {index}", "at": "2026-12-09T12:00:00+00:00"} for index in range(501)])
+            first = read_activity(root)
+            second = read_activity(root, first["cursor"])
+            third = read_activity(root, second["cursor"])
+            rows = first["events"] + second["events"] + third["events"]
+            self.assertEqual([row["message"] for row in rows], [f"Rule {index}" for index in range(501)])
+            self.assertTrue(all(row["at"] == "2026-12-09T12:00:00+00:00" for row in rows))
+            self.assertFalse(third["has_more"])
+
+    def test_failed_batch_rolls_back_every_new_event_and_flags_incomplete_history(self) -> None:
+        """Avoid partially recording a threshold batch after a database failure."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            root = Path(directory)
+            record_activity(root, "metrics", "operation", "Earlier event")
+            record_activities(root, [{"stage": "plan", "event": "operation", "message": "Uncommitted"}, {"stage": "plan", "event": "operation", "message": None}])
+            history = read_activity(root)
+            self.assertEqual([row["message"] for row in history["events"]], ["Earlier event"])
+            self.assertIn("incomplete", history["warning"])
 
     def test_concurrent_writers_and_incremental_pages(self) -> None:
         """Retain every worker/coordinator event with unique monotonic cursors."""

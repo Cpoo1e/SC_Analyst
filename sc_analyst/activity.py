@@ -20,6 +20,13 @@ def legacy_activity(manifest: dict[str, Any]) -> list[dict[str, Any]]:
 
 def record_activity(run: Path, stage: str, event: str, message: str, level: str = "info", at: str | None = None) -> None:
     """Append atomically and flag unavailable logging without interrupting analysis."""
+    record_activities(run, [{"stage": stage, "event": event, "message": message, "level": level, "at": at}])
+
+
+def record_activities(run: Path, records: list[dict[str, Any]]) -> None:
+    """Append an ordered event batch in one transaction without losing individual messages."""
+    if not records:
+        return
     try:
         with closing(sqlite3.connect(run / "activity.sqlite3", timeout=30)) as database, database:
             database.execute("BEGIN IMMEDIATE")
@@ -27,7 +34,8 @@ def record_activity(run: Path, stage: str, event: str, message: str, level: str 
             if not database.execute("SELECT 1 FROM events LIMIT 1").fetchone() and (run / "run.json").exists():
                 for record in legacy_activity(read_json(run / "run.json")):
                     database.execute("INSERT INTO events (at,stage,event,message,level) VALUES (?,?,?,?,?)", tuple(record[key] for key in ("at", "stage", "event", "message", "level")))
-            database.execute("INSERT INTO events (at,stage,event,message,level) VALUES (?,?,?,?,?)", (at or now(), stage, event, message, level))
+            database.executemany("INSERT INTO events (at,stage,event,message,level) VALUES (?,?,?,?,?)",
+                                 [(record.get("at") or now(), record["stage"], record["event"], record["message"], record.get("level", "info")) for record in records])
     except sqlite3.Error as error:
         marker = run / "activity_error.json"
         if not marker.exists():

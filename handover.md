@@ -180,6 +180,8 @@ Hosts are restricted to localhost, 127.0.0.1 and testserver. Cross-origin mutati
 
 ## 9. Source map and validation
 
+Validation/performance follow-up (2026-12-09): [benchmarks/README.md](benchmarks/README.md) records four public matrices, a genotype-labelled capture, 16 passing scenarios, scaling to 100,000 resampled cells and 100 source files, plus real-browser timing. Independent cell metrics and retained raw-count/ID checks passed. Demuxlet-reference AUROC was 0.8785; default-rate threshold precision/recall were 0.6291/0.5278. Labels miss same-donor doublets, and adaptive QC exclusions lack independent quality labels. Matrix density determines memory demand; measured stage peaks ranged up to 4.57 GiB. A profiled many-sample planning bottleneck was fixed by batching threshold activity writes, preserving event content and pagination. Regression suite: 117 Python checks passed, one live check skipped. Broader independent labelled captures, dense-CSV scaling and full Electron process-tree memory remain validation gaps; a signed release is still pending.
+
 Current review (2026-12-09): the source tree was clean at `307b0ea`; no intervening implementation changes were present. Reviewed desktop lifecycle/token/IPC boundaries, accession retrieval/extraction, count validation, shared/adaptive QC, doublets, checkpoint/revision persistence, read-only exploration, GUI request state and packaging. This is a functional code review, not a dependency-advisory audit or biological validation study.
 
 | Finding | Action / status |
