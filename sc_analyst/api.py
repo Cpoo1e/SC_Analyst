@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from sc_analyst import __version__
-from sc_analyst.contracts import AdviceRequest, DownloadRequest, RunRequest, WorkspaceRequest, validate_code
+from sc_analyst.contracts import AdviceRequest, DownloadRequest, RunRequest, RunRename, RunRemoval, WorkspaceRequest, validate_code
 from sc_analyst.doublets import attach_doublets
 from sc_analyst.dataset_client import dataset_request
 from sc_analyst.activity import read_activity
@@ -28,7 +28,7 @@ from sc_analyst.runs import RunManager
 from sc_analyst.reporting import build_report, threshold_rows
 from sc_analyst.storage import STAGES, read_json
 from sc_analyst.worker import input_path, read_cells
-from sc_analyst.workspace import sample_comparison, workspace_view
+from sc_analyst.workspace import sample_comparison, workspace_view, workspace_metrics
 
 STATIC = Path(__file__).parent / "static"
 manager: RunManager | None = None
@@ -153,7 +153,7 @@ def list_runs(summary: bool = False) -> list[dict[str, Any]]:
     runs = jobs().list_runs()
     if not summary:
         return runs
-    return [{**{key: run.get(key) for key in ("id", "parent_id", "created_at", "status")}, "request": {
+    return [{**{key: run.get(key) for key in ("id", "name", "parent_id", "created_at", "updated_at", "status", "completed")}, "request": {
         "input_path": run["request"]["input_path"],
         "inputs": [{"sample_id": source["sample_id"]} for source in run["request"].get("inputs", [])],
     }} for run in runs]
@@ -174,6 +174,8 @@ def get_run(run_id: str) -> dict[str, Any]:
     """Return progress and saved scientific summaries for one run."""
     manifest = jobs().get(run_id)
     path = jobs().path(run_id)
+    parent = manifest.get("parent_id")
+    manifest["parent_available"] = bool(parent and re.fullmatch(r"[a-f0-9]{32}", parent) and (jobs().root / parent / "run.json").is_file())
     for stage in ("metrics", "doublets", "preview"):
         if stage in manifest["completed"]:
             manifest[stage] = read_json(path / stage / "summary.json")
@@ -200,6 +202,22 @@ def revise_run(run_id: str, request: RunRequest) -> dict[str, Any]:
         if source.metadata_path:
             input_path(source.metadata_path)
     return jobs().create(request, parent_id=run_id)
+
+
+@app.post("/api/runs/{run_id}/rename")
+def rename_run(run_id: str, request: RunRename) -> dict[str, Any]:
+    """Persist a display name separately from immutable analysis settings."""
+    return jobs().rename(run_id, request.name)
+
+
+@app.post("/api/runs/{run_id}/remove")
+def remove_run(run_id: str, request: RunRemoval) -> dict[str, bool]:
+    """Require explicit confirmation before removing one inactive analysis."""
+    if request.run_id != run_id:
+        raise ValueError("The removal confirmation does not match the selected run.")
+    result = jobs().remove(run_id)
+    workspace_metrics.cache_clear()
+    return result
 
 
 @app.post("/api/runs/{run_id}/{action}")

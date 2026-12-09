@@ -48,23 +48,29 @@ async function refreshHistory() {
   historyKey = key;
   $("history").replaceChildren();
   for (const run of runs) {
+    const row = document.createElement("div"); row.className = "history-row";
     const link = document.createElement("a");
     link.className = "history-item" + (run.id === selected ? " active" : "");
     link.href = `/qc/${run.id}`;
     const title = document.createElement("span");
-    title.textContent = inputLabel(run.request) + (run.parent_id ? " · revision" : "");
+    title.textContent = run.name || inputLabel(run.request) + (run.parent_id ? " · revision" : "");
     link.title = run.request.inputs?.length ? run.request.inputs.map(input => input.sample_id).join(", ") : run.request.input_path;
+    if (run.name) link.title = run.name + "\n" + link.title;
     const detail = document.createElement("small");
     detail.textContent = `${run.status.replaceAll("_", " ")} · ${new Date(run.created_at).toLocaleString()}`;
     link.append(title, detail);
-    $("history").append(link);
+    const actions = document.createElement("button"); actions.type = "button"; actions.className = "history-actions icon-button"; actions.textContent = "⋯";
+    actions.setAttribute("aria-label", "Options for " + title.textContent); actions.title = "Run options";
+    actions.setAttribute("aria-haspopup", "dialog"); actions.setAttribute("aria-controls", "run-options"); actions.dataset.runId = run.id;
+    actions.addEventListener("click", () => RunActions.open(run, actions));
+    row.append(link, actions); $("history").append(row);
   }
 }
 
 function renderRun(run) {
   QCConsole.selectRun(run);
   currentRun = run;
-  $("setup-heading").textContent = $("workspace-context").textContent = "Analysis settings";
+  $("setup-heading").textContent = $("workspace-context").textContent = run.name || "Analysis settings";
   $("setup-description").textContent = "Edit the inputs or rules to create a new revision.";
   $("workspace").hidden = false;
   $("run-id").hidden = false;
@@ -181,6 +187,16 @@ $("close-browser").addEventListener("click", () => $("file-dialog").close());
 $("browser-up").addEventListener("click", () => browse(browsing.split("/").slice(0, -1).join("/")).catch((error) => message(error.message)));
 $("use-folder").addEventListener("click", () => { const target = browseTarget || $("input-path"); target.value = browsing || "."; target.dispatchEvent(new Event("input", {bubbles: true})); $("file-dialog").close(); });
 renderThresholdControls();
+document.addEventListener("run-renamed", event => {
+  if (currentRun?.id === event.detail.id) { currentRun.name = event.detail.name; renderRun(currentRun); }
+  refreshHistory().then(() => document.querySelector(`[data-run-id="${event.detail.id}"]`)?.focus()).catch(error => message(error.message));
+});
+document.addEventListener("run-removed", event => {
+  refreshHistory().catch(error => message(error.message));
+  message(event.detail.cleanup_pending ? "Run removed. Some files could not yet be deleted; cleanup will retry on restart." : "Run removed.");
+});
+document.addEventListener("run-actions-error", event => message(event.detail));
+if (new URLSearchParams(location.search).get("cleanup_pending") === "1") message("Run removed. Some files could not yet be deleted; cleanup will retry on restart.");
 refreshHistory().catch((error) => message(error.message)).then(() => {
   const saved = new URLSearchParams(location.search).get("run");
   if (saved) loadRun(saved, true).catch((error) => message(error.message));

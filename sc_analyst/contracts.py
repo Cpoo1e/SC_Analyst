@@ -17,6 +17,35 @@ PARAMETERS = {
 }
 
 
+class RunRename(BaseModel):
+    """Change a display name without changing scientific inputs or run identity."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=120, strict=True)
+
+    @model_validator(mode="after")
+    def check_name(self) -> "RunRename":
+        """Keep names printable and suitable for a single-line history entry."""
+        if not self.name.isprintable():
+            raise ValueError("Run names must contain printable characters only.")
+        return self
+
+
+class RunRemoval(BaseModel):
+    """Require confirmation scoped to the exact run selected for permanent removal."""
+
+    model_config = ConfigDict(extra="forbid")
+    run_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    confirmed: bool = Field(strict=True)
+
+    @model_validator(mode="after")
+    def check_confirmation(self) -> "RunRemoval":
+        """Accept only an explicit affirmative boolean confirmation."""
+        if not self.confirmed:
+            raise ValueError("Confirm permanent run removal first.")
+        return self
+
+
 class DownloadRequest(BaseModel):
     """Select server-discovered files without accepting arbitrary URLs."""
 

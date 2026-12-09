@@ -8,7 +8,7 @@
   <script src="/static/navigation.js" defer></script><script src="/static/version.js" defer></script>
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/qc.css">
-  <script src="/static/api.js" defer></script><script src="/static/console.js" defer></script><script src="/static/controls.js" defer></script>
+  <script src="/static/api.js" defer></script><script src="/static/console.js" defer></script><script src="/static/controls.js" defer></script><script src="/static/run-actions.js" defer></script>
   <script src="/static/inputs.js" defer></script>
   <script src="/static/app.js" defer></script>
   <script src="/static/datasets.js" defer></script>
@@ -86,5 +86,7 @@
   <aside id="activity-console" class="activity-console" aria-label="Analysis activity console"><div class="console-bar"><button id="console-toggle" type="button" aria-expanded="false" aria-controls="console-panel">Console</button><span id="console-run">No analysis selected</span><span id="console-count"></span></div><section id="console-panel" aria-label="Recorded data operations" hidden><div class="console-toolbar"><p id="console-status" class="hint" role="status">Select or start an analysis to view its activity.</p><label><input id="console-follow" type="checkbox" checked>Follow latest</label></div><div id="console-output" tabindex="0" aria-label="Timestamped activity history"><p class="hint">Saved analysis activity</p><ol id="console-events"></ol><p class="hint">Setup changes · this page only</p><ol id="console-setup-events"></ol></div></section></aside>
   </main>
   <dialog id="file-dialog"><div class="section-heading"><h2>Local data</h2><button id="close-browser" aria-label="Close browser">Close</button></div><p id="browser-path" class="breadcrumb"></p><div class="actions"><button id="browser-up">↑ Parent folder</button><button id="use-folder" class="primary">Use this 10x folder</button></div><div id="browser-entries" class="file-list"></div><p class="hint">Only the mounted data folder is accessible.</p></dialog>
+  <dialog id="run-options" class="run-dialog" aria-labelledby="run-options-title"><h2 id="run-options-title">Run options</h2><p id="run-save-status" class="hint"></p><form id="rename-run"><label for="run-name">Analysis name</label><input id="run-name" required maxlength="120" autocomplete="off"><p id="run-options-error" class="error" role="alert"></p><div class="actions"><button type="submit" class="primary">Rename</button><button id="close-run-options" type="button">Cancel</button></div></form><div class="removal-section"><button id="open-run-removal" type="button" class="text-button danger">Remove run…</button><p id="run-removal-note" class="hint"></p></div></dialog>
+  <dialog id="run-removal" class="run-dialog" aria-labelledby="run-removal-title"><h2 id="run-removal-title">Permanently remove this run?</h2><p id="remove-run-name"></p><p>This deletes its checkpoints, results and activity history. It cannot be undone. Original dataset files and other runs are kept.</p><p id="run-removal-error" class="error" role="alert"></p><div class="actions"><button id="cancel-run-removal" type="button" autofocus>Keep run</button><button id="confirm-run-removal" type="button" class="danger">Permanently remove</button></div></dialog>
 </body>
 </html>

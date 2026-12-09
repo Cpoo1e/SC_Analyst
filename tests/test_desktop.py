@@ -12,23 +12,25 @@ from unittest.mock import Mock, patch
 from sc_analyst import __version__
 from sc_analyst.api import app
 from sc_analyst.desktop import configure
+from sc_analyst.contracts import RunRequest
+from sc_analyst.runs import RunManager
 from sc_analyst.worker import input_path
 from sc_analyst import api, dataset_service
 
 
-async def request_app(headers: list[tuple[bytes, bytes]], method: str = "GET") -> tuple[int, dict[str, Any]]:
+async def request_app(headers: list[tuple[bytes, bytes]], method: str = "GET", path: str = "/api/app", body: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
     """Exercise the real middleware without opening an unauthenticated network service."""
     messages: list[dict[str, Any]] = []
 
     async def receive() -> dict[str, Any]:
-        """Provide the empty application-info request body."""
-        return {"type": "http.request", "body": b"", "more_body": False}
+        """Provide the optional JSON request body."""
+        return {"type": "http.request", "body": json.dumps(body).encode() if body is not None else b"", "more_body": False}
 
     async def send(message: dict[str, Any]) -> None:
         """Capture status and JSON from the ASGI response."""
         messages.append(message)
 
-    scope = {"type": "http", "asgi": {"version": "3.0", "spec_version": "2.4"}, "http_version": "1.1", "method": method, "scheme": "http", "path": "/api/app", "raw_path": b"/api/app", "query_string": b"", "headers": [(b"host", b"127.0.0.1:8123"), *headers], "client": ("127.0.0.1", 1), "server": ("127.0.0.1", 8123)}
+    scope = {"type": "http", "asgi": {"version": "3.0", "spec_version": "2.4"}, "http_version": "1.1", "method": method, "scheme": "http", "path": path, "raw_path": path.encode(), "query_string": b"", "headers": [(b"host", b"127.0.0.1:8123"), (b"content-type", b"application/json"), *headers], "client": ("127.0.0.1", 1), "server": ("127.0.0.1", 8123)}
     await app(scope, receive, send)
     status = next(message["status"] for message in messages if message["type"] == "http.response.start")
     body = b"".join(message.get("body", b"") for message in messages if message["type"] == "http.response.body")
@@ -37,6 +39,31 @@ async def request_app(headers: list[tuple[bytes, bytes]], method: str = "GET") -
 
 class DesktopTests(unittest.TestCase):
     """Keep desktop privileges explicit and Docker input confinement intact."""
+
+    def test_history_routes_validate_names_and_require_matching_confirmation(self) -> None:
+        """Exercise real validation, authentication and permanent removal routes."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            manager = RunManager(Path(directory))
+            with patch.object(manager, "start"):
+                run = manager.create(RunRequest(input_path="counts.csv"))
+            identifier = run["id"]
+            headers = [(b"x-sc-desktop-token", b"a" * 64)]
+            with patch.object(api, "jobs", return_value=manager), patch.dict(os.environ, {"SC_DESKTOP_TOKEN": "a" * 64}):
+                self.assertEqual(asyncio.run(request_app([], "POST", f"/api/runs/{identifier}/rename", {"name": "Blocked"}))[0], 401)
+                for name in ("", "  ", "\x00", "x" * 121, 12):
+                    status, _ = asyncio.run(request_app(headers, "POST", f"/api/runs/{identifier}/rename", {"name": name}))
+                    self.assertEqual(status, 422)
+                status, renamed = asyncio.run(request_app(headers, "POST", f"/api/runs/{identifier}/rename", {"name": "  Donor A  "}))
+                self.assertEqual(status, 200)
+                self.assertEqual(renamed["name"], "Donor A")
+                self.assertEqual(RunManager(Path(directory)).get(identifier)["name"], "Donor A")
+                for body in ({}, {"run_id": identifier, "confirmed": False}, {"run_id": identifier, "confirmed": 1}, {"run_id": identifier, "confirmed": "true"}):
+                    self.assertEqual(asyncio.run(request_app(headers, "POST", f"/api/runs/{identifier}/remove", body))[0], 422)
+                self.assertEqual(asyncio.run(request_app(headers, "POST", f"/api/runs/{identifier}/remove", {"run_id": "b" * 32, "confirmed": True}))[0], 400)
+                self.assertTrue(manager.path(identifier).is_dir())
+                status, removed = asyncio.run(request_app(headers, "POST", f"/api/runs/{identifier}/remove", {"run_id": identifier, "confirmed": True}))
+                self.assertEqual(status, 200)
+                self.assertEqual(removed, {"removed": True, "cleanup_pending": False})
 
     def test_lifespans_stop_both_coordinators_on_failure(self) -> None:
         """An exception inside either service still closes its background work."""

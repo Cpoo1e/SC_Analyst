@@ -118,6 +118,8 @@ Toggle **Console** at the bottom of setup or QC to read timestamped analysis act
 
 Console activity is stored in each run's `activity.sqlite3`, independently of immutable scientific checkpoints. If SQLite cannot record an event, analysis continues and the console flags incomplete history; `activity_error.json` preserves that warning after logging recovers.
 
+Runs save automatically after each completed stage; interrupted stages rerun when resumed. Unsubmitted setup/filter edits are not saved. Use the **…** button beside a history entry or the QC page's run name to rename it or remove it. Removal requires a separate **Permanently remove** confirmation and deletes that run's results, checkpoints and activity. Original dataset files and other revisions are kept. Active runs and runs whose files are used as another run's inputs cannot be removed. If Windows locks a result file, the app reports pending cleanup and retries on restart.
+
 The Docker `runs` volume stores immutable checkpoints, input hashes, package versions, selected rules, measured adaptive facts, executed code, exclusion tables, filtered `.h5ad` counts and HTML/JSON reports. Input files are preserved. Git backs up source and documentation, not datasets, analyses or model weights.
 
 Checkpoint reuse verifies artifact hashes and recorded analysis/Python/app versions. FastAPI is recorded for provenance but does not block reuse when only the web framework changes. A genuine analysis-version mismatch names the changed packages and still requires the original environment or a new run.

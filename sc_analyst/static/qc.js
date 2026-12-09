@@ -57,10 +57,11 @@ function mountHistogram(container, metric, label, minimum = null, maximum = null
 
 function renderRun() {
   QCConsole.selectRun(run);
-  $("run-title").textContent = `${run.request.inputs?.length ? inputLabel(run.request) : run.request.input_path} · run ${run.id.slice(0, 8)}` + (run.parent_id ? ` · revision of ${run.parent_id.slice(0, 8)}` : "");
+  $("run-title").textContent = `${run.name || (run.request.inputs?.length ? inputLabel(run.request) : run.request.input_path)} · run ${run.id.slice(0, 8)}` + (run.parent_id ? ` · revision of ${run.parent_id.slice(0, 8)}` : "");
+  $("manage-current-run").disabled = false;
   $("status").textContent = run.status.replaceAll("_", " ");
   $("status").dataset.status = run.status;
-  $("parent-report").hidden = !run.parent_id;
+  $("parent-report").hidden = !run.parent_id || run.parent_available === false;
   $("parent-report").href = run.parent_id ? `/qc/${run.parent_id}` : "#";
   $("gene-query").disabled = $("gene-search-button").disabled = !run.completed.includes("metrics");
   $("revise-run").href = `/?run=${run.id}`;
@@ -467,6 +468,8 @@ $("advice-form").addEventListener("submit", async (event) => {
   finally { adviceBusy = false; renderRun(); }
 });
 renderThresholdControls();
+document.addEventListener("run-renamed", event => { if (run?.id === event.detail.id) { run.name = event.detail.name; renderRun(); } });
+document.addEventListener("run-actions-error", event => message(event.detail));
 QCReview.initialize();
 refresh();
 setInterval(() => { if (!document.hidden) refresh(); }, 2500);

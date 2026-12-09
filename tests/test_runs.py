@@ -3,17 +3,138 @@
 import tempfile
 import subprocess
 import threading
+import os
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from sc_analyst.contracts import DoubletSettings, RunRequest
 from sc_analyst.runs import RunManager
-from sc_analyst.storage import environment, read_json, seal_checkpoint, write_json
+from sc_analyst.storage import environment, read_json, seal_checkpoint, verify_checkpoint, write_json
 
 
 class RunTests(unittest.TestCase):
     """Protect durable pause state and immutable revision artifacts."""
+
+    def test_rename_persists_without_changing_scientific_state(self) -> None:
+        """Keep identity, request, active status and sealed artifact bytes unchanged."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            manager = RunManager(Path(directory))
+            with patch.object(manager, "start"):
+                original = manager.create(RunRequest(input_path="counts.csv"))
+            run = manager.path(original["id"])
+            (run / "import").mkdir()
+            (run / "import" / "counts.txt").write_text("unchanged", encoding="utf-8")
+            seal_checkpoint(run / "import", "import", environment())
+            checkpoint = (run / "import" / "checkpoint.json").read_bytes()
+            original.update(status="running", stage="metrics", completed=["import"])
+            manager.save(run, original)
+            renamed = manager.rename(original["id"], "  PBMC donor A  ")
+            self.assertEqual(renamed["name"], "PBMC donor A")
+            for key in ("id", "request", "environment", "completed", "status", "stage"):
+                self.assertEqual(renamed[key], original[key])
+            self.assertEqual((run / "import" / "checkpoint.json").read_bytes(), checkpoint)
+            self.assertEqual(read_json(run / "run.json")["name"], "PBMC donor A")
+
+    def test_mismatched_manifest_identity_cannot_target_another_history_entry(self) -> None:
+        """Reject inconsistent identity metadata before exposing destructive actions."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            manager = RunManager(Path(directory))
+            with patch.object(manager, "start"):
+                run = manager.create(RunRequest(input_path="counts.csv"))
+            path = manager.path(run["id"])
+            corrupt = {**run, "id": "b" * 32}
+            write_json(path / "run.json", corrupt)
+            with self.assertRaisesRegex(ValueError, "stored identity"):
+                manager.list_runs()
+            with self.assertRaisesRegex(ValueError, "stored identity"):
+                manager.remove(run["id"])
+            self.assertTrue(path.is_dir())
+
+    def test_removing_parent_preserves_reused_child_checkpoints_and_original_input(self) -> None:
+        """Delete only the selected run, leaving linked revision data and sources intact."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            root = Path(directory)
+            source = root / "counts.csv"
+            source.write_text("cell_id,A\n001,2\n", encoding="utf-8")
+            manager = RunManager(root / "runs")
+            with patch.object(manager, "start"):
+                parent = manager.create(RunRequest(input_path=str(source)))
+                path = manager.path(parent["id"])
+                (path / "import").mkdir()
+                (path / "import" / "result.txt").write_text("raw counts", encoding="utf-8")
+                seal_checkpoint(path / "import", "import", environment())
+                parent["completed"] = ["import"]
+                manager.save(path, parent)
+                child = manager.create(RunRequest(input_path=str(source)), parent["id"])
+            self.assertEqual(manager.remove(parent["id"]), {"removed": True, "cleanup_pending": False})
+            self.assertFalse(path.exists())
+            self.assertEqual([run["id"] for run in manager.list_runs()], [child["id"]])
+            verify_checkpoint(manager.path(child["id"]) / "import")
+            self.assertEqual((manager.path(child["id"]) / "import" / "result.txt").read_text(), "raw counts")
+            self.assertTrue(source.is_file())
+
+    def test_active_runs_and_referenced_input_files_cannot_be_removed(self) -> None:
+        """Block deletion while working or while another run depends on its exports."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            manager = RunManager(Path(directory))
+            with patch.object(manager, "start"):
+                run = manager.create(RunRequest(input_path="source.csv"))
+            path = manager.path(run["id"])
+            for status in ("running", "pause_requested", "cancelling"):
+                run["status"] = status
+                manager.save(path, run)
+                with self.assertRaisesRegex(ValueError, "Pause or stop"):
+                    manager.remove(run["id"])
+            run["status"] = "paused"
+            manager.save(path, run)
+            manager.active = run["id"]
+            with self.assertRaisesRegex(ValueError, "Pause or stop"):
+                manager.remove(run["id"])
+            manager.active = None
+            exported = path / "export.csv"
+            exported.write_text("cell_id,A\n001,2\n", encoding="utf-8")
+            with patch.object(manager, "start"):
+                manager.create(RunRequest(input_path=str(exported.resolve())))
+            with self.assertRaisesRegex(ValueError, "uses files"):
+                manager.remove(run["id"])
+            self.assertTrue(exported.is_file())
+
+    def test_locked_removal_is_hidden_and_cleaned_on_restart(self) -> None:
+        """Retry residual files without exposing partially removed runs in history."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            root = Path(directory)
+            manager = RunManager(root)
+            with patch.object(manager, "start"):
+                run = manager.create(RunRequest(input_path="counts.csv"))
+            with patch("sc_analyst.runs.shutil.rmtree", side_effect=PermissionError("file open")):
+                result = manager.remove(run["id"])
+            self.assertTrue(result["cleanup_pending"])
+            self.assertEqual(manager.list_runs(), [])
+            self.assertTrue((root / (".deleting-" + run["id"])).is_dir())
+            recovered = RunManager(root)
+            self.assertEqual(recovered.list_runs(), [])
+            self.assertEqual(list(root.iterdir()), [])
+
+    def test_removal_refuses_redirected_roots_and_preserves_external_files(self) -> None:
+        """Never recursively delete files through a linked run directory."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            root = Path(directory)
+            manager = RunManager(root / "runs")
+            outside = root / "outside"
+            outside.mkdir()
+            (outside / "run.json").write_text("{}", encoding="utf-8")
+            linked = manager.root / ("a" * 32)
+            try:
+                linked.symlink_to(outside, target_is_directory=True)
+            except OSError:
+                if os.name != "nt":
+                    self.skipTest("Creating directory symlinks is unavailable.")
+                subprocess.run([str(Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe"), "/c", "mklink", "/J", str(linked), str(outside)],
+                               check=True, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+            with self.assertRaisesRegex(ValueError, "Run not found"):
+                manager.remove(linked.name)
+            self.assertTrue((outside / "run.json").is_file())
 
     def test_shutdown_reaps_worker_and_joins_driver_without_holding_lock(self) -> None:
         """Allow the driver to save its final state before shutdown returns."""

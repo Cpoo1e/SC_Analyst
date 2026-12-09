@@ -46,7 +46,7 @@ test("setup rejects obsolete responses and failures for the same run or a cleare
 test("history preserves links on unchanged polls and ignores an obsolete response", async () => {
   const requests = [], list = {children: [], replaceChildren() { this.children = []; }, append(child) { this.children.push(child); }};
   const context = vm.createContext({historyRequest: 0, historyKey: "", selected: "a", api: url => new Promise(resolve => requests.push({url, resolve})), $: () => list,
-    inputLabel: request => request.input_path, document: {createElement: () => ({append() {}})}});
+    inputLabel: request => request.input_path, document: {createElement: () => ({dataset: {}, append() {}, setAttribute() {}, addEventListener() {}})}});
   const source = fs.readFileSync(path.join(__dirname, "../sc_analyst/static/app.js"), "utf8");
   new vm.Script(source.slice(source.indexOf("async function refreshHistory("), source.indexOf("\nfunction renderRun("))).runInContext(context);
   const runs = [{id: "a", parent_id: null, created_at: "2026-11-25", status: "paused", request: {input_path: "counts.csv"}}];

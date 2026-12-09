@@ -99,6 +99,10 @@ New manifests record `qc_engine_version`. Decision JSON records engine, null mod
 
 Checkpoints are atomically published with hashes and exact package versions. Resume verifies them and uses saved settings. Pause finishes a stage; cancel terminates the worker. One scientific job runs at a time. Interrupted work becomes paused after restart.
 
+History is derived from UUID run directories and their atomic `run.json` manifests; there is no duplicate history database. Optional top-level `name` is display metadata, separate from immutable requests and checkpoints. Names are trimmed, printable and limited to 120 characters. Completed stages autosave; unsubmitted UI drafts do not. `static/run-actions.js` provides shared rename/removal dialogs on setup and QC.
+
+Permanent removal requires the exact run ID and `confirmed: true`. The manager lock excludes active jobs and protects other runs referencing the target's files as input/metadata. A validated directory is atomically renamed to `.deleting-<id>` before recursive cleanup; pending removals stay out of history and retry at startup after file-lock failures. Redirected roots/nested symlinks or junctions are not traversed. Original datasets/downloads are outside run removal. Revisions retain their own hard-linked/copied checkpoints; deleting a parent hides its report link while retaining lineage IDs. Names do not rewrite scientific exports.
+
 Compose sets `NUMBA_CACHE_DIR=/tmp/numba-cache` and `MPLCONFIGDIR=/tmp/matplotlib` on the existing writable `/tmp` tmpfs. This lets Scanpy/Numba import and compile as the nonroot user while keeping the application filesystem read-only. Cache state is temporary and is not scientific provenance or a dependency-version change. A failed doublet stage can retry from its saved import/metrics after the containers are recreated with this configuration.
 
 Revisions preserve parents and reuse verified import/metric checkpoints when the complete input list, single input path, metadata path, layer and mitochondrial prefix match. Doublet scores additionally reuse only when grouping and expected rate match; changing threshold or score/remove mode reuses scores. Off omits that stage. Reuse is path/settings-based; replacing input files at the same path requires a fresh run to guarantee reimport. Checkpoint validation requires recorded analysis/Python/app versions to match and verifies artifact hashes. FastAPI is retained as provenance only; its version does not affect reuse. Newly installed packages absent from an old checkpoint do not invalidate it by themselves. Genuine mismatches report recorded/current versions; saved checkpoints are never rewritten to bypass a mismatch.
@@ -166,6 +170,8 @@ The page displays replies as text, never executable HTML. Chat history is kept o
 | GET /api/runs; POST /api/runs | List/create analyses |
 | GET /api/runs/{id} | Status, completed summaries, rules and artifact names |
 | POST /api/runs/{id}/revise | Create an explicit child revision |
+| POST /api/runs/{id}/rename | Set a display name with `{name}` |
+| POST /api/runs/{id}/remove | Permanently remove an inactive run with `{run_id, confirmed: true}` |
 | POST /api/runs/{id}/{pause,resume,cancel} | Run controls |
 | GET /api/runs/{id}/qc | Saved or reconstructed detailed report |
 | GET /api/runs/{id}/qc/table | Literal searches and paginated cells/genes |
@@ -179,6 +185,8 @@ The page displays replies as text, never executable HTML. Chat history is kept o
 Hosts are restricted to localhost, 127.0.0.1 and testserver. Cross-origin mutations are rejected; static assets and browser connections use a same-origin policy. This is a trusted local application, without user accounts or a multi-user permission model. Swagger/ReDoc are disabled.
 
 ## 9. Source map and validation
+
+History update (2026-12-09): 124 Python checks passed, with one opt-in live check skipped; 81 JavaScript/Chrome checks and the packaged Electron workflow passed. Coverage includes persisted names, API confirmation validation, original-input/revision preservation, dependent-input protection, interrupted cleanup and Windows junction confinement. The desktop workflow checks QC/history rename controls, restart persistence, literal name rendering, cancellation and confirmed deletion. Logs/screenshots are under ignored `results/history-review` and `results/desktop-browser`.
 
 Validation/performance follow-up (2026-12-09): [benchmarks/README.md](benchmarks/README.md) records four public matrices, a genotype-labelled capture, 16 passing scenarios, scaling to 100,000 resampled cells and 100 source files, plus real-browser timing. Independent cell metrics and retained raw-count/ID checks passed. Demuxlet-reference AUROC was 0.8785; default-rate threshold precision/recall were 0.6291/0.5278. Labels miss same-donor doublets, and adaptive QC exclusions lack independent quality labels. Matrix density determines memory demand; measured stage peaks ranged up to 4.57 GiB. A profiled many-sample planning bottleneck was fixed by batching threshold activity writes, preserving event content and pagination. Regression suite: 117 Python checks passed, one live check skipped. Broader independent labelled captures, dense-CSV scaling and full Electron process-tree memory remain validation gaps; a signed release is still pending.
 

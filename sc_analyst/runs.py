@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from sc_analyst.contracts import DoubletSettings, INPUT_FIELDS, QC_ENGINE_VERSION, RunRequest, TEMPLATE_VERSION
+from sc_analyst.contracts import DoubletSettings, INPUT_FIELDS, QC_ENGINE_VERSION, RunRequest, RunRename, TEMPLATE_VERSION
 from sc_analyst.activity import record_activity
 from sc_analyst.storage import STAGES, environment, now, read_json, verify_checkpoint, write_json
 
@@ -26,18 +26,41 @@ class RunManager:
         self.process: subprocess.Popen[bytes] | None = None
         self.thread: threading.Thread | None = None
         self.stopping = False
-        for path in self.root.glob("*/run.json"):
-            manifest = read_json(path)
+        for pending in self.root.glob(".deleting-*"):
+            self._purge_removed(pending)
+        for path in self._run_paths():
+            manifest = read_json(path / "run.json")
             if manifest["status"] in {"running", "pause_requested", "cancelling"}:
                 manifest.update(status="paused", stage=None, pause_reason="Application restarted; resume from the last verified checkpoint.")
-                self.save(path.parent, manifest)
+                self.save(path, manifest)
+
+    def _run_paths(self) -> list[Path]:
+        """List real UUID directories, excluding pending removals and redirected paths."""
+        return [path for path in self.root.iterdir() if len(path.name) == 32 and all(character in "0123456789abcdef" for character in path.name)
+                and not path.is_symlink() and not path.is_junction() and (path / "run.json").is_file()]
+
+    def _purge_removed(self, path: Path) -> bool:
+        """Remove only a confined tombstone; retry locked files on the next startup."""
+        identifier = path.name.removeprefix(".deleting-")
+        if path.parent != self.root or not path.name.startswith(".deleting-") or len(identifier) != 32 or any(character not in "0123456789abcdef" for character in identifier):
+            return False
+        try:
+            if path.is_symlink() or path.is_junction() or path.resolve().parent != self.root:
+                return False
+            for directory, directories, files in os.walk(path, followlinks=False):
+                if any((Path(directory) / name).is_symlink() or (Path(directory) / name).is_junction() for name in directories + files):
+                    return False
+            shutil.rmtree(path)
+        except OSError:
+            return False
+        return True
 
     def path(self, run_id: str) -> Path:
         """Resolve only application-created run identifiers."""
         if len(run_id) != 32 or any(character not in "0123456789abcdef" for character in run_id):
             raise ValueError("Invalid run identifier.")
         path = self.root / run_id
-        if not (path / "run.json").is_file():
+        if path.is_symlink() or path.is_junction() or path.resolve().parent != self.root or not (path / "run.json").is_file():
             raise ValueError("Run not found.")
         return path
 
@@ -57,12 +80,58 @@ class RunManager:
     def get(self, run_id: str) -> dict[str, Any]:
         """Read a consistent run snapshot."""
         with self.lock:
-            return read_json(self.path(run_id) / "run.json")
+            manifest = read_json(self.path(run_id) / "run.json")
+            if manifest.get("id") != run_id:
+                raise ValueError("Run metadata does not match its stored identity. Restore the run record before changing it.")
+            return manifest
 
     def list_runs(self) -> list[dict[str, Any]]:
         """List saved runs newest first without exposing large result tables."""
         with self.lock:
-            return sorted((read_json(path) for path in self.root.glob("*/run.json")), key=lambda item: item["created_at"], reverse=True)
+            return sorted((self.get(path.name) for path in self._run_paths()), key=lambda item: item["created_at"], reverse=True)
+
+    def rename(self, run_id: str, name: str) -> dict[str, Any]:
+        """Atomically rename the latest manifest while preserving checkpoints and progress."""
+        name = RunRename(name=name).name
+        with self.lock:
+            path = self.path(run_id)
+            manifest = self.get(run_id)
+            manifest["name"] = name
+            self.save(path, manifest)
+            return manifest
+
+    def remove(self, run_id: str) -> dict[str, bool]:
+        """Detach an inactive run atomically, then delete only its own stored files."""
+        with self.lock:
+            path = self.path(run_id)
+            manifest = self.get(run_id)
+            if self.active == run_id or manifest["status"] in {"running", "pause_requested", "cancelling"}:
+                raise ValueError("Pause or stop this run before removing it.")
+            for other in self.list_runs():
+                if other["id"] == run_id:
+                    continue
+                request = other["request"]
+                for source in request.get("inputs") or [request]:
+                    for field in ("input_path", "metadata_path"):
+                        value = source.get(field)
+                        if not value:
+                            continue
+                        selected = Path(value)
+                        if not selected.is_absolute():
+                            relative = str(value).replace("\\", "/")
+                            data_root = Path(os.environ.get("SC_DATA_ROOT", "data")).resolve()
+                            public = relative == "public" or relative.startswith("public/")
+                            selected = (Path(os.environ.get("SC_DOWNLOAD_ROOT", str(data_root / "public"))) / relative[7:]) if public else data_root / relative
+                        if selected.resolve().is_relative_to(path):
+                            raise ValueError("Another run uses files from this run as inputs. Keep this run or remove the dependent run first.")
+            pending = self.root / (".deleting-" + run_id)
+            if pending.exists() or pending.is_symlink() or pending.is_junction() or pending.resolve().parent != self.root:
+                raise ValueError("This run has an unfinished removal. Restart the app before trying again.")
+            try:
+                path.rename(pending)
+            except OSError as error:
+                raise ValueError("Run files are currently in use. Wait for pending inspections to finish and try again.") from error
+            return {"removed": True, "cleanup_pending": not self._purge_removed(pending)}
 
     def create(self, request: RunRequest, parent_id: str | None = None) -> dict[str, Any]:
         """Create a revision, reusing compatible immutable import and metric artifacts."""

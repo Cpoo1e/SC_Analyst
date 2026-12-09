@@ -111,7 +111,7 @@ const QCReview = (() => {
 
   function updateRun(run) {
     currentRun = run;
-    const name = run.request.inputs?.length ? inputLabel(run.request) : run.request.input_path.replaceAll("\\", "/").split("/").filter(Boolean).at(-1) || "Local analysis";
+    const name = run.name || (run.request.inputs?.length ? inputLabel(run.request) : run.request.input_path.replaceAll("\\", "/").split("/").filter(Boolean).at(-1) || "Local analysis");
     $("dataset-name").textContent = $("sidebar-dataset").textContent = $("sidebar-project-name").textContent = name;
     $("sidebar-run").textContent = `Run ${run.id.slice(0, 8)}${run.parent_id ? " · revision" : ""}`;
     $("resume").hidden = !["paused", "failed"].includes(run.status);
