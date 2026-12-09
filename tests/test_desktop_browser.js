@@ -92,9 +92,16 @@ test("packaged Windows app runs QC privately and preserves history after reopeni
     await evaluate("if (document.documentElement.dataset.theme !== 'dark') document.querySelector('#theme-toggle').click()");
     assert.match(await evaluate("document.querySelector('#input-location-hint').textContent"), /on your computer/);
     assert.deepEqual(await evaluate("api('/api/datasets/downloads')"), []);
-    await evaluate(`document.querySelector('#input-path').value = ${JSON.stringify(matrix)}; document.querySelector('#min_counts-mode').value='value'; document.querySelector('#min_counts-mode').dispatchEvent(new Event('change')); document.querySelector('#min_counts').value='5'; document.querySelector('#pause-metrics').checked=false; document.querySelector('#pause-preview').checked=false; document.querySelector('#run-button').click()`);
+    await evaluate(`document.querySelector('#input-path').value = ${JSON.stringify(matrix)}; document.querySelector('#input-path').dispatchEvent(new Event('input')); document.querySelector('#setup-next').click(); document.querySelector('#shared-qc-filters').open=true; document.querySelector('#min_counts-mode').value='value'; document.querySelector('#min_counts-mode').dispatchEvent(new Event('change')); document.querySelector('#min_counts').value='5'; document.querySelector('#pause-metrics').checked=false; document.querySelector('#pause-preview').checked=false; document.querySelector('#setup-next').click()`);
+    assert.match(await evaluate("document.querySelector('#review-rules').textContent"), /Minimum counts.*5/);
+    assert.equal(await evaluate("document.querySelector('#workspace').hidden"), true);
+    const reviewImage = await call("Page.captureScreenshot", {format: "png"});
+    fs.writeFileSync(path.join(output, "setup-review-dark.png"), Buffer.from(reviewImage.data, "base64"));
+    await evaluate("document.querySelector('#run-button').click()");
     await waitFor("currentRun?.status === 'completed' || currentRun?.status === 'failed'");
     assert.equal(await evaluate("currentRun.status"), "completed", await evaluate("JSON.stringify(currentRun)"));
+    assert.equal(await evaluate("document.querySelector('#setup-card').hidden"), true);
+    assert.equal(await evaluate("document.querySelector('#report-entry').hidden"), false);
     runId = await evaluate("currentRun.id");
     await call("Page.navigate", {url: origin + "/qc/" + runId});
     await waitFor("document.querySelectorAll('#stats strong').length === 3");

@@ -51,7 +51,7 @@ async function refreshHistory() {
     const row = document.createElement("div"); row.className = "history-row";
     const link = document.createElement("a");
     link.className = "history-item" + (run.id === selected ? " active" : "");
-    link.href = `/qc/${run.id}`;
+    link.href = run.completed?.includes("metrics") ? `/qc/${run.id}` : `/?run=${run.id}`;
     const title = document.createElement("span");
     title.textContent = run.name || inputLabel(run.request) + (run.parent_id ? " · revision" : "");
     link.title = run.request.inputs?.length ? run.request.inputs.map(input => input.sample_id).join(", ") : run.request.input_path;
@@ -95,9 +95,14 @@ function renderRun(run) {
     $("progress-detail").textContent = "These filters leave no cells or genes. Create a revision before exporting.";
   }
   $("cancel").disabled = !["running", "pause_requested"].includes(run.status);
+  $("resume").hidden = !["paused", "failed"].includes(run.status);
+  $("pause").hidden = !["running", "pause_requested"].includes(run.status);
+  $("cancel").hidden = !["running", "pause_requested"].includes(run.status);
   $("run-button").disabled = ["running", "pause_requested", "cancelling"].includes(run.status) || submitting;
-  $("qc-link").href = `/qc/${run.id}`;
-  $("qc-summary").textContent = noFilters ? "No filtering bounds are active. Open the QC report to review the reasons or revise the analysis." : run.preview ? `${number(run.preview.cells_retained)} / ${number(run.preview.cells_before)} cells and ${number(run.preview.genes_retained)} / ${number(run.preview.genes_before)} genes retained. Explore decisions, exclusions and before/after diagnostics.` : run.metrics ? `${number(run.metrics.n_cells)} cells · ${number(run.metrics.n_genes)} genes. Open the report to inspect metrics and continue from the checkpoint.` : "The report is available now; diagnostics appear as each stage completes.";
+  $("report-entry").hidden = !run.completed.includes("metrics");
+  $("qc-link").href = run.completed.includes("metrics") ? `/qc/${run.id}` : "/";
+  $("qc-summary").textContent = noFilters ? "No filtering bounds are active. Open the QC report to review the reasons or revise the analysis." : run.preview ? `${number(run.preview.cells_retained)} / ${number(run.preview.cells_before)} cells and ${number(run.preview.genes_retained)} / ${number(run.preview.genes_before)} genes retained. Explore decisions, exclusions and before/after diagnostics.` : run.metrics ? `${number(run.metrics.n_cells)} cells · ${number(run.metrics.n_genes)} genes. Inspect the metrics before choosing or changing filters.` : "QC metrics are not ready yet.";
+  SetupFlow.updateRun(run);
 }
 
 async function loadRun(id, populate = false) {
@@ -112,6 +117,7 @@ async function loadRun(id, populate = false) {
     history.replaceState(null, "", `/?run=${id}`);
   }
   renderRun(run);
+  if (populate && ["running", "pause_requested", "cancelling"].includes(run.status)) SetupFlow.started(run);
   await refreshHistory();
 }
 
@@ -146,12 +152,15 @@ $("setup").addEventListener("keydown", event => {
 $("setup").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (submitting) return;
+  if (!SetupFlow.ready()) { SetupFlow.next(); return; }
+  if (!SetupFlow.validate()) return;
   submitting = true;
   $("run-button").disabled = true;
   try {
     message();
     const run = await api(selected ? `/api/runs/${selected}/revise` : "/api/runs", requestFromForm());
     await loadRun(run.id, true);
+    SetupFlow.started(currentRun);
   } catch (error) { message(error.message); }
   finally { submitting = false; $("run-button").disabled = currentRun ? ["running", "pause_requested", "cancelling"].includes(currentRun.status) : false; }
 });
@@ -166,7 +175,7 @@ $("new-run").addEventListener("click", () => {
   QCConsole.selectRun(null);
   history.replaceState(null, "", "/");
   $("setup-heading").textContent = $("workspace-context").textContent = "New analysis";
-  $("setup-description").textContent = "Start with a count matrix. Review every step.";
+  $("setup-description").textContent = "Choose your data, set your options, then review and start.";
   $("setup").reset();
   SampleInputs.fill({});
   $("legacy-settings-note").hidden = true;
@@ -177,16 +186,18 @@ $("new-run").addEventListener("click", () => {
   $("run-id").textContent = "";
   $("run-button").textContent = "Start QC";
   $("run-button").disabled = false;
+  SetupFlow.reset();
   message();
   refreshHistory().catch((error) => message(error.message));
 });
 $("browse").addEventListener("click", () => browse("", $("input-path")).catch((error) => message(error.message)));
-$("choose-local-data").addEventListener("click", () => { $("sample-exceptions").open = $("sample-metadata-options").open = true; $("browse").click(); });
+$("choose-local-data").addEventListener("click", () => { $("browse").click(); });
 $("browse-metadata").addEventListener("click", () => browse("", $("metadata-path")).catch((error) => message(error.message)));
 $("close-browser").addEventListener("click", () => $("file-dialog").close());
 $("browser-up").addEventListener("click", () => browse(browsing.split("/").slice(0, -1).join("/")).catch((error) => message(error.message)));
 $("use-folder").addEventListener("click", () => { const target = browseTarget || $("input-path"); target.value = browsing || "."; target.dispatchEvent(new Event("input", {bubbles: true})); $("file-dialog").close(); });
 renderThresholdControls();
+SetupFlow.initialize();
 document.addEventListener("run-renamed", event => {
   if (currentRun?.id === event.detail.id) { currentRun.name = event.detail.name; renderRun(currentRun); }
   refreshHistory().then(() => document.querySelector(`[data-run-id="${event.detail.id}"]`)?.focus()).catch(error => message(error.message));

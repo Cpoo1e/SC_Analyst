@@ -46,12 +46,13 @@ test("setup rejects obsolete responses and failures for the same run or a cleare
 test("history preserves links on unchanged polls and ignores an obsolete response", async () => {
   const requests = [], list = {children: [], replaceChildren() { this.children = []; }, append(child) { this.children.push(child); }};
   const context = vm.createContext({historyRequest: 0, historyKey: "", selected: "a", api: url => new Promise(resolve => requests.push({url, resolve})), $: () => list,
-    inputLabel: request => request.input_path, document: {createElement: () => ({dataset: {}, append() {}, setAttribute() {}, addEventListener() {}})}});
+    inputLabel: request => request.input_path, document: {createElement: () => ({dataset: {}, children: [], append(...items) { this.children.push(...items); }, setAttribute() {}, addEventListener() {}})}});
   const source = fs.readFileSync(path.join(__dirname, "../sc_analyst/static/app.js"), "utf8");
   new vm.Script(source.slice(source.indexOf("async function refreshHistory("), source.indexOf("\nfunction renderRun("))).runInContext(context);
   const runs = [{id: "a", parent_id: null, created_at: "2026-11-25", status: "paused", request: {input_path: "counts.csv"}}];
   const first = context.refreshHistory(); requests[0].resolve(runs); await first;
   const link = list.children[0];
+  assert.equal(link.children[0].href, "/?run=a");
   const same = context.refreshHistory(); requests[1].resolve(runs); await same;
   assert.equal(list.children[0], link);
   assert.equal(requests[0].url, "/api/runs?summary=true");
@@ -59,4 +60,6 @@ test("history preserves links on unchanged polls and ignores an obsolete respons
   requests[3].resolve(runs); await fresh;
   requests[2].resolve([]); await old;
   assert.equal(list.children[0], link);
+  const ready = context.refreshHistory(); requests[4].resolve([{...runs[0], completed: ["import", "metrics"]}]); await ready;
+  assert.equal(list.children[0].children[0].href, "/qc/a");
 });

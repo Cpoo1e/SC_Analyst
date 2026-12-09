@@ -41,10 +41,12 @@ const SampleInputs = (() => {
     el("sample-input-count").textContent = entries.some(entry => entry.input_path) ? `${chosen.length} of ${entries.length} selected` : "Choose a matrix to start";
     el("sample-select-all").checked = chosen.length === entries.length && entries.length > 0;
     el("sample-select-all").indeterminate = chosen.length > 0 && chosen.length < entries.length;
-    el("sample-edit-select").replaceChildren();
-    for (const entry of chosen) el("sample-edit-select").add(new Option(entry.input_path ? entry.sample_id : "New matrix", entry.key));
-    el("sample-edit-select").value = active || "";
-    el("sample-edit-select").disabled = !chosen.length;
+    for (const id of ["sample-edit-select", "input-sample-select"]) {
+      el(id).replaceChildren();
+      for (const entry of chosen) el(id).add(new Option(entry.input_path ? entry.sample_id : "New matrix", entry.key));
+      el(id).value = active || "";
+      el(id).disabled = !chosen.length;
+    }
   }
 
   function renderEditor() {
@@ -52,7 +54,7 @@ const SampleInputs = (() => {
     const preserve = Boolean(entry?.preserve && chosen.length === 1);
     el("sample-editor").disabled = !entry || !entry.selected;
     el("sample-editor-empty").hidden = chosen.length > 0;
-    el("sample-editor-fields").hidden = chosen.length === 0;
+    el("sample-editor-fields").hidden = chosen.length === 0 || !entry?.input_path && entries.length <= 1;
     el("preserve-labels-option").hidden = chosen.length !== 1 || !entry?.input_path;
     el("preserve-sample-labels").checked = preserve;
     el("assigned-sample-fields").hidden = preserve;
@@ -63,7 +65,7 @@ const SampleInputs = (() => {
       el("sample-metadata-options").open = false;
     }
     el("sample-exception-controls").disabled = preserve || !entry?.input_path;
-    el("sample-override-note").textContent = !entry?.input_path ? "Choose count data in File, sample & metadata below to begin." : preserve ? "This matrix keeps its existing sample labels. Use shared filters above, or edit individual sample exceptions after QC metrics. To assign one sample ID here, change the label option in File, sample & metadata." : "Choose a metric and click Add to override the shared QC rule for this sample.";
+    el("sample-override-note").textContent = !entry?.input_path ? "Choose count data in the Data step to begin." : preserve ? "This matrix keeps its existing sample labels. Use shared filters, or edit individual sample exceptions in the report after QC metrics. To assign a sample ID now, change the label option in Data → File, sample & metadata." : "Choose a metric and click Add to override the shared QC rule for this sample.";
     for (const [field, id] of Object.entries(fields)) el(id).value = entry?.[field] || "";
     const draft = entry?.draft || {rule: rules[0], mode: "value", value: ""};
     el("sample-exception-rule").value = draft.rule;
@@ -138,7 +140,7 @@ const SampleInputs = (() => {
     el("choose-local-data").hidden = !empty;
     el("sample-inputs").classList.toggle("sample-inputs-empty", empty);
     for (const id of ["sample-list-tools", "sample-input-list", "sample-editor-heading"]) el(id).hidden = empty;
-    el("sample-inputs").hidden = source === "public" && !entries.some(entry => entry.input_path);
+    el("sample-inputs").hidden = empty || source === "public" && !entries.some(entry => entry.input_path);
   }
 
   function add(items) {
@@ -201,7 +203,7 @@ const SampleInputs = (() => {
     if (field === "sample_id") el("sample-capture").value = entries.find(entry => entry.key === active)?.capture_id || "";
     if (field === "input_path") {
       render();
-      if (!hadPath && el(id).value && !event.inputType) el("sample-exceptions").open = el("sample-metadata-options").open = false;
+      if (!hadPath && el(id).value && !event.inputType) el("sample-metadata-options").open = false;
     } else { renderList(); renderExceptions(); }
   });
   el("preserve-sample-labels").addEventListener("change", () => {
@@ -213,10 +215,10 @@ const SampleInputs = (() => {
     }
     saveEditor(); render();
   });
-  el("sample-edit-select").addEventListener("change", () => { saveEditor(); active = el("sample-edit-select").value; renderEditor(); });
+  for (const id of ["sample-edit-select", "input-sample-select"]) el(id).addEventListener("change", () => { saveEditor(); active = el(id).value; renderList(); renderEditor(); if (id === "input-sample-select") el("sample-metadata-options").open = true; });
   el("sample-input-search").addEventListener("input", renderList);
   el("sample-select-all").addEventListener("change", () => { saveEditor(); for (const entry of entries) entry.selected = el("sample-select-all").checked; render(); });
-  el("add-sample-input").addEventListener("click", () => { saveEditor(); const entry = {key: String(++serial), selected: true, preserve: !entries.some(entry => entry.input_path), sample_id: "sample_" + serial, capture_id: "sample_" + serial, input_path: "", metadata_path: "", counts_layer: "", donor: "", condition: "", overrides: {}}; entries.push(entry); if (!entry.preserve && el("doublet-batch")?.value === "sample") el("doublet-batch").value = "capture"; active = entry.key; render(); el("sample-exceptions").open = el("sample-metadata-options").open = true; el("input-path").focus(); });
+  el("add-sample-input").addEventListener("click", () => { saveEditor(); const entry = {key: String(++serial), selected: true, preserve: !entries.some(entry => entry.input_path), sample_id: "sample_" + serial, capture_id: "sample_" + serial, input_path: "", metadata_path: "", counts_layer: "", donor: "", condition: "", overrides: {}}; entries.push(entry); if (!entry.preserve && el("doublet-batch")?.value === "sample") el("doublet-batch").value = "capture"; active = entry.key; render(); el("sample-metadata-options").open = true; el("input-path").focus(); });
   el("remove-sample-input").addEventListener("click", () => {
     const entry = entries.find(item => item.key === active);
     if (entry) for (const rule of Object.keys(entry.overrides)) removeException(entry.sample_id, entry.overrides, rule);
@@ -234,7 +236,7 @@ const SampleInputs = (() => {
   el("sample-exception-mode").addEventListener("change", () => { saveEditor(); updateDraftControls(); });
   el("sample-exception-value").addEventListener("input", saveEditor);
   el("sample-exception-draft").addEventListener("submit", event => { event.preventDefault(); addException(); });
-  for (const id of Object.values(fields)) el(id).addEventListener("invalid", () => { el("sample-exceptions").open = el("sample-metadata-options").open = true; });
+  for (const id of Object.values(fields)) el(id).addEventListener("invalid", () => { el("sample-metadata-options").open = true; });
   fill({});
   return {add, fill, settings};
 })();

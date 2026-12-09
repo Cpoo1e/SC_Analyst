@@ -113,6 +113,8 @@ Exports preserve input `qc_*` metrics and include recalculated `qc_final_*` metr
 
 ## 6. UI and legacy compatibility
 
+`static/setup-flow.js` manages the three-step Data/QC options/Review & run form. File/metadata and exception sample selectors share one editor state in `inputs.js`. Forward navigation validates earlier steps; final submission validates the whole form and reveals invalid collapsed fields. Draft exception controls retain their separate form. The review summarizes the exact request; navigation preserves drafts. Starting hides setup in favour of progress; inactive runs can reopen it for revision. Report links, including history destinations, require a completed metrics checkpoint. This is presentation/validation only; QC calculations and defaults are unchanged.
+
 Setup at `/` starts blank; recent-analysis links open `/qc/<run-id>` directly. `/?run=<run-id>` opens input settings for a revision. The QC sidebar contains Overview, Cell QC, Gene QC, Samples and Methods & export. Hashes and original section links remain supported. System fonts, neutral light/dark surfaces, readable spacing and restrained semantic colours are shared across setup and results.
 
 `static/navigation.js` controls the shared shell. Desktop collapse persists as `sc_analyst_sidebar`; mobile navigation uses an overlay, inert background, focus containment and Escape/close controls. Collapsed icons retain accessible names. Theme controls live in the sidebar; the main header holds dataset context, run status and export. Old `sc_analyst_run` auto-restore is no longer read or written; explicit revision URLs preserve navigation intent.
@@ -185,6 +187,8 @@ The page displays replies as text, never executable HTML. Chat history is kept o
 Hosts are restricted to localhost, 127.0.0.1 and testserver. Cross-origin mutations are rejected; static assets and browser connections use a same-origin policy. This is a trusted local application, without user accounts or a multi-user permission model. Swagger/ReDoc are disabled.
 
 ## 9. Source map and validation
+
+Setup redesign (2026-12-09): 82 JavaScript unit checks, the public-loader Chrome regression, real multi-sample QC/revision regression and packaged Electron QC/export/history workflow passed. Coverage includes step navigation, incomplete inputs, hidden required thresholds, preserved sample edits, review summaries and metrics-gated report links. Light/dark/mobile screenshots and logs are under ignored `results/dataset-tests`, `results/desktop-browser` and `results/setup-redesign`. Scientific/backend code and dependencies were unchanged.
 
 History update (2026-12-09): 124 Python checks passed, with one opt-in live check skipped; 81 JavaScript/Chrome checks and the packaged Electron workflow passed. Coverage includes persisted names, API confirmation validation, original-input/revision preservation, dependent-input protection, interrupted cleanup and Windows junction confinement. The desktop workflow checks QC/history rename controls, restart persistence, literal name rendering, cancellation and confirmed deletion. Logs/screenshots are under ignored `results/history-review` and `results/desktop-browser`.
 

@@ -57,8 +57,8 @@ test("multiple samples retain shared rules and exceptions across real QC revisio
     await set("max_counts-mode", "adaptive"); await set("mad-scope", "pooled"); await set("mad-transform", "identity"); await set("mad-multiplier", "1");
     assert.deepEqual(await evaluate("requestFromForm().inputs.map(input=>input.sample_id)"), ["A", "B"]);
     await capture("multi-import");
-    await click("run-button");
-    await waitFor("document.querySelector('#qc-link') && !document.querySelector('#workspace').hidden");
+    await click("setup-next"); await click("setup-next"); await click("run-button");
+    await waitFor("document.querySelector('#report-entry') && !document.querySelector('#report-entry').hidden");
     await click("qc-link");
     await waitFor("document.querySelectorAll('#stats strong').length === 3 && document.querySelector('#stats strong').textContent === '10'");
     assert.equal(await evaluate("document.querySelector('#sample-select').value"), "");

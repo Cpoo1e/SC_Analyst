@@ -18,7 +18,7 @@ function sampleEditor() {
   const context = vm.createContext({QCConsole: {recordSetup: message => messages.push(message)}, document: {getElementById: get, createElement: element, dispatchEvent() {}}, Option: class { constructor(text, value) { this.text = text; this.value = value; } }, Event: class { constructor(type) { this.type = type; } }, structuredClone, qcFields: {min_genes: "Minimum genes", max_genes: "Maximum genes", min_counts: "Minimum counts", max_counts: "Maximum counts", max_pct_mt: "Maximum mitochondrial %", min_cells_per_gene: "Gene prevalence"}});
   new vm.Script(fs.readFileSync(path.join(__dirname, "../sc_analyst/static/inputs.js"), "utf8")).runInContext(context);
   const inputs = vm.runInContext("SampleInputs", context);
-  const set = (id, value) => { get(id).value = value; get(id).dispatchEvent({type: ["sample-exception-rule", "sample-exception-mode", "sample-edit-select"].includes(id) ? "change" : "input"}); };
+  const set = (id, value) => { get(id).value = value; get(id).dispatchEvent({type: ["sample-exception-rule", "sample-exception-mode", "sample-edit-select", "input-sample-select"].includes(id) ? "change" : "input"}); };
   const commit = () => get("sample-exception-draft").dispatchEvent({type: "submit", preventDefault() {}});
   const add = (rule, mode, value = "") => { set("sample-exception-rule", rule); set("sample-exception-mode", mode); set("sample-exception-value", value); commit(); };
   const plain = value => JSON.parse(JSON.stringify(value));
@@ -45,6 +45,19 @@ test("switching the single sample editor preserves independent metadata and exce
   const settings = plain(inputs.settings());
   assert.deepEqual(settings.sample_overrides, {A: {max_pct_mt: 18}, B: {min_genes: null}});
   assert.equal(settings.inputs[1].donor, "donor_B");
+});
+
+test("Data and QC sample selectors share edits without losing sample metadata", () => {
+  const {inputs, get, set, plain} = sampleEditor();
+  inputs.add([{sample_id: "A", input_path: "A.csv"}, {sample_id: "B", input_path: "B.csv"}]);
+  set("metadata-path", "A-labels.csv");
+  set("input-sample-select", get("input-sample-select").children[1].value);
+  assert.equal(get("sample-edit-select").value, get("input-sample-select").value);
+  assert.equal(get("sample-metadata-options").open, true);
+  set("sample-donor", "donor_B");
+  set("sample-edit-select", get("sample-edit-select").children[0].value);
+  assert.equal(get("metadata-path").value, "A-labels.csv");
+  assert.equal(plain(inputs.settings()).inputs[1].donor, "donor_B");
 });
 
 test("deselecting and reselecting samples keeps their edits without sending inactive exceptions", () => {
@@ -96,11 +109,11 @@ test("added exceptions can be replaced and removed without duplicate active rule
 
 test("exception drafts have a separate form so incomplete drafts cannot block starting QC", () => {
   const html = fs.readFileSync(path.join(__dirname, "../sc_analyst/static/index.html"), "utf8");
-  assert.match(html, /id="shared-qc-filters"[^>]* open/);
+  assert.doesNotMatch(html, /id="shared-qc-filters"[^>]*\bopen\b/);
   assert.doesNotMatch(html, /id="sample-exceptions"[^>]*\bopen\b/);
   assert.ok(html.indexOf('id="shared-qc-filters"') < html.indexOf('id="sample-exceptions"'));
   assert.ok(html.indexOf('id="exception-review"') < html.indexOf('id="run-button"'));
-  assert.match(html, /id="exception-review"[^>]*>[\s\S]*?<\/details>\s*<div class="actions form-actions">/);
+  assert.ok(html.indexOf('id="setup-review"') < html.indexOf('id="exception-review"'));
   assert.match(html, /id="sample-exception-value"[^>]*form="sample-exception-draft"/);
   assert.match(html, /<form id="sample-exception-draft"><\/form>/);
 });
@@ -181,7 +194,7 @@ test("choosing a local matrix closes setup details again after the path is suppl
   get("sample-exceptions").open = get("sample-metadata-options").open = true;
   set("input-path", "counts.csv");
   assert.equal(inputs.settings().input_path, "counts.csv");
-  assert.equal(get("sample-exceptions").open, false);
+  assert.equal(get("sample-exceptions").open, true);
   assert.equal(get("sample-metadata-options").open, false);
 });
 

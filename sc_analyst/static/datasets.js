@@ -195,7 +195,7 @@ function renderDatasetTransfer(state) {
       if (study?.organism && !$("context-species").value) $("context-species").value = study.organism.slice(0, 120);
       $("dataset-status").textContent = `${selected.size} sample${selected.size === 1 ? "" : "s"} added. Review the sample settings and shared filters, then start QC.`;
       picker.hidden = true; reopen.hidden = false;
-      $("sample-inputs").scrollIntoView({block: "start"}); $("shared-qc-filters").querySelector("summary").focus({preventScroll: true});
+        $("sample-inputs").scrollIntoView({block: "start"}); $("setup-next").focus({preventScroll: true});
     });
     picker.append(list);
     if (state.candidates.some(item => item.format === "Table candidate")) picker.append(datasetNode("p", "Text tables need review: bulk selection leaves them unticked.", "hint"));

@@ -27,7 +27,7 @@ function render(file, run, values = {}) {
   const context = vm.createContext({run, currentRun: null, submitting: false, settingsLoaded: false, revising: false, adviceBusy: false,
     stages: {import: "Import", metrics: "Metrics", plan: "Plan", preview: "Preview", export: "Export"},
     $: (id) => fields[id] ||= element(), number: (value) => String(value ?? ""),
-    report: null, QCConsole: {selectRun() {}}, QCWorkspace: {update() {}}, QCReview: {updateRun() {}}, updateRecordControls() {}, fillThresholdSettings() {}, document: {createElement: element}});
+    report: null, SetupFlow: {updateRun() {}}, QCConsole: {selectRun() {}}, QCWorkspace: {update() {}}, QCReview: {updateRun() {}}, updateRecordControls() {}, fillThresholdSettings() {}, document: {createElement: element}});
   new vm.Script(source.slice(start, end), {filename}).runInContext(context);
   context.renderRun(run);
   return fields;
@@ -38,6 +38,20 @@ test("setup warns that continuing a no-filter saved policy retains every input",
   assert.equal(fields.resume.textContent, "Continue without filtering");
   assert.match(fields["progress-detail"].textContent, /Every input cell and gene is retained/);
   assert.match(fields["qc-summary"].textContent, /No filtering bounds are active/);
+});
+
+test("setup offers a QC report only after the metrics checkpoint completes", () => {
+  const run = savedRun();
+  run.completed = ["import"];
+  run.stage = "metrics";
+  run.status = "running";
+  let fields = render("app.js", run);
+  assert.equal(fields["report-entry"].hidden, true);
+  assert.equal(fields["qc-link"].href, "/");
+  run.completed.push("metrics");
+  fields = render("app.js", run);
+  assert.equal(fields["report-entry"].hidden, false);
+  assert.equal(fields["qc-link"].href, `/qc/${run.id}`);
 });
 
 test("QC review clearly labels an older all-null policy without new metadata", () => {
