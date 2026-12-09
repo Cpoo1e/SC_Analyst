@@ -56,7 +56,7 @@ const SetupFlow = (() => {
     el("review-mitochondrial").textContent = request.mt_prefix ? `Gene symbol prefix ${request.mt_prefix} · case insensitive` : "No prefix · mitochondrial matching disabled";
     const pauses = [request.pause_after_metrics && "after metrics", request.pause_after_preview && "before export"].filter(Boolean);
     el("review-pauses").textContent = pauses.length ? "Pause " + pauses.join(" and ") : "Automatic review pauses off; warnings and doublet scoring can still pause the run";
-    el("review-next").textContent = request.pause_after_metrics ? "Next: import raw counts and calculate QC metrics, then pause. Inspect distributions in the QC report before deciding which cells or genes to remove." : "Next: run with these settings. Review warnings and filter effects before using the exported counts.";
+    el("review-next").textContent = request.pause_after_metrics ? "Next: import raw counts and calculate QC metrics, then pause. Continue from run progress to build QC rules. The report opens once those rules are built." : "Next: run with these settings. The report opens after QC rules are built; review warnings and filter effects before using exported counts.";
   }
 
   function go(index) {

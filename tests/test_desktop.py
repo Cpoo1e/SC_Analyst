@@ -40,6 +40,19 @@ async def request_app(headers: list[tuple[bytes, bytes]], method: str = "GET", p
 class DesktopTests(unittest.TestCase):
     """Keep desktop privileges explicit and Docker input confinement intact."""
 
+    def test_qc_report_page_waits_for_the_completed_rules_checkpoint(self) -> None:
+        """Redirect unfinished report URLs without treating a running plan as complete."""
+        identifier = "a" * 32
+        for completed, stage in (([], "import"), (["import", "metrics"], "plan")):
+            with self.subTest(completed=completed), patch.object(api, "jobs", return_value=Mock(get=Mock(return_value={"completed": completed, "stage": stage}))):
+                response = api.qc_page(identifier)
+                self.assertEqual(response.status_code, 303)
+                self.assertEqual(response.headers["location"], f"/?run={identifier}")
+        with patch.object(api, "jobs", return_value=Mock(get=Mock(return_value={"completed": ["import", "metrics", "plan"]}))):
+            response = api.qc_page(identifier)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(Path(response.path), api.STATIC / "qc.html")
+
     def test_history_routes_validate_names_and_require_matching_confirmation(self) -> None:
         """Exercise real validation, authentication and permanent removal routes."""
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:

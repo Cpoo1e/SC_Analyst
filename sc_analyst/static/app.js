@@ -51,7 +51,7 @@ async function refreshHistory() {
     const row = document.createElement("div"); row.className = "history-row";
     const link = document.createElement("a");
     link.className = "history-item" + (run.id === selected ? " active" : "");
-    link.href = run.completed?.includes("metrics") ? `/qc/${run.id}` : `/?run=${run.id}`;
+    link.href = run.completed?.includes("plan") ? `/qc/${run.id}` : `/?run=${run.id}`;
     const title = document.createElement("span");
     title.textContent = run.name || inputLabel(run.request) + (run.parent_id ? " · revision" : "");
     link.title = run.request.inputs?.length ? run.request.inputs.map(input => input.sample_id).join(", ") : run.request.input_path;
@@ -84,6 +84,10 @@ function renderRun(run) {
   const noFilters = run.request.doublets?.mode !== "remove" && run.resolved_thresholds && run.resolved_thresholds.min_cells === null && Object.values(run.resolved_thresholds.samples).every((bounds) => Object.values(bounds).every((value) => value === null));
   $("progress-detail").textContent = run.error || (noFilters && ["paused", "completed"].includes(run.status) ? "No QC filters will be applied. Every input cell and gene is retained. Create a revision to replan; continuing uses the unchanged saved policy." : run.pause_reason || (run.status === "pause_requested" ? "Pause requested; finishing the current stage before checkpointing." : run.status === "completed" ? "QC complete. Filtered counts and reports are ready to download." : run.stage ? `${stages[run.stage]}${elapsed}. No runtime limit is imposed.` : run.status));
   $("resume").textContent = run.status === "failed" ? "Retry from checkpoint" : noFilters ? "Continue without filtering" : "Resume saved settings";
+  if (run.status === "paused" && run.completed.includes("metrics") && !run.completed.includes("plan")) {
+    $("resume").textContent = run.request.doublets?.mode && run.request.doublets.mode !== "off" && !run.completed.includes("doublets") ? "Continue to doublet scoring" : "Build QC rules";
+    $("progress-detail").textContent += " The QC report becomes available after Build QC rules completes.";
+  }
   $("pause").disabled = run.status !== "running";
   const needsRevision = !run.qc_engine_version && !run.completed.includes("plan");
   $("legacy-settings-note").hidden = Boolean(run.qc_engine_version);
@@ -99,8 +103,8 @@ function renderRun(run) {
   $("pause").hidden = !["running", "pause_requested"].includes(run.status);
   $("cancel").hidden = !["running", "pause_requested"].includes(run.status);
   $("run-button").disabled = ["running", "pause_requested", "cancelling"].includes(run.status) || submitting;
-  $("report-entry").hidden = !run.completed.includes("metrics");
-  $("qc-link").href = run.completed.includes("metrics") ? `/qc/${run.id}` : "/";
+  $("report-entry").hidden = !run.completed.includes("plan");
+  $("qc-link").href = run.completed.includes("plan") ? `/qc/${run.id}` : "/";
   $("qc-summary").textContent = noFilters ? "No filtering bounds are active. Open the QC report to review the reasons or revise the analysis." : run.preview ? `${number(run.preview.cells_retained)} / ${number(run.preview.cells_before)} cells and ${number(run.preview.genes_retained)} / ${number(run.preview.genes_before)} genes retained. Explore decisions, exclusions and before/after diagnostics.` : run.metrics ? `${number(run.metrics.n_cells)} cells · ${number(run.metrics.n_genes)} genes. Inspect the metrics before choosing or changing filters.` : "QC metrics are not ready yet.";
   SetupFlow.updateRun(run);
 }
@@ -117,7 +121,7 @@ async function loadRun(id, populate = false) {
     history.replaceState(null, "", `/?run=${id}`);
   }
   renderRun(run);
-  if (populate && ["running", "pause_requested", "cancelling"].includes(run.status)) SetupFlow.started(run);
+  if (populate && (!run.completed.includes("plan") || ["running", "pause_requested", "cancelling"].includes(run.status))) SetupFlow.started(run);
   await refreshHistory();
 }
 
@@ -165,7 +169,7 @@ $("setup").addEventListener("submit", async (event) => {
   finally { submitting = false; $("run-button").disabled = currentRun ? ["running", "pause_requested", "cancelling"].includes(currentRun.status) : false; }
 });
 for (const action of ["pause", "resume", "cancel"]) $(action).addEventListener("click", async () => {
-  try { message(); await api(`/api/runs/${selected}/${action}`, {}); await loadRun(selected); }
+  try { message(); await api(`/api/runs/${selected}/${action}`, {}); await loadRun(selected); SetupFlow.started(currentRun); }
   catch (error) { message(error.message); }
 });
 $("new-run").addEventListener("click", () => {

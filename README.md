@@ -29,7 +29,7 @@ Ollama is optional, under the `assistant` Compose profile. If upgrading from the
 
 ## QC workflow
 
-New analysis has three steps: **Data → QC options → Review & run**. Add/select matrices and optional metadata in Data; configure shared filters, sample exceptions, doublets and review pauses in QC options; check the summary before starting. Back/Continue preserves edits. Filters start Off so you can inspect metrics first. Run progress replaces setup after starting, and **Open QC report** appears only after metrics are saved. **Edit settings** on an inactive run returns to setup and creates a separate revision when submitted.
+New analysis has three steps: **Data → QC options → Review & run**. Add/select matrices and optional metadata in Data; configure shared filters, sample exceptions, doublets and review pauses in QC options; check the summary before starting. Back/Continue preserves edits. Filters start Off so you can inspect metrics first. Run progress replaces setup after starting, and **Open QC report** appears only after **Build QC rules** finishes. Earlier report URLs return to run progress. **Edit settings** on an inactive run returns to setup and creates a separate revision when submitted.
 
 **Added exceptions** is available in QC options, final review and the report's **Edit filters** drawer. Lists show rules across all samples: **Edit** opens the sample/rule and **X** restores its shared rule. In setup, click **Add** to commit a replacement; embedded sample exceptions are edited in the report after metrics. Report changes stay in the draft until **Apply filters** creates a revision; **Reset draft** restores the saved exceptions.
 
@@ -48,7 +48,7 @@ Optional metadata needs unique `cell_id` rows and a `sample` column matching the
 The QC **Viewing** selector switches between a sample and **All samples (combined)**. Combined distributions use every cell, not averages of sample summaries. **Edit filters → Shared rules & doublets** sets defaults. Choose a **View / exception sample** to select **Inherit**, **Off**, **Value** or **Adaptive MAD within this sample** for each cell rule. Exceptions take precedence; **Inherit global rules** clears them. Applying creates a revision. Samples lists source matrices, supplied metadata, retention and resolved thresholds, with links to inspect/edit each sample. Gene prevalence remains shared across all retained cells.
 
 1. Start with metrics only, or select filtering rules. All rules initially start **Off**.
-2. Inspect the dedicated **QC report** after the default metrics pause.
+2. At the default metrics pause, choose **Build QC rules** (or continue through optional doublet scoring first), then open the **QC report** when the build finishes.
 3. Set rules directly on that page and choose **Preview these filters in a revision**. The parent remains unchanged; compatible counts and metrics are reused.
 4. Review exclusions, per-sample retention and before/after diagnostics.
 5. Continue to export retained raw counts, reports and provenance.

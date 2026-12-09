@@ -58,6 +58,9 @@ test("multiple samples retain shared rules and exceptions across real QC revisio
     assert.deepEqual(await evaluate("requestFromForm().inputs.map(input=>input.sample_id)"), ["A", "B"]);
     await capture("multi-import");
     await click("setup-next"); await click("setup-next"); await click("run-button");
+    await waitFor("currentRun?.status === 'paused' && currentRun.completed.includes('metrics')");
+    assert.equal(await evaluate("document.querySelector('#report-entry').hidden"), true);
+    await click("resume");
     await waitFor("document.querySelector('#report-entry') && !document.querySelector('#report-entry').hidden");
     await click("qc-link");
     await waitFor("document.querySelectorAll('#stats strong').length === 3 && document.querySelector('#stats strong').textContent === '10'");
@@ -86,6 +89,8 @@ test("multiple samples retain shared rules and exceptions across real QC revisio
     await waitFor("document.querySelector('#draft-retention strong').textContent.replace(/\\s+/g,' ').includes('5 / 5') && !document.querySelector('#drawer-apply').disabled");
     const parent = await evaluate("location.pathname");
     await click("drawer-apply");
+    await waitFor("location.pathname === '/' && document.querySelector('#report-entry') && !document.querySelector('#report-entry').hidden");
+    await click("qc-link");
     await waitFor(`location.pathname !== ${JSON.stringify(parent)} && document.querySelectorAll('#stats strong').length === 3 && document.querySelectorAll('#stats strong')[1].textContent === '9'`);
     assert.equal(revisions[0].mad_scope, "per_sample");
     assert.deepEqual(revisions[0].sample_overrides, {B: {max_counts: 100}});
@@ -109,6 +114,8 @@ test("multiple samples retain shared rules and exceptions across real QC revisio
     await waitFor("document.querySelector('#draft-retention strong').textContent.replace(/\\s+/g,' ').includes('9 / 10') && !document.querySelector('#drawer-apply').disabled");
     const previous = await evaluate("location.pathname");
     await click("drawer-apply");
+    await waitFor("location.pathname === '/' && document.querySelector('#report-entry') && !document.querySelector('#report-entry').hidden");
+    await click("qc-link");
     await waitFor(`location.pathname !== ${JSON.stringify(previous)} && document.querySelectorAll('#stats strong').length === 3 && document.querySelectorAll('#stats strong')[1].textContent === '9'`);
     assert.equal(revisions[1].mad_scope, "pooled");
     assert.deepEqual(revisions[1].sample_overrides, {B: {max_counts: "adaptive"}});

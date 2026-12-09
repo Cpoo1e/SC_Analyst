@@ -60,6 +60,8 @@ test("history preserves links on unchanged polls and ignores an obsolete respons
   requests[3].resolve(runs); await fresh;
   requests[2].resolve([]); await old;
   assert.equal(list.children[0], link);
-  const ready = context.refreshHistory(); requests[4].resolve([{...runs[0], completed: ["import", "metrics"]}]); await ready;
+  const metrics = context.refreshHistory(); requests[4].resolve([{...runs[0], completed: ["import", "metrics"]}]); await metrics;
+  assert.equal(list.children[0].children[0].href, "/?run=a");
+  const ready = context.refreshHistory(); requests[5].resolve([{...runs[0], completed: ["import", "metrics", "plan"]}]); await ready;
   assert.equal(list.children[0].children[0].href, "/qc/a");
 });

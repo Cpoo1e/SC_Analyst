@@ -40,8 +40,9 @@ test("setup warns that continuing a no-filter saved policy retains every input",
   assert.match(fields["qc-summary"].textContent, /No filtering bounds are active/);
 });
 
-test("setup offers a QC report only after the metrics checkpoint completes", () => {
+test("setup offers a QC report only after the QC rules checkpoint completes", () => {
   const run = savedRun();
+  run.qc_engine_version = "qc_rules_v1";
   run.completed = ["import"];
   run.stage = "metrics";
   run.status = "running";
@@ -49,6 +50,14 @@ test("setup offers a QC report only after the metrics checkpoint completes", () 
   assert.equal(fields["report-entry"].hidden, true);
   assert.equal(fields["qc-link"].href, "/");
   run.completed.push("metrics");
+  run.stage = "plan";
+  fields = render("app.js", run);
+  assert.equal(fields["report-entry"].hidden, true);
+  run.status = "paused";
+  fields = render("app.js", run);
+  assert.equal(fields.resume.textContent, "Build QC rules");
+  assert.match(fields["progress-detail"].textContent, /report becomes available after Build QC rules/);
+  run.completed.push("plan");
   fields = render("app.js", run);
   assert.equal(fields["report-entry"].hidden, false);
   assert.equal(fields["qc-link"].href, `/qc/${run.id}`);

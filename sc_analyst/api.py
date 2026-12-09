@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 import pandas as pd
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -379,9 +379,10 @@ def index() -> FileResponse:
 
 
 @app.get("/qc/{run_id}")
-def qc_page(run_id: str) -> FileResponse:
-    """Open a dedicated, directly addressable QC report for a saved run."""
-    jobs().path(run_id)
+def qc_page(run_id: str) -> Response:
+    """Open completed QC rules or return unfinished runs to their progress page."""
+    if "plan" not in jobs().get(run_id)["completed"]:
+        return RedirectResponse(f"/?run={run_id}", status_code=303)
     return FileResponse(STATIC / "qc.html")
 
 

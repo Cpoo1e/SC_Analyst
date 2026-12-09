@@ -426,7 +426,7 @@ $("qc-settings").addEventListener("submit", async (event) => {
   try {
     message();
     const revision = await api(`/api/runs/${runId}/revise`, {...run.request, model: null, ...thresholdSettings(), ...QCWorkspace.settings(), pause_after_metrics: false, pause_after_preview: true});
-    location.assign(`/qc/${revision.id}`);
+    location.assign(`/?run=${revision.id}`);
   } catch (error) { message(error.message); }
   finally { revising = false; renderRun(); }
 });
