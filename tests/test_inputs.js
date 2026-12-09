@@ -102,9 +102,32 @@ test("added exceptions can be replaced and removed without duplicate active rule
   add("max_pct_mt", "value", "18"); add("max_pct_mt", "value", "12");
   assert.deepEqual(plain(inputs.settings()).sample_overrides, {A: {max_pct_mt: 12}});
   assert.equal(get("all-sample-exceptions").children.length, 1);
-  const remove = get("all-sample-exceptions").children[0].children[1];
+  const remove = get("all-sample-exceptions").children[0].children[1].children[1];
   remove.dispatchEvent({type: "click"});
   assert.deepEqual(plain(inputs.settings()).sample_overrides, {});
+});
+
+test("QC options and review share exceptions and Edit requires Add to commit a replacement", () => {
+  const {inputs, get, set, plain, add, commit} = sampleEditor();
+  inputs.add([{sample_id: "A", input_path: "A.csv"}, {sample_id: "B", input_path: "B.csv"}]);
+  add("max_pct_mt", "value", "18");
+  set("sample-edit-select", get("sample-edit-select").children[1].value);
+  add("min_genes", "off");
+  assert.equal(get("qc-option-exception-review").hidden, false);
+  assert.equal(get("qc-option-exceptions").children.length, 2);
+  get("qc-option-exceptions").children[0].children[1].children[0].dispatchEvent({type: "click"});
+  assert.equal(get("sample-exception-rule").value, "max_pct_mt");
+  assert.equal(get("sample-exception-value").value, "18");
+  assert.equal(get("sample-exceptions").open, true);
+  set("sample-exception-value", "12");
+  assert.equal(plain(inputs.settings()).sample_overrides.A.max_pct_mt, 18);
+  commit();
+  assert.equal(plain(inputs.settings()).sample_overrides.A.max_pct_mt, 12);
+  assert.match(get("qc-option-exceptions").children[0].children[0].children[1].textContent, /12%/);
+  assert.match(get("all-sample-exceptions").children[0].children[0].children[1].textContent, /12%/);
+  get("qc-option-exceptions").children[1].children[1].children[1].dispatchEvent({type: "click"});
+  assert.deepEqual(plain(inputs.settings()).sample_overrides, {A: {max_pct_mt: 12}});
+  assert.equal(get("exception-review-count").textContent, "1 active");
 });
 
 test("exception drafts have a separate form so incomplete drafts cannot block starting QC", () => {
@@ -128,9 +151,9 @@ test("review lists every sample and X removes another sample's exception without
   assert.equal(rows.length, 2);
   assert.equal(rows[0].children[0].children[0].textContent, "A");
   assert.equal(rows[1].children[0].children[0].textContent, "B");
-  assert.equal(rows[0].children[1].textContent, "×");
-  assert.match(rows[0].children[1].attributes["aria-label"], /Remove .* for A/);
-  rows[0].children[1].dispatchEvent({type: "click"});
+  assert.equal(rows[0].children[1].children[1].textContent, "×");
+  assert.match(rows[0].children[1].children[1].attributes["aria-label"], /Remove .* for A/);
+  rows[0].children[1].children[1].dispatchEvent({type: "click"});
   assert.deepEqual(plain(inputs.settings()).sample_overrides, {B: {min_genes: null}});
   assert.match(messages.at(-1), /Removed exception for A.*18%/);
   assert.equal(get("exception-review-count").textContent, "1 active");
@@ -145,7 +168,7 @@ test("review marks deselected samples as inactive while preserving and allowing 
   assert.match(row.children[0].children[0].textContent, /A.*Not selected/);
   assert.equal(get("exception-review-count").textContent, "0 active · 1 not selected");
   assert.deepEqual(plain(inputs.settings()).sample_overrides, {});
-  row.children[1].dispatchEvent({type: "click"});
+  row.children[1].children[1].dispatchEvent({type: "click"});
   const reselect = get("sample-input-list").children[0].children[0]; reselect.checked = true; reselect.dispatchEvent({type: "change"});
   assert.deepEqual(plain(inputs.settings()).sample_overrides, {});
 });
@@ -172,7 +195,7 @@ test("saved annotated-matrix exceptions appear in review and can be removed with
   inputs.fill({input_path: "annotated.h5ad", sample_overrides: {sample_1: {max_pct_mt: 12}, donor_B: {min_genes: null}}});
   assert.equal(messages.length, 0);
   assert.equal(get("all-sample-exceptions").children.length, 2);
-  get("all-sample-exceptions").children[0].children[1].dispatchEvent({type: "click"});
+  get("all-sample-exceptions").children[0].children[1].children[1].dispatchEvent({type: "click"});
   assert.deepEqual(plain(inputs.settings()).sample_overrides, {donor_B: {min_genes: null}});
   get("preserve-sample-labels").checked = false;
   get("preserve-sample-labels").dispatchEvent({type: "change"});
@@ -183,7 +206,7 @@ test("saved annotated-matrix exceptions appear in review and can be removed with
 test("removing a saved source exception cannot restore it when switching to embedded labels", () => {
   const {inputs, get, plain} = sampleEditor();
   inputs.fill({inputs: [{sample_id: "A", capture_id: "A", input_path: "A.h5ad"}], sample_overrides: {A: {max_pct_mt: 12}}});
-  get("all-sample-exceptions").children[0].children[1].dispatchEvent({type: "click"});
+  get("all-sample-exceptions").children[0].children[1].children[1].dispatchEvent({type: "click"});
   get("preserve-sample-labels").checked = true;
   get("preserve-sample-labels").dispatchEvent({type: "change"});
   assert.deepEqual(plain(inputs.settings()).sample_overrides, {});

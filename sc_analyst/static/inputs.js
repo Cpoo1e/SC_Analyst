@@ -96,25 +96,41 @@ const SampleInputs = (() => {
   }
 
   function renderExceptions() {
-    const entry = entries.find(item => item.key === active), list = el("all-sample-exceptions");
+    const entry = entries.find(item => item.key === active);
     const chosen = entries.filter(item => item.selected), preserve = chosen.length === 1 && chosen[0].preserve;
     const groups = preserve ? Object.entries(legacyOverrides).map(([sample, overrides]) => ({sample, overrides, selected: true})) : entries.map(item => ({sample: item.sample_id, overrides: item.overrides, selected: item.selected}));
-    list.replaceChildren();
-    let count = 0, applied = 0;
-    for (const {sample, overrides, selected} of groups) for (const [rule, value] of Object.entries(overrides)) {
-      count++; if (selected) applied++;
-      const row = document.createElement("li"), text = document.createElement("span"), title = document.createElement("strong"), detail = document.createElement("small");
-      title.textContent = sample + (selected ? "" : " · Not selected");
-      detail.textContent = describeException(rule, value);
-      text.append(title, detail); row.append(text);
-      const remove = document.createElement("button"); remove.type = "button"; remove.className = "icon-button"; remove.textContent = "×";
-      remove.setAttribute("aria-label", `Remove ${qcFields[rule]} exception for ${sample}`);
-      remove.title = `Remove exception for ${sample}`;
-      remove.addEventListener("click", () => { removeException(sample, overrides, rule); renderExceptions(); renderList(); }); row.append(remove);
-      list.append(row);
+    for (const [listId, countId] of [["all-sample-exceptions", "exception-review-count"], ["qc-option-exceptions", "qc-option-exception-count"]]) {
+      const list = el(listId); list.replaceChildren();
+      let count = 0, applied = 0;
+      for (const {sample, overrides, selected} of groups) for (const [rule, value] of Object.entries(overrides)) {
+        count++; if (selected) applied++;
+        const row = document.createElement("li"), text = document.createElement("span"), title = document.createElement("strong"), detail = document.createElement("small");
+        title.textContent = sample + (selected ? "" : " · Not selected");
+        detail.textContent = describeException(rule, value);
+        text.append(title, detail); row.append(text);
+        const actions = document.createElement("span"); actions.className = "exception-actions";
+        const edit = document.createElement("button"); edit.type = "button"; edit.className = "text-button"; edit.textContent = "Edit";
+        edit.disabled = preserve || !selected;
+        edit.title = preserve ? "Edit embedded sample exceptions in the QC report after metrics." : !selected ? "Select this sample in Data to edit its exceptions." : "Edit this exception";
+        edit.setAttribute("aria-label", `Edit ${qcFields[rule]} exception for ${sample}`);
+        edit.addEventListener("click", () => {
+          saveEditor();
+          const target = entries.find(item => item.sample_id === sample);
+          active = target.key;
+          target.draft = {rule, mode: value === null ? "off" : value === "adaptive" ? "adaptive" : "value", value: typeof value === "number" ? String(value) : ""};
+          render(); el("setup-step-1").dispatchEvent(new Event("click")); el("sample-exceptions").open = true;
+          el("sample-exception-mode").focus();
+        });
+        const remove = document.createElement("button"); remove.type = "button"; remove.className = "icon-button"; remove.textContent = "×";
+        remove.setAttribute("aria-label", `Remove ${qcFields[rule]} exception for ${sample}`);
+        remove.title = `Remove exception for ${sample}`;
+        remove.addEventListener("click", () => { removeException(sample, overrides, rule); renderExceptions(); renderList(); }); actions.append(edit, remove); row.append(actions);
+        list.append(row);
+      }
+      if (!list.children.length) { const empty = document.createElement("li"); empty.className = "hint"; empty.textContent = "No exceptions added. Shared QC rules apply."; list.append(empty); }
+      el(countId).textContent = count ? `${applied} active${applied < count ? ` · ${count - applied} not selected` : ""}` : "None";
+      el("qc-option-exception-review").hidden = count === 0;
     }
-    if (!list.children.length) { const empty = document.createElement("li"); empty.className = "hint"; empty.textContent = "No exceptions added. Shared QC rules apply."; list.append(empty); }
-    el("exception-review-count").textContent = count ? `${applied} active${applied < count ? ` · ${count - applied} not selected` : ""}` : "None";
     el("reset-sample-exceptions").hidden = preserve || !entry || !Object.keys(entry.overrides).length;
   }
 

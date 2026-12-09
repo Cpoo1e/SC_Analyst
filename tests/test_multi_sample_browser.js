@@ -99,6 +99,10 @@ test("multiple samples retain shared rules and exceptions across real QC revisio
     await capture("samples-light");
     await evaluate("document.querySelector('[data-sample-qc=\"B\"][data-edit-rules]').click()");
     await waitFor("document.querySelector('#filter-dialog').open && document.querySelector('#ws-mode-max_counts').value === 'value'");
+    assert.match(await evaluate("document.querySelector('#qc-added-exceptions').textContent"), /B.*Maximum counts.*100/s);
+    await set("ws-sample", "");
+    await evaluate("document.querySelector('#qc-added-exceptions button.text-button').click()");
+    await waitFor("document.querySelector('#ws-sample').value === 'B' && document.querySelector('#ws-mode-max_counts').value === 'value'");
     await set("ws-mode-max_counts", "adaptive"); await set("mad-scope", "pooled");
     await waitFor("document.querySelector('#ws-bound-max_counts').value === '80'");
     await set("ws-sample", "");
@@ -116,13 +120,14 @@ test("multiple samples retain shared rules and exceptions across real QC revisio
     await capture("samples-mobile");
     await evaluate("document.querySelector('[data-sample-qc=\"B\"][data-edit-rules]').click()");
     await waitFor("document.querySelector('#filter-dialog').open && document.querySelector('#ws-mode-max_counts').value === 'adaptive'");
-    await set("ws-mode-max_counts", "inherit");
+    await evaluate("document.querySelector('#qc-added-exceptions button.icon-button').click()");
     await waitFor("document.querySelector('#ws-bound-max_counts').value === '27'");
     await set("ws-sample", "");
     await waitFor("document.querySelector('#draft-retention strong').textContent.replace(/\\s+/g,' ').includes('6 / 10')");
     assert.equal(await evaluate("document.querySelector('#sample-select').value"), "");
     await click("close-filters"); await click("ws-reset-draft");
     await waitFor("document.querySelector('#draft-retention strong').textContent.replace(/\\s+/g,' ').includes('9 / 10')");
+    assert.match(await evaluate("document.querySelector('#qc-added-exceptions').textContent"), /B.*MAD within this sample/s);
     assert.equal(revisions.length, 2);
     assert.deepEqual(errors, []);
   } finally {

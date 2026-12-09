@@ -130,6 +130,10 @@ test("public dataset search, download, matrix selection and cancellation work in
     assert.equal(await evaluate("document.querySelector('#sample-exceptions').open"), true);
     assert.equal(await evaluate("document.querySelector('#sample-metadata-options').open"), false);
     assert.equal(await evaluate("document.querySelector('#exception-review').open"), false);
+    assert.equal(await evaluate("document.querySelectorAll('#qc-option-exceptions li').length"), 2);
+    await evaluate("document.querySelector('#qc-option-exceptions button.text-button').click()");
+    assert.equal(await evaluate("document.querySelector('#sample-exception-rule').value"), "max_pct_mt");
+    assert.equal(await evaluate("document.querySelector('#sample-exception-value').value"), "18");
     await evaluate("document.querySelector('#setup-next').click()");
     assert.equal(await evaluate("document.querySelector('#setup-review').hidden"), false);
     assert.match(await evaluate("document.querySelector('#review-input').textContent"), /2 selected sample matrices/);
@@ -144,7 +148,7 @@ test("public dataset search, download, matrix selection and cancellation work in
     assert.deepEqual(await evaluate("requestFromForm().sample_overrides"), {PBMC: {max_pct_mt: 18}, PBMC_2: {max_counts: "adaptive"}});
     await evaluate("document.querySelector('#exception-review').scrollIntoView({block:'center',behavior:'instant'})");
     await capture("exceptions-review-light");
-    await evaluate("document.querySelector('#all-sample-exceptions button').click()");
+    await evaluate("document.querySelector('#all-sample-exceptions button.icon-button').click()");
     assert.deepEqual(await evaluate("requestFromForm().sample_overrides"), {PBMC_2: {max_counts: "adaptive"}});
     assert.match(await evaluate("document.querySelector('#console-setup-events li:last-child').textContent"), /Removed exception for PBMC/);
     await evaluate("document.querySelector('#setup-back').click(); document.querySelector('#sample-edit-select').selectedIndex=0; document.querySelector('#sample-edit-select').dispatchEvent(new Event('change')); document.querySelector('#add-sample-exception').click(); document.querySelector('#setup-step-0').click()");

@@ -25,6 +25,7 @@ const QCWorkspace = (() => {
   }
 
   function schedule(resetView = false) {
+    renderExceptions();
     if (!run?.completed.includes("metrics")) return;
     if (resetView) viewport = null;
     version++;
@@ -99,6 +100,7 @@ const QCWorkspace = (() => {
     if (!data.legend.length) el("ws-legend").textContent = `${el("ws-color").value === "gene" ? "Raw counts per cell" : "Doublet score"}: ${number(data.color_range[0])} (pale) → ${number(data.color_range[1])} (blue). Grey: unassessed.`;
     el("ws-draft-note").textContent = `${dirty ? "Unsaved threshold changes. " : ""}Sample overrides: ${Object.keys(overrides).join(", ") || "none"}. Apply creates a revision and pauses before export.`;
     syncBounds();
+    renderExceptions();
     draw();
   }
 
@@ -117,6 +119,40 @@ const QCWorkspace = (() => {
     if (rule) for (const id of ["selection-inspector", "cell-workspace", "removals"]) el(id).open = true;
     el("rule-only").checked = onlyRule;
     schedule();
+  }
+
+  function renderExceptions() {
+    const list = el("qc-added-exceptions");
+    list.replaceChildren();
+    let count = 0;
+    for (const [sample, rules] of Object.entries(overrides)) for (const [rule, value] of Object.entries(rules)) {
+      count++;
+      const row = document.createElement("li"), text = document.createElement("span"), title = document.createElement("strong"), detail = document.createElement("small");
+      title.textContent = sample;
+      detail.textContent = `${ruleLabels[rule] || rule}: ` + (value === null ? "Off for this sample" : value === "adaptive" ? "MAD within this sample" : `${rule.startsWith("min_") ? "≥" : "≤"} ${number(value)}${rule === "max_pct_mt" ? "%" : ""}`);
+      text.append(title, detail);
+      const actions = document.createElement("span"); actions.className = "exception-actions";
+      const edit = document.createElement("button"); edit.type = "button"; edit.className = "text-button"; edit.textContent = "Edit";
+      edit.disabled = !data || !ruleLabels[rule] || ![...el("ws-sample").options].some(option => option.value === sample);
+      edit.setAttribute("aria-label", `Edit ${ruleLabels[rule] || rule} exception for ${sample}`);
+      edit.addEventListener("click", () => {
+        if (el("ws-sample").value !== sample) { el("ws-sample").value = sample; el("ws-sample").dispatchEvent(new Event("change")); }
+        syncBounds();
+        const field = el("ws-mode-" + rule);
+        field.closest("details").open = true; field.focus(); field.scrollIntoView({block: "center"});
+      });
+      const remove = document.createElement("button"); remove.type = "button"; remove.className = "icon-button"; remove.textContent = "×";
+      remove.setAttribute("aria-label", `Remove ${ruleLabels[rule] || rule} exception for ${sample}`);
+      remove.title = "Restore the shared rule";
+      remove.addEventListener("click", () => {
+        delete overrides[sample][rule];
+        if (!Object.keys(overrides[sample]).length) delete overrides[sample];
+        dirty = true; schedule();
+      });
+      actions.append(edit, remove); row.append(text, actions); list.append(row);
+    }
+    el("qc-exception-count").textContent = String(count);
+    if (!count) { const empty = document.createElement("li"); empty.className = "hint"; empty.textContent = "No sample exceptions. Shared QC rules apply."; list.append(empty); }
   }
 
   function syncBounds() {
@@ -452,7 +488,7 @@ const QCWorkspace = (() => {
     if (first) overrides = structuredClone(run.request.sample_overrides || {});
     el("ws-apply").disabled = loading || !valid || !data || ["running", "pause_requested", "cancelling"].includes(run.status);
     el("drawer-apply").disabled = el("ws-apply").disabled || !dirty;
-    if (!report) return;
+    if (!report) { if (first) renderExceptions(); return; }
     metricAvailability = report.metric_availability || {};
     checkpoint = run.completed.join("|");
     const previous = el("ws-sample").value;

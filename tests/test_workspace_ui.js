@@ -105,3 +105,55 @@ test("an empty selection has no defined failure percentage", () => {
   assert.equal(tables[0].rows[0].at(-1), "0 (—)");
   assert.doesNotMatch(JSON.stringify(tables), /NaN|Infinity/);
 });
+
+function workspaceExceptions() {
+  const source = fs.readFileSync(path.join(__dirname, "../sc_analyst/static/workspace.js"), "utf8");
+  const fields = {}, scheduled = [];
+  function element() {
+    return {children: [], events: {}, attributes: {}, value: "", append(...items) { this.children.push(...items); },
+      replaceChildren(...items) { this.children = items; }, addEventListener(type, handler) { this.events[type] = handler; },
+      dispatchEvent(event) { this.events[event.type]?.(event); }, setAttribute(name, value) { this.attributes[name] = value; },
+      closest() { return fields.details ||= {}; }, focus() { this.focused = true; }, scrollIntoView() {}};
+  }
+  const get = id => fields[id] ||= element();
+  get("ws-sample").options = [{value: ""}, {value: "A"}, {value: "B"}];
+  const saved = {A: {max_pct_mt: 12, max_counts: "adaptive"}, B: {min_genes: null}};
+  const context = vm.createContext({overrides: structuredClone(saved), data: {}, dirty: false, number: String,
+    ruleLabels: {max_pct_mt: "Maximum mitochondrial %", max_counts: "Maximum counts", min_genes: "Minimum genes"},
+    el: get, document: {createElement: element}, Event: class { constructor(type) { this.type = type; } }, syncBounds() {},
+    schedule() { scheduled.push(JSON.parse(JSON.stringify(context.overrides))); context.renderExceptions(); }});
+  const start = source.indexOf("  function renderExceptions()");
+  const end = source.indexOf("\n  function syncBounds", start);
+  new vm.Script(source.slice(start, end)).runInContext(context);
+  context.renderExceptions();
+  return {fields, get, context, saved, scheduled};
+}
+
+test("the report lists every saved exception and Edit selects its sample and rule", () => {
+  const {get, context} = workspaceExceptions();
+  const rows = get("qc-added-exceptions").children;
+  assert.equal(rows.length, 3);
+  assert.equal(get("qc-exception-count").textContent, "3");
+  assert.match(rows[0].children[0].children[1].textContent, /≤ 12%/);
+  assert.match(rows[1].children[0].children[1].textContent, /MAD within this sample/);
+  assert.match(rows[2].children[0].children[1].textContent, /Off for this sample/);
+  rows[2].children[1].children[0].events.click();
+  assert.equal(get("ws-sample").value, "B");
+  assert.equal(get("ws-mode-min_genes").focused, true);
+  assert.equal(get("details").open, true);
+  assert.equal(context.dirty, false);
+});
+
+test("removing report exceptions updates only the draft and clears empty sample groups", () => {
+  const {get, context, saved, scheduled} = workspaceExceptions();
+  get("qc-added-exceptions").children[0].children[1].children[1].events.click();
+  assert.deepEqual(scheduled.at(-1), {A: {max_counts: "adaptive"}, B: {min_genes: null}});
+  assert.equal(context.dirty, true);
+  get("qc-added-exceptions").children[0].children[1].children[1].events.click();
+  assert.deepEqual(scheduled.at(-1), {B: {min_genes: null}});
+  get("qc-added-exceptions").children[0].children[1].children[1].events.click();
+  assert.deepEqual(scheduled.at(-1), {});
+  assert.equal(get("qc-exception-count").textContent, "0");
+  assert.match(get("qc-added-exceptions").children[0].textContent, /Shared QC rules apply/);
+  assert.equal(saved.A.max_pct_mt, 12);
+});

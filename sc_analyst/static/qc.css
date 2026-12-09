@@ -142,6 +142,10 @@
 .settings-drawer .fields,.settings-drawer #ws-bounds { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .settings-drawer #ws-bounds label { font-size:11px; }
 .settings-drawer .sample-filter-editor { border-bottom:1px solid var(--border); padding-bottom:18px; }
+.settings-drawer .exception-review { margin-top:20px; }
+.exception-actions { display:flex; align-items:center; gap:12px; flex-shrink:0; }
+.added-exceptions .exception-actions { flex:none; min-width:auto; }
+.settings-drawer .added-exceptions,#qc-option-exceptions { max-height:280px; overflow-y:auto; }
 .settings-drawer .thresholds { grid-template-columns:1fr; }
 .settings-drawer .hint { font-size:11px; }
 .drawer-footer { border-top:1px solid var(--border); padding-top:18px; margin-top:24px; }
