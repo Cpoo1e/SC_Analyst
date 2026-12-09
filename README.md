@@ -130,6 +130,8 @@ There is no artificial cell-count cap or runtime limit. Import/filtering and opt
 
 ## Validation
 
+Review (2026-12-09): 114 Python checks passed (one live check skipped), 80 JavaScript unit checks, two Chrome regressions and the packaged desktop workflow passed. Sparse import validation and atomic-save cleanup were tightened; adaptive planning now groups cells once. See [handover.md](handover.md#9-source-map-and-validation) for current project status and remaining work.
+
 Desktop review (2026-11-25): **110 Python checks passed** (one live repository check skipped), **80 JavaScript unit checks**, **two Chrome regressions** and **one packaged Electron workflow** passed. The review tightened shutdown and local-service requests, reduced history polling/rendering, removed duplicate gene readers and streamlined sample-aware preview masks. QC defaults and raw-count behaviour are unchanged.
 
 Use the [10x PBMC3K filtered matrix](https://cf.10xgenomics.com/samples/cell/pbmc3k/pbmc3k_filtered_gene_bc_matrices.tar.gz) from the [10x dataset page](https://www.10xgenomics.com/datasets/3-k-pbm-cs-from-a-healthy-donor-1-standard-1-1-0). Extract it under `data` and select its `hg19` folder. It contains already cell-called barcodes.

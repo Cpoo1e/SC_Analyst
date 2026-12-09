@@ -13,6 +13,15 @@ from sc_analyst.storage import read_json, seal_checkpoint, verify_checkpoint, wr
 class CheckpointCompatibilityTests(unittest.TestCase):
     """Allow FastAPI changes while preserving scientific and artifact integrity checks."""
 
+    def test_failed_json_write_preserves_original_and_removes_temporary_file(self) -> None:
+        """A failed atomic save must leave neither corrupt state nor partial files."""
+        target = self.root / "state.json"
+        write_json(target, {"original": True})
+        with self.assertRaises(ValueError):
+            write_json(target, {"invalid": float("nan")})
+        self.assertEqual(read_json(target), {"original": True})
+        self.assertEqual(list(self.root.glob("state.json.*.tmp")), [])
+
     def setUp(self) -> None:
         """Seal a repository-local fixture with the versions from an earlier run."""
         temporary = tempfile.TemporaryDirectory(dir=Path(__file__).parent)

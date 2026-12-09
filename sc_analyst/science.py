@@ -97,14 +97,16 @@ def prepare_counts(path: Path, metadata: Path | None, layer: str | None) -> ad.A
         raise ValueError("Cell and gene identifiers cannot be empty.")
     if data.X is None:
         raise ValueError("No count matrix was found in X or the selected counts layer.")
-    matrix = sparse.csr_matrix(data.X, dtype=np.float64)
-    matrix.sum_duplicates()
-    matrix.eliminate_zeros()
-    values = matrix.data
+    values = data.X.data if sparse.issparse(data.X) else np.asarray(data.X)
     if not np.isfinite(values).all() or (values < 0).any() or not np.equal(values, np.floor(values)).all():
         raise ValueError("QC requires finite, non-negative integer raw counts. Select a counts layer for normalised .h5ad files.")
-    if (values > 2**53).any():
+    if (values > 2**53 - 1).any():
         raise ValueError("Counts exceed exact integer representation in the supported numeric format.")
+    matrix = sparse.csr_matrix(data.X, dtype=np.float64, copy=True)
+    matrix.sum_duplicates()
+    matrix.eliminate_zeros()
+    if (matrix.data > 2**53 - 1).any():
+        raise ValueError("Combined sparse entries exceed exact integer representation in the supported numeric format.")
     obs = data.obs.copy()
     if metadata:
         frame = pd.read_csv(metadata, sep="\t" if metadata.suffix.lower() == ".tsv" else ",", dtype=str, keep_default_na=False)

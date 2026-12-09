@@ -2,6 +2,7 @@
 
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import anndata as ad
@@ -21,6 +22,31 @@ def dataset() -> ad.AnnData:
 
 class ScienceTests(unittest.TestCase):
     """Check raw-count preservation and exclusion semantics."""
+
+    def test_invalid_duplicate_entries_cannot_cancel_into_valid_counts(self) -> None:
+        """Validate stored entries before sparse canonicalisation combines them."""
+        for constructor in (sparse.csr_matrix, sparse.csc_matrix):
+            for values in ([-1.0, 2.0], [0.5, 0.5]):
+                with self.subTest(format=constructor.__name__, values=values):
+                    matrix = constructor((values, [0, 0], [0, 2]), shape=(1, 1))
+                    data = ad.AnnData(matrix, obs=pd.DataFrame(index=["001"]), var=pd.DataFrame(index=["A"]))
+                    with patch("sc_analyst.science.read_counts", return_value=data), self.assertRaisesRegex(ValueError, "integer raw counts"):
+                        prepare_counts(Path("input.h5ad"), None, None)
+
+    def test_integer_precision_is_checked_before_float_conversion_and_after_sum(self) -> None:
+        """Reject oversized stored integers and oversized sums of duplicate entries."""
+        for values in (np.array([2**53 + 1], dtype=np.uint64), np.array([2**52, 2**52], dtype=np.uint64)):
+            data = ad.AnnData(sparse.csr_matrix((values, np.zeros(len(values), dtype=int), [0, len(values)]), shape=(1, 1)), obs=pd.DataFrame(index=["001"]), var=pd.DataFrame(index=["A"]))
+            with self.subTest(values=values), patch("sc_analyst.science.read_counts", return_value=data), self.assertRaisesRegex(ValueError, "exact integer"):
+                prepare_counts(Path("input.h5ad"), None, None)
+
+    def test_valid_duplicate_counts_are_summed_without_mutating_source(self) -> None:
+        """Keep legitimate sparse duplicate entries while preserving original input."""
+        data = ad.AnnData(sparse.csr_matrix(([2.0, 3.0], [0, 0], [0, 2]), shape=(1, 1)), obs=pd.DataFrame(index=["001"]), var=pd.DataFrame(index=["A"]))
+        with patch("sc_analyst.science.read_counts", return_value=data):
+            result = prepare_counts(Path("input.h5ad"), None, None)
+        self.assertEqual(result.X[0, 0], 5)
+        np.testing.assert_array_equal(data.X.data, [2, 3])
 
     def test_metrics_match_manual_calculation(self) -> None:
         """Confirm totals, detections and zero-count mitochondrial handling."""

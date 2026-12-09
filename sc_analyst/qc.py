@@ -19,8 +19,9 @@ def build_policy(request: RunRequest, summary: dict[str, Any], cells: pd.DataFra
     evidence = {}
     warnings = []
     statistics: dict[tuple[str, str], tuple[float, float, int]] = {}
+    groups = cells.groupby("sample", sort=False)
     for sample in sorted(summary["samples"]):
-        frame = cells[cells["sample"].eq(sample)]
+        frame = groups.get_group(sample)
         samples[sample] = {}
         for parameter in CELL_FIELDS:
             metric, unit = PARAMETERS[parameter]

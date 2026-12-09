@@ -1,6 +1,6 @@
 # SC_Analyst handover
 
-Snapshot: 2026-11-23, multi-sample QC following accession import and the doublet warning fix. App version: `0.1.0`; QC engine: `qc_rules_v1`; executable template: `qc_v2`. Repository: [Cpoo1e/SC_Analyst](https://github.com/Cpoo1e/SC_Analyst). Workspace: `D:\Coding_Projects\sc_ana`.
+Snapshot: 2026-12-09. Current milestone: local Windows desktop count-matrix QC, with Docker retained for development. App version: `0.2.0-beta.1`; QC engine: `qc_rules_v1`; template: `qc_v2`. Repository: [Cpoo1e/SC_Analyst](https://github.com/Cpoo1e/SC_Analyst); active branch: `design/dataset-loading`.
 
 ## 1. Purpose and scope
 
@@ -10,7 +10,7 @@ Implemented: count import, metrics, explicit/adaptive filtering, interactive cel
 
 ## 2. Operation and deployment
 
-The canonical address is [http://127.0.0.1:8000/](http://127.0.0.1:8000/); localhost is an alternative. Startup, update, optional model installation and stop commands are in [README.md](README.md).
+The Windows installer bundles Electron, Python and scientific dependencies. Desktop data, history and caches live in `%APPDATA%\SC_Analyst`, separate from installation files and Docker volumes. Its authenticated server uses a random loopback port; open the desktop shortcut rather than a fixed URL. The design-preview installer is local under `desktop/dist`; the published GitHub beta is older. See [desktop/README.md](desktop/README.md). The Docker address remains [http://127.0.0.1:8000/](http://127.0.0.1:8000/); the following table describes Docker deployment.
 
 | Component | Role |
 | --- | --- |
@@ -179,6 +179,20 @@ The page displays replies as text, never executable HTML. Chat history is kept o
 Hosts are restricted to localhost, 127.0.0.1 and testserver. Cross-origin mutations are rejected; static assets and browser connections use a same-origin policy. This is a trusted local application, without user accounts or a multi-user permission model. Swagger/ReDoc are disabled.
 
 ## 9. Source map and validation
+
+Current review (2026-12-09): the source tree was clean at `307b0ea`; no intervening implementation changes were present. Reviewed desktop lifecycle/token/IPC boundaries, accession retrieval/extraction, count validation, shared/adaptive QC, doublets, checkpoint/revision persistence, read-only exploration, GUI request state and packaging. This is a functional code review, not a dependency-advisory audit or biological validation study.
+
+| Finding | Action / status |
+| --- | --- |
+| Sparse duplicates could conceal negative/fractional entries | Validate stored entries before conversion/summing; canonicalise an independent copy |
+| Integer precision checked after conversion | Check original values and canonical sums against the safe float64 integer range, at most 2^53−1 |
+| Adaptive planning repeatedly scanned all sample labels | Group cells once; existing measured statistics/cache and threshold semantics retained |
+| Failed JSON writes left partial temporary files | Clean the temporary file in finally; preserve the original document |
+| Handover snapshot still described Docker-only v0.1 | Corrected desktop version, storage, branch and URL guidance |
+
+Current scope is QC only: local/public matrix loading, combined/individual sample views, shared rules/exceptions, review checkpoints, gene inspection, optional doublets, exports and read-only local advice. FASTQ processing, ambient correction, empty-droplet calling, normalisation, clustering and annotation remain outside the implementation. Setup exception console entries are page-local; processing activity persists per run.
+
+Next priorities: validate heterogeneous real datasets and doublet calls against known outcomes; measure peak RAM and latency on large/many-sample inputs before designing disk-backed analysis; then prepare a signed, versioned release with a tested upgrade path. Import/filtering and doublets remain in memory, CSV import is dense, Windows x64 is the only packaged target, and Docker history is not automatically migrated. No dependency upgrades or large-data performance claims are part of this review. Verification: 114 Python checks passed and one live repository check was skipped; 80 JavaScript unit checks, two Chrome regressions and the packaged Electron QC/export/reopen test passed. Logs are under ignored `results/review-december`.
 
 Desktop review (2026-11-25): worker shutdown now waits for process exit and joins the coordinator outside its lock; both service lifespans clean up on failure, with QC stopped before downloads. Internal dataset requests bypass system proxies and close HTTP error responses. `GET /api/runs?summary=true` supplies compact sidebar/quit-check records; the default response remains complete. Setup ignores obsolete run/history responses and retains unchanged sidebar nodes. The console follows newly opened setup history; repository selection focuses shared filters.
 
