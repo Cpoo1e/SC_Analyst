@@ -35,6 +35,14 @@ def table_file(directory: Path, stem: str) -> Path:
     raise ValueError(f"Missing {stem}.tsv or {stem}.tsv.gz in the 10x folder.")
 
 
+def validate_count_values(values: np.ndarray) -> None:
+    """Reject invalid stored counts before conversion or sparse duplicate summation."""
+    if not np.isfinite(values).all() or (values < 0).any() or not np.equal(values, np.floor(values)).all():
+        raise ValueError("QC requires finite, non-negative integer raw counts. Select a counts layer for normalised .h5ad files.")
+    if (values > 2**53 - 1).any():
+        raise ValueError("Counts exceed exact integer representation in the supported numeric format.")
+
+
 def read_counts(path: Path, layer: str | None) -> ad.AnnData:
     """Read cells-by-genes counts from supported local matrix formats."""
     if path.is_dir():
@@ -46,7 +54,9 @@ def read_counts(path: Path, layer: str | None) -> ad.AnnData:
         barcodes = pd.read_csv(table_file(path, "barcodes"), sep="\t", header=None, dtype=str, keep_default_na=False)
         opener = gzip.open if matrix_path.suffix == ".gz" else open
         with opener(matrix_path, "rb") as handle:
-            matrix = sparse.csr_matrix(io.mmread(handle).T)
+            original = io.mmread(handle).T
+            validate_count_values(original.data if sparse.issparse(original) else np.asarray(original))
+            matrix = sparse.csr_matrix(original, dtype=np.float64)
         var = pd.DataFrame(index=pd.Index(features[0], name="gene_id"))
         var["gene_symbols"] = features[1].to_numpy() if 1 in features else features[0].to_numpy()
         data = ad.AnnData(matrix, obs=pd.DataFrame(index=pd.Index(barcodes[0], name="cell_id")), var=var)
@@ -64,6 +74,8 @@ def read_counts(path: Path, layer: str | None) -> ad.AnnData:
                 raise ValueError("Only modern 10x HDF5 matrices are supported; use MTX for legacy 10x files.")
             group = handle["matrix"]
             matrix = sparse.csc_matrix((group["data"][:], group["indices"][:], group["indptr"][:]), shape=tuple(group["shape"][:]))
+            validate_count_values(matrix.data)
+            matrix = matrix.astype(np.float64)
             features = group["features"]
             var = pd.DataFrame({"gene_symbols": features["name"].asstr()[:]}, index=pd.Index(features["id"].asstr()[:], name="gene_id"))
             obs = pd.DataFrame(index=pd.Index(group["barcodes"].asstr()[:], name="cell_id"))
@@ -98,10 +110,7 @@ def prepare_counts(path: Path, metadata: Path | None, layer: str | None) -> ad.A
     if data.X is None:
         raise ValueError("No count matrix was found in X or the selected counts layer.")
     values = data.X.data if sparse.issparse(data.X) else np.asarray(data.X)
-    if not np.isfinite(values).all() or (values < 0).any() or not np.equal(values, np.floor(values)).all():
-        raise ValueError("QC requires finite, non-negative integer raw counts. Select a counts layer for normalised .h5ad files.")
-    if (values > 2**53 - 1).any():
-        raise ValueError("Counts exceed exact integer representation in the supported numeric format.")
+    validate_count_values(values)
     matrix = sparse.csr_matrix(data.X, dtype=np.float64, copy=True)
     matrix.sum_duplicates()
     matrix.eliminate_zeros()

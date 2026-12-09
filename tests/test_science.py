@@ -48,6 +48,17 @@ class ScienceTests(unittest.TestCase):
         self.assertEqual(result.X[0, 0], 5)
         np.testing.assert_array_equal(data.X.data, [2, 3])
 
+    def test_mtx_entries_are_validated_before_reader_combines_duplicates(self) -> None:
+        """Exercise real 10x files rather than only preconstructed AnnData matrices."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            root = Path(directory)
+            (root / "features.tsv").write_text("g1\tA\tGene Expression\n", encoding="utf-8")
+            (root / "barcodes.tsv").write_text("001\n", encoding="utf-8")
+            for first, second in ((-1, 2), (0.5, 0.5)):
+                (root / "matrix.mtx").write_text(f"%%MatrixMarket matrix coordinate real general\n1 1 2\n1 1 {first}\n1 1 {second}\n", encoding="utf-8")
+                with self.subTest(first=first), self.assertRaisesRegex(ValueError, "integer raw counts"):
+                    prepare_counts(root, None, None)
+
     def test_metrics_match_manual_calculation(self) -> None:
         """Confirm totals, detections and zero-count mitochondrial handling."""
         data = dataset()
