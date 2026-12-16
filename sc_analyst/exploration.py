@@ -9,11 +9,12 @@ import pandas as pd
 from scipy import sparse
 
 from sc_analyst.reporting import distribution
+from sc_analyst.storage import read_genes
 
 
 def find_genes(run: Path, query: str, limit: int) -> list[dict[str, Any]]:
     """Find literal gene IDs or symbols without combining ambiguous symbol matches."""
-    genes = pd.read_csv(run / "metrics" / "genes.tsv", sep="\t", index_col="gene_id", dtype={"gene_id": str, "gene_symbols": str}, keep_default_na=False)
+    genes = read_genes(run / "metrics" / "genes.tsv")
     if query.strip():
         query = query.strip()
         genes = genes[genes.index.str.contains(query, case=False, regex=False) | genes["gene_symbols"].str.contains(query, case=False, regex=False)]
@@ -56,7 +57,10 @@ def gene_profile(run: Path, sample: str, gene_id: str, stage: str, state: str) -
         raise ValueError("Choose all, retained or removed cells.")
     if state != "all" and stage != "preview":
         raise ValueError("Cell retention is available after the filtering preview.")
-    cells = pd.read_csv(run / stage / "cells.tsv", sep="\t", index_col="cell_id", dtype={"cell_id": str, "sample": str}, keep_default_na=False)
+    columns = ["cell_id", "sample", "total_counts", "n_genes"]
+    if state != "all":
+        columns.append("retained")
+    cells = pd.read_csv(run / stage / "cells.tsv", usecols=columns, sep="\t", index_col="cell_id", dtype={"cell_id": str, "sample": str}, keep_default_na=False)
     selected_sample = cells["sample"].eq(sample).to_numpy() if sample else np.ones(len(cells), dtype=bool)
     if not selected_sample.any():
         raise ValueError("Select a sample present in this QC checkpoint.")
@@ -78,7 +82,7 @@ def gene_profile(run: Path, sample: str, gene_id: str, stage: str, state: str) -
     edges = np.histogram_bin_edges(log_counts[selected_sample], bins=48)
     exported = None
     if stage == "preview":
-        genes = pd.read_csv(run / "preview" / "genes.tsv", sep="\t", index_col="gene_id", dtype={"gene_id": str}, keep_default_na=False)
+        genes = pd.read_csv(run / "preview" / "genes.tsv", usecols=["gene_id", "retained"], sep="\t", index_col="gene_id", dtype={"gene_id": str}, keep_default_na=False)
         exported = str(genes.loc[gene_id, "retained"]) == "True"
     population = values[selected]
     return {"gene": {"id": gene_id, "symbol": symbol, "retained_in_export": exported}, "sample": sample, "state": state, "stage": stage, "summary": {"sample_input_cells": int(selected_sample.sum()), "view_cells": int(selected.sum()), "detected_cells": int(np.count_nonzero(population)), "total_raw_counts": float(population.sum()), "mean_raw_counts": float(population.mean()) if len(population) else None}, "density": {"counts": counts.astype(int).tolist(), "mean_counts": mean_counts.tolist(), "detection_percent": fraction.tolist(), "xedges": xedges.tolist(), "yedges": yedges.tolist()}, "distribution": {"before": distribution(log_counts[selected_sample], edges), "after": distribution(log_counts[selected], edges) if state != "all" else None}, "basis": "Original imported raw counts and input QC coordinates. Every selected cell contributes, including zero expression. This is a binned QC view, not a cell-type embedding. Gene exclusion does not erase the input counts shown here."}

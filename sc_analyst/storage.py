@@ -1,5 +1,6 @@
 """Durable JSON manifests and checkpoint verification."""
 
+import csv
 import json
 import os
 import platform
@@ -8,6 +9,8 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+
+import pandas as pd
 
 from sc_analyst import __version__
 from sc_analyst.science import sha256
@@ -18,6 +21,19 @@ STAGES = ("import", "metrics", "doublets", "plan", "preview", "export")
 def now() -> str:
     """Return a portable UTC timestamp for provenance."""
     return datetime.now(timezone.utc).isoformat()
+
+
+def read_cells(path: Path) -> pd.DataFrame:
+    """Preserve identifiers and supplied labels verbatim while inferring numeric metrics."""
+    with path.open(encoding="utf-8", newline="") as handle:
+        columns = next(csv.reader(handle, delimiter="\t"))
+    labels = {name: str for name in columns if name in {"cell_id", "sample", "doublet_group"} or name.startswith(("annotation__", "metadata__"))}
+    return pd.read_csv(path, sep="\t", index_col="cell_id", dtype=labels, keep_default_na=False)
+
+
+def read_genes(path: Path) -> pd.DataFrame:
+    """Read saved feature metrics with literal gene IDs and symbols."""
+    return pd.read_csv(path, sep="\t", index_col="gene_id", dtype={"gene_id": str, "gene_symbols": str}, keep_default_na=False)
 
 
 def read_json(path: Path) -> dict[str, Any]:

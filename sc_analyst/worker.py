@@ -4,7 +4,9 @@ import html
 import json
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import anndata as ad
@@ -15,8 +17,8 @@ from sc_analyst.contracts import QC_ENGINE_VERSION, RunRequest, TEMPLATE_VERSION
 from sc_analyst.doublets import attach_doublets, score_doublets
 from sc_analyst.qc import TEMPLATE, build_policy
 from sc_analyst.reporting import METRICS, build_report, html_report, threshold_rows
-from sc_analyst.science import FilterContext, calculate_metrics, execute_filters, prepare_combined_counts, prepare_counts, sha256
-from sc_analyst.storage import environment, read_json, seal_checkpoint, write_json
+from sc_analyst.science import FilterContext, calculate_metrics, cell_metrics, prepare_combined_counts, prepare_counts, sha256
+from sc_analyst.storage import environment, read_cells, read_genes, read_json, seal_checkpoint, write_json
 from sc_analyst.activity import record_activity, record_activities
 
 
@@ -43,19 +45,130 @@ def input_path(relative: str) -> Path:
     return candidate
 
 
-def read_cells(path: Path) -> pd.DataFrame:
-    """Read saved QC metrics without changing numeric-looking identifiers."""
-    return pd.read_csv(path, sep="\t", index_col="cell_id", dtype={"cell_id": str, "sample": str}, keep_default_na=False)
-
-
 def filter_context(run: Path, request: RunRequest) -> FilterContext:
-    """Validate saved generated code immediately before its restricted execution."""
+    """Parse saved literal rules and check them against the requested settings."""
     data = ad.read_h5ad(run / "import" / "counts.h5ad")
     summary = read_json(run / "metrics" / "summary.json")
     code = (run / "plan" / "generated_qc.py").read_text(encoding="utf-8")
-    validate_code(code, list(summary["samples"]), request.thresholds, summary["mt_genes"] > 0, request.disabled, request.sample_overrides)
+    plan = validate_code(code, list(summary["samples"]), request.thresholds, summary["mt_genes"] > 0, request.disabled, request.sample_overrides)
     cells, _ = attach_doublets(run, read_cells(run / "metrics" / "cells.tsv"), request.doublets)
-    return execute_filters(code, data, cells, request.doublets.mode == "remove")
+    return FilterContext(plan, data, cells, request.doublets.mode == "remove")
+
+
+def import_counts(work: Path, request: RunRequest, progress: Callable[[str], None]) -> None:
+    """Hash and validate the selected sources before publishing raw counts."""
+    progress("Importing unnormalised count matrices, not FASTQ reads. Inputs will be hashed and preserved; empty-droplet calling and ambient-RNA correction are not performed.")
+    sources = [(entry, input_path(entry.input_path), input_path(entry.metadata_path) if entry.metadata_path else None) for entry in request.inputs]
+    if not sources:
+        sources = [(None, input_path(request.input_path), input_path(request.metadata_path) if request.metadata_path else None)]
+    paths: list[Path] = []
+    for _, source, metadata in sources:
+        paths.extend(sorted(file for file in source.rglob("*") if file.is_file()) if source.is_dir() else [source])
+        if metadata and metadata not in paths:
+            paths.append(metadata)
+    before = {str(file): sha256(file) for file in paths}
+    progress(f"Hashed {len(before):,} source files. " + ("Reading selected samples." if request.inputs else f"Loading {request.input_path}; counts source {request.counts_layer or 'X / count files'}."))
+    data = prepare_combined_counts(sources, progress) if request.inputs else prepare_counts(sources[0][1], sources[0][2], request.counts_layer)
+    progress(f"Validated {data.n_obs:,} cells and {data.n_vars:,} genes. Saving the immutable raw-count checkpoint; no expression normalisation or log transformation applied.")
+    data.write_h5ad(work / "counts.h5ad")
+    if any(sha256(Path(file)) != expected for file, expected in before.items()):
+        raise ValueError("Input changed during import; start a new run from stable input files.")
+    inputs = {"files": before, "n_cells": data.n_obs, "n_genes": data.n_vars, "counts_layer": request.counts_layer, "sample_inputs": [entry.model_dump() for entry in request.inputs]}
+    public_sources = {}
+    for selected_path in [entry.input_path for entry in request.inputs] or [request.input_path]:
+        relative = selected_path.replace("\\", "/").split("/")
+        if len(relative) >= 3 and relative[0] == "public":
+            provenance = input_path("/".join(relative[:2])) / "download.json"
+            if provenance.is_file():
+                public_sources[selected_path] = read_json(provenance)
+    if public_sources:
+        inputs["public_datasets"] = public_sources
+        if not request.inputs:
+            inputs["public_dataset"] = public_sources[request.input_path]
+    write_json(work / "inputs.json", inputs)
+    progress("Source hashes rechecked successfully; original inputs are unchanged.")
+
+
+def preview_filters(run: Path, work: Path, request: RunRequest, progress: Callable[[str], None]) -> None:
+    """Save aligned exclusions, post-filter measurements and the review report."""
+    progress("Applying saved cell rules to original input metrics, then gene prevalence across retained cells. Preview writes a new filtered result; it does not overwrite input counts.")
+    context = filter_context(run, request)
+    progress(f"Filter result: {int(context.cell_mask.sum()):,} / {len(context.cell_mask):,} cells and {int(context.gene_mask.sum()):,} / {len(context.gene_mask):,} genes retained.")
+    metrics_summary = read_json(run / "metrics" / "summary.json")
+    genes = read_genes(run / "metrics" / "genes.tsv")
+    if not genes.index.equals(context.data.var_names):
+        raise ValueError("QC gene IDs do not match the imported matrix.")
+    if "gene_group" not in genes or not set(METRICS).issubset(context.cells):
+        original_cells, genes, metrics_summary = calculate_metrics(context.data, request.mt_prefix)
+        for column in original_cells:
+            if column not in context.cells:
+                context.cells[column] = original_cells[column]
+    context.cells["retained"] = context.cell_mask
+    groups = genes["gene_group"].to_numpy()
+    if context.gene_mask.all():
+        final_cells = cell_metrics(context.data.X, groups, context.data.obs_names).loc[context.cell_mask]
+    else:
+        retained = context.data[context.cell_mask, context.gene_mask]
+        final_cells = cell_metrics(retained.X, groups[context.gene_mask], retained.obs_names)
+    progress("Recalculated retained-cell metrics after gene filtering for comparison. Cell thresholds are not reapplied to these recalculated metrics.")
+    for column in METRICS:
+        context.cells["final_" + column] = np.nan
+        context.cells.loc[final_cells.index, "final_" + column] = final_cells[column]
+    context.cells.to_csv(work / "cells.tsv", sep="\t")
+    genes["n_cells_after_cell_filter"] = context.gene_prevalence
+    genes["total_counts_after_cell_filter"] = context.gene_counts
+    genes["retained"] = context.gene_mask
+    genes["exclusion_reason"] = np.where(context.gene_mask, "", "min_cells_per_gene")
+    genes.to_csv(work / "genes.tsv", sep="\t")
+    samples = {str(sample): {"before": len(frame), "retained": int(frame["retained"].sum())} for sample, frame in context.cells.groupby("sample")}
+    write_json(work / "summary.json", {"cells_before": len(context.cell_mask), "cells_retained": int(context.cell_mask.sum()), "genes_before": len(context.gene_mask), "genes_retained": int(context.gene_mask.sum()), "samples": samples, "empty_result": not context.cell_mask.any() or not context.gene_mask.any()})
+    report = build_report(context.cells, genes, metrics_summary["mt_genes"] > 0)
+    decision = read_json(run / "plan" / "decision.json")
+    report["doublets"] = decision.get("doublets", {"mode": "off", "groups": {}, "warnings": [], "requires_review": False})
+    code = (run / "plan" / "generated_qc.py").read_text(encoding="utf-8")
+    report["thresholds"] = threshold_rows(context.plan, request.model_dump(), decision, context.cells, metrics_summary["mt_genes"] > 0)
+    report["thresholds"][-1]["failed_genes"] = int((~context.gene_mask).sum())
+    report.update(methodology=decision.get("methodology"), dataset_context=decision.get("dataset_context", request.dataset_context.model_dump()), information_requests=decision.get("information_requests", []))
+    write_json(work / "report.json", report)
+    (work / "report.html").write_text(html_report(run.name, report, report["thresholds"], decision["explanation"], code), encoding="utf-8")
+
+
+def export_counts(run: Path, work: Path, request: RunRequest, manifest: dict[str, Any], progress: Callable[[str], None]) -> None:
+    """Write the retained raw matrix with QC annotations and provenance."""
+    progress("Exporting retained raw counts, QC annotations, reports and provenance. No library-size normalisation or expression log transformation is applied to exported counts.")
+    context = filter_context(run, request)
+    if not context.cell_mask.any() or not context.gene_mask.any():
+        raise ValueError("Filtering leaves no cells or genes. Revise thresholds before exporting.")
+    data = context.data
+    matrix = data.X if context.cell_mask.all() else data.X[context.cell_mask]
+    if not context.gene_mask.all():
+        matrix = matrix[:, context.gene_mask]
+    result = ad.AnnData(matrix, obs=data.obs.loc[context.cell_mask].copy(),
+                        var=data.var.loc[context.gene_mask].copy(), uns=dict(data.uns))
+    for column in ("total_counts", "n_genes", "pct_mt"):
+        result.obs["qc_" + column] = context.cells.loc[result.obs_names, column].to_numpy()
+    for column in ("doublet_group", "doublet_score", "doublet_threshold", "doublet_status", "predicted_doublet"):
+        if column in context.cells:
+            result.obs["qc_" + column] = context.cells.loc[result.obs_names, column].to_numpy()
+    genes = read_genes(run / "metrics" / "genes.tsv")
+    if not genes.index.equals(context.data.var_names):
+        raise ValueError("QC gene IDs do not match the imported matrix.")
+    if "gene_group" in genes:
+        final_cells = cell_metrics(result.X, genes["gene_group"].to_numpy()[context.gene_mask], result.obs_names)
+    else:
+        final_cells, _, _ = calculate_metrics(result, request.mt_prefix)
+    for column in METRICS:
+        result.obs["qc_final_" + column] = final_cells[column].to_numpy()
+    result.uns["sc_analyst"] = json.dumps({"run_id": run.name, "template": TEMPLATE_VERSION, "request": request.model_dump(), "environment": environment()})
+    result.write_h5ad(work / "filtered_counts.h5ad")
+    summary = read_json(run / "preview" / "summary.json")
+    decision = read_json(run / "plan" / "decision.json")
+    code = (run / "plan" / "generated_qc.py").read_text(encoding="utf-8")
+    report_data = read_json(run / "preview" / "report.json") if (run / "preview" / "report.json").exists() else None
+    report = html_report(run.name, report_data, report_data["thresholds"], decision["explanation"], code) if report_data else "<!doctype html><meta charset='utf-8'><h1>Legacy QC run</h1><pre>" + html.escape(json.dumps(summary, indent=2)) + "</pre>"
+    (work / "report.html").write_text(report, encoding="utf-8")
+    write_json(work / "provenance.json", {"run": manifest, "inputs": read_json(run / "import" / "inputs.json"), "decision": decision, "generated_code": code, "retention": summary, "environment": environment()})
+    progress(f"Export files written: {result.n_obs:,} cells and {result.n_vars:,} genes. Sealing hashes before publishing the checkpoint.")
 
 
 def run_stage(run: Path, stage: str) -> None:
@@ -75,36 +188,7 @@ def run_stage(run: Path, stage: str) -> None:
         record_activity(run, stage, "operation", message)
 
     if stage == "import":
-        progress("Importing unnormalised count matrices, not FASTQ reads. Inputs will be hashed and preserved; empty-droplet calling and ambient-RNA correction are not performed.")
-        sources = [(entry, input_path(entry.input_path), input_path(entry.metadata_path) if entry.metadata_path else None) for entry in request.inputs]
-        if not sources:
-            sources = [(None, input_path(request.input_path), input_path(request.metadata_path) if request.metadata_path else None)]
-        paths: list[Path] = []
-        for _, source, metadata in sources:
-            paths.extend(sorted(file for file in source.rglob("*") if file.is_file()) if source.is_dir() else [source])
-            if metadata and metadata not in paths:
-                paths.append(metadata)
-        before = {str(file): sha256(file) for file in paths}
-        progress(f"Hashed {len(before):,} source files. " + ("Reading selected samples." if request.inputs else f"Loading {request.input_path}; counts source {request.counts_layer or 'X / count files'}."))
-        data = prepare_combined_counts(sources, progress) if request.inputs else prepare_counts(sources[0][1], sources[0][2], request.counts_layer)
-        progress(f"Validated {data.n_obs:,} cells and {data.n_vars:,} genes. Saving the immutable raw-count checkpoint; no expression normalisation or log transformation applied.")
-        data.write_h5ad(work / "counts.h5ad")
-        if any(sha256(Path(file)) != expected for file, expected in before.items()):
-            raise ValueError("Input changed during import; start a new run from stable input files.")
-        inputs = {"files": before, "n_cells": data.n_obs, "n_genes": data.n_vars, "counts_layer": request.counts_layer, "sample_inputs": [entry.model_dump() for entry in request.inputs]}
-        public_sources = {}
-        for selected_path in [entry.input_path for entry in request.inputs] or [request.input_path]:
-            relative = selected_path.replace("\\", "/").split("/")
-            if len(relative) >= 3 and relative[0] == "public":
-                provenance = input_path("/".join(relative[:2])) / "download.json"
-                if provenance.is_file():
-                    public_sources[selected_path] = read_json(provenance)
-        if public_sources:
-            inputs["public_datasets"] = public_sources
-            if not request.inputs:
-                inputs["public_dataset"] = public_sources[request.input_path]
-        write_json(work / "inputs.json", inputs)
-        progress("Source hashes rechecked successfully; original inputs are unchanged.")
+        import_counts(work, request, progress)
     elif stage == "metrics":
         progress("Calculating total counts, detected genes and gene-group percentages from raw counts. Percentages are count fractions; the expression matrix is not normalised.")
         data = ad.read_h5ad(run / "import" / "counts.h5ad")
@@ -130,8 +214,9 @@ def run_stage(run: Path, stage: str) -> None:
         progress("Resolving selected shared rules and sample exceptions. MAD transforms QC metrics only; it does not transform the expression matrix. Disabled rules remain off.")
         if manifest.get("qc_engine_version") != QC_ENGINE_VERSION:
             raise ValueError("Create a revision of this legacy run to choose explicit QC settings.")
-        code, provenance = build_policy(request, read_json(run / "metrics" / "summary.json"), read_cells(run / "metrics" / "cells.tsv"))
-        _, doublets = attach_doublets(run, read_cells(run / "metrics" / "cells.tsv"), request.doublets)
+        cells = read_cells(run / "metrics" / "cells.tsv")
+        code, provenance = build_policy(request, read_json(run / "metrics" / "summary.json"), cells)
+        _, doublets = attach_doublets(run, cells, request.doublets)
         provenance["doublets"] = doublets
         provenance["warnings"].extend(doublets["warnings"])
         provenance["requires_review"] |= doublets["requires_review"]
@@ -142,61 +227,9 @@ def run_stage(run: Path, stage: str) -> None:
         for warning in provenance["warnings"]:
             record_activity(run, stage, "warning", warning, "warning")
     elif stage == "preview":
-        progress("Applying saved cell rules to original input metrics, then gene prevalence across retained cells. Preview writes a new filtered result; it does not overwrite input counts.")
-        context = filter_context(run, request)
-        progress(f"Filter result: {int(context.cell_mask.sum()):,} / {len(context.cell_mask):,} cells and {int(context.gene_mask.sum()):,} / {len(context.gene_mask):,} genes retained.")
-        original_cells, genes, metrics_summary = calculate_metrics(context.data, request.mt_prefix)
-        for column in original_cells:
-            if column not in context.cells:
-                context.cells[column] = original_cells[column]
-        context.cells["retained"] = context.cell_mask
-        final_cells, _, _ = calculate_metrics(context.data[context.cell_mask, context.gene_mask], request.mt_prefix)
-        progress("Recalculated retained-cell metrics after gene filtering for comparison. Cell thresholds are not reapplied to these recalculated metrics.")
-        for column in METRICS:
-            context.cells["final_" + column] = np.nan
-            context.cells.loc[final_cells.index, "final_" + column] = final_cells[column]
-        context.cells.to_csv(work / "cells.tsv", sep="\t")
-        genes["n_cells_after_cell_filter"] = context.gene_prevalence
-        genes["total_counts_after_cell_filter"] = np.asarray(context.data.X[context.cell_mask].sum(axis=0)).ravel()
-        genes["retained"] = context.gene_mask
-        genes["exclusion_reason"] = np.where(context.gene_mask, "", "min_cells_per_gene")
-        genes.to_csv(work / "genes.tsv", sep="\t")
-        samples = {str(sample): {"before": len(frame), "retained": int(frame["retained"].sum())} for sample, frame in context.cells.groupby("sample")}
-        write_json(work / "summary.json", {"cells_before": len(context.cell_mask), "cells_retained": int(context.cell_mask.sum()), "genes_before": len(context.gene_mask), "genes_retained": int(context.gene_mask.sum()), "samples": samples, "empty_result": not context.cell_mask.any() or not context.gene_mask.any()})
-        report = build_report(context.cells, genes, metrics_summary["mt_genes"] > 0)
-        _, report["doublets"] = attach_doublets(run, read_cells(run / "metrics" / "cells.tsv"), request.doublets)
-        decision = read_json(run / "plan" / "decision.json")
-        code = (run / "plan" / "generated_qc.py").read_text(encoding="utf-8")
-        plan = validate_code(code, list(metrics_summary["samples"]), request.thresholds, metrics_summary["mt_genes"] > 0, request.disabled, request.sample_overrides)
-        report["thresholds"] = threshold_rows(plan, request.model_dump(), decision, context.cells, metrics_summary["mt_genes"] > 0)
-        report["thresholds"][-1]["failed_genes"] = int((~context.gene_mask).sum())
-        report.update(methodology=decision.get("methodology"), dataset_context=decision.get("dataset_context", request.dataset_context.model_dump()), information_requests=decision.get("information_requests", []))
-        write_json(work / "report.json", report)
-        (work / "report.html").write_text(html_report(run.name, report, report["thresholds"], decision["explanation"], code), encoding="utf-8")
+        preview_filters(run, work, request, progress)
     elif stage == "export":
-        progress("Exporting retained raw counts, QC annotations, reports and provenance. No library-size normalisation or expression log transformation is applied to exported counts.")
-        context = filter_context(run, request)
-        if not context.cell_mask.any() or not context.gene_mask.any():
-            raise ValueError("Filtering leaves no cells or genes. Revise thresholds before exporting.")
-        result = context.data[context.cell_mask, context.gene_mask].copy()
-        for column in ("total_counts", "n_genes", "pct_mt"):
-            result.obs["qc_" + column] = context.cells.loc[result.obs_names, column].to_numpy()
-        for column in ("doublet_group", "doublet_score", "doublet_threshold", "doublet_status", "predicted_doublet"):
-            if column in context.cells:
-                result.obs["qc_" + column] = context.cells.loc[result.obs_names, column].to_numpy()
-        final_cells, _, _ = calculate_metrics(result, request.mt_prefix)
-        for column in METRICS:
-            result.obs["qc_final_" + column] = final_cells[column].to_numpy()
-        result.uns["sc_analyst"] = json.dumps({"run_id": run.name, "template": TEMPLATE_VERSION, "request": request.model_dump(), "environment": environment()})
-        result.write_h5ad(work / "filtered_counts.h5ad")
-        summary = read_json(run / "preview" / "summary.json")
-        decision = read_json(run / "plan" / "decision.json")
-        code = (run / "plan" / "generated_qc.py").read_text(encoding="utf-8")
-        report_data = read_json(run / "preview" / "report.json") if (run / "preview" / "report.json").exists() else None
-        report = html_report(run.name, report_data, report_data["thresholds"], decision["explanation"], code) if report_data else "<!doctype html><meta charset='utf-8'><h1>Legacy QC run</h1><pre>" + html.escape(json.dumps(summary, indent=2)) + "</pre>"
-        (work / "report.html").write_text(report, encoding="utf-8")
-        write_json(work / "provenance.json", {"run": manifest, "inputs": read_json(run / "import" / "inputs.json"), "decision": decision, "generated_code": code, "retention": summary, "environment": environment()})
-        progress(f"Export files written: {result.n_obs:,} cells and {result.n_vars:,} genes. Sealing hashes before publishing the checkpoint.")
+        export_counts(run, work, request, manifest, progress)
     else:
         raise ValueError("Unknown analysis stage.")
     seal_checkpoint(work, stage, environment())

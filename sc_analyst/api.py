@@ -26,8 +26,8 @@ from sc_analyst.exploration import find_genes, gene_profile
 from sc_analyst.llm import ask_adviser, local_models
 from sc_analyst.runs import RunManager
 from sc_analyst.reporting import build_report, threshold_rows
-from sc_analyst.storage import STAGES, read_json
-from sc_analyst.worker import input_path, read_cells
+from sc_analyst.storage import STAGES, read_cells, read_genes, read_json
+from sc_analyst.worker import input_path
 from sc_analyst.workspace import sample_comparison, workspace_view, workspace_metrics
 
 STATIC = Path(__file__).parent / "static"
@@ -251,7 +251,7 @@ def qc_report(run_id: str) -> dict[str, Any]:
         report = read_json(report_path)
     else:
         cells = read_cells(path / stage / "cells.tsv")
-        genes = pd.read_csv(path / stage / "genes.tsv", sep="\t", index_col="gene_id", dtype={"gene_id": str, "gene_symbols": str}, keep_default_na=False)
+        genes = read_genes(path / stage / "genes.tsv")
         report = build_report(cells, genes, manifest["metrics"]["mt_genes"] > 0)
         report["notes"].append("This report was reconstructed from an older checkpoint. Create a revision for expanded metrics and saved final-matrix diagnostics.")
         if "resolved_thresholds" in manifest:
@@ -279,13 +279,13 @@ def qc_advice(run_id: str, request: AdviceRequest) -> dict[str, Any]:
     if request.sample not in report["samples"]:
         raise ValueError("Select a sample present in the saved QC report.")
     context = {"checkpoint": "preview" if report["filtered"] else "metrics", "run_status": manifest["status"], "sample": request.sample, "dataset_context": manifest["request"].get("dataset_context", {}), "sample_metrics": deepcopy(report["samples"][request.sample]), "totals_all_samples": report["totals"], "metric_availability": report.get("metric_availability", {}), "thresholds": [row for row in report.get("thresholds", []) if row["sample"] in {request.sample, "All retained cells"}], "warnings": manifest["metrics"].get("warnings", []) + report.get("flags", []), "limitations": report["notes"]}
-    context["selected_settings"] = {key: manifest["request"].get(key) for key in ("thresholds", "adaptive", "mad_multiplier", "mad_transform", "sample_overrides", "doublets")}
+    context["selected_settings"] = {key: manifest["request"].get(key) for key in ("thresholds", "adaptive", "mad_multiplier", "mad_transform", "mad_scope", "sample_overrides", "doublets")}
     if report.get("doublets", {}).get("mode", "off") != "off":
         doublets = report["doublets"]
         context["doublet_coverage_all_libraries"] = {"mode": doublets["mode"], "batch_key": doublets["batch_key"], "expected_rate": doublets["expected_rate"],
             **{key: sum(group[key] for group in doublets["groups"].values()) for key in ("input_cells", "scored_cells", "predicted_doublets", "unassessed_cells")},
             "basis": "Global library coverage, not selected-sample totals. Per-library thresholds, distributions and warnings are in the doublet report."}
-    context["available_methods"] = "Off, explicit Value, or user-selected per-sample median +/- multiplier times unscaled MAD. Counts/genes optionally use log1p and back-transformation; mitochondrial percentage is untransformed. Bounds are inclusive, gene bounds round outward, and zero MAD leaves the bound unset. Gene prevalence uses retained cells."
+    context["available_methods"] = "Off, explicit Value, or median +/- multiplier times unscaled MAD. Shared adaptive rules use per-sample medians and MADs unless pooled (all input cells, cell-weighted). Adaptive exceptions always use the individual sample. Counts/genes optionally use log1p and back-transformation; mitochondrial percentage is untransformed. Bounds are inclusive, gene bounds round outward, and zero MAD leaves the bound unset. Gene prevalence uses retained cells."
     for metric in context["sample_metrics"]["metrics"].values():
         for phase in ("before", "after"):
             if metric.get(phase):

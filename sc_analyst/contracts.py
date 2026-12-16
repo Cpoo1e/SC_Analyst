@@ -234,7 +234,8 @@ def validate_code(code: str, samples: list[str], fixed: Thresholds, mt_available
     plan: dict[str, Any] = {"samples": {}}
     disabled = disabled or []
     overrides = overrides or {}
-    if set(overrides) - set(samples):
+    known_samples = set(samples)
+    if set(overrides) - known_samples:
         raise ValueError("Sample overrides must refer to samples in the dataset.")
     for index, statement in enumerate(tree.body):
         if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
@@ -253,7 +254,7 @@ def validate_code(code: str, samples: list[str], fixed: Thresholds, mt_available
             if "min_cells" in plan or len(call.args) != 1 or not isinstance(call.args[0], ast.Constant):
                 raise ValueError("Apply samples before the final gene-filter call.")
             sample = call.args[0].value
-            if not isinstance(sample, str) or sample not in samples or sample in plan["samples"]:
+            if not isinstance(sample, str) or sample not in known_samples or sample in plan["samples"]:
                 raise ValueError("Every known sample must be processed exactly once.")
             if set(values) != set(CELL_FIELDS):
                 raise ValueError("Sample calls must specify every cell threshold.")
@@ -285,6 +286,6 @@ def validate_code(code: str, samples: list[str], fixed: Thresholds, mt_available
             plan["min_cells"] = value
         else:
             raise ValueError("Unknown QC template operation.")
-    if set(plan["samples"]) != set(samples) or "min_cells" not in plan:
+    if set(plan["samples"]) != known_samples or "min_cells" not in plan:
         raise ValueError("The script must process all samples and finish with gene filtering.")
     return plan

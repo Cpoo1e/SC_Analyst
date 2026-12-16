@@ -13,8 +13,7 @@ from scipy import sparse
 
 from sc_analyst.api import qc_workspace
 from sc_analyst.contracts import QC_ENGINE_VERSION, RunRequest, Thresholds, WorkspaceRequest
-from sc_analyst.qc import build_policy
-from sc_analyst.science import calculate_metrics, execute_filters
+from sc_analyst.science import FilterContext, calculate_metrics
 from sc_analyst.storage import read_json, write_json
 from sc_analyst.workspace import polygon_mask, sample_comparison, workspace_population, workspace_view
 
@@ -101,8 +100,7 @@ class WorkspaceTests(unittest.TestCase):
         draft = self.settings.model_copy(update={"sample_overrides": {"a": {"min_counts": None, "max_counts": 7.0}}})
         selection = self.selection.model_copy(update={"settings": draft})
         population = workspace_population(self.run, selection)
-        code, _ = build_policy(draft, population["metrics"], self.cells)
-        actual = execute_filters(code, self.data, self.cells)
+        actual = FilterContext(population["plan"], self.data, self.cells)
         np.testing.assert_array_equal(population["keep"], actual.cell_mask)
         np.testing.assert_array_equal(population["keep"], [True, False, False, True])
         for path, expected in before.items():
@@ -121,8 +119,7 @@ class WorkspaceTests(unittest.TestCase):
         self.assertFalse(population["failures"]["min_counts"].any())
         self.assertFalse(population["failures"]["max_counts"].any())
         self.assertFalse(population["failures"]["max_pct_mt"].any())
-        code, _ = build_policy(draft, population["metrics"], self.cells)
-        np.testing.assert_array_equal(population["keep"], execute_filters(code, self.data, self.cells).cell_mask)
+        np.testing.assert_array_equal(population["keep"], FilterContext(population["plan"], self.data, self.cells).cell_mask)
 
     def test_click_identity_annotations_and_gene_colours(self) -> None:
         """Preserve zero-prefixed cell IDs and include zero expression in tile means."""

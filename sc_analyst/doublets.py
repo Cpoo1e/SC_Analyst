@@ -74,16 +74,18 @@ def score_doublets(data: ad.AnnData, settings: DoubletSettings, progress: Callab
 def attach_doublets(run: Path, cells: pd.DataFrame, settings: DoubletSettings) -> tuple[pd.DataFrame, dict[str, Any]]:
     """Align saved scores by cell ID and resolve calls for the current revision."""
     if settings.mode == "off":
-        return cells.copy(), {"mode": "off", "groups": {}, "warnings": [], "requires_review": False}
+        return cells.copy(deep=False), {"mode": "off", "groups": {}, "warnings": [], "requires_review": False}
     if not (run / "doublets" / "summary.json").exists():
         raise ValueError("Doublet scoring has not completed. Continue the run before using these scores.")
     summary = read_json(run / "doublets" / "summary.json")
     if summary["batch_key"] != settings.batch_key or summary["expected_rate"] != settings.expected_rate:
         raise ValueError("Saved doublet scores do not match the requested grouping or expected rate.")
     scores = pd.read_csv(run / "doublets" / "cells.tsv", sep="\t", index_col="cell_id", dtype={"cell_id": str, "doublet_group": str}, keep_default_na=False)
-    if not scores.index.is_unique or set(scores.index) != set(cells.index):
+    if not scores.index.is_unique or not cells.index.is_unique or len(scores) != len(cells) or not scores.index.isin(cells.index).all():
         raise ValueError("Doublet cell IDs do not match the QC metrics.")
     result = cells.join(scores)
+    if set(result["doublet_group"]) != set(summary["groups"]):
+        raise ValueError("Saved doublet groups do not match their scoring summary.")
     result["doublet_score"] = pd.to_numeric(result["doublet_score"], errors="coerce")
     result["doublet_score"] = result["doublet_score"].where(result["doublet_score"].between(0, 1))
     result["doublet_threshold"] = np.nan

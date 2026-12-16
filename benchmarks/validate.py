@@ -115,8 +115,8 @@ def execute(case: dict[str, Any], kernel: Any, handle: Any) -> dict[str, Any]:
     from sklearn.metrics import average_precision_score, confusion_matrix, roc_auc_score
     from sc_analyst.contracts import QC_ENGINE_VERSION, RunRequest, DoubletSettings, WorkspaceRequest, SampleInput, Thresholds
     from sc_analyst.science import prepare_counts, sha256
-    from sc_analyst.storage import STAGES, environment, read_json, verify_checkpoint, write_json
-    from sc_analyst.worker import run_stage, read_cells
+    from sc_analyst.storage import STAGES, environment, read_cells, read_json, verify_checkpoint, write_json
+    from sc_analyst.worker import run_stage
     from sc_analyst.workspace import workspace_view
 
     folder = OUTPUT / "runs" / (case["name"] + "-" + str(time.time_ns()))
@@ -227,7 +227,7 @@ def verify_metrics() -> None:
     import pandas as pd
     import h5py
     from scipy import io, sparse
-    from sc_analyst.worker import read_cells
+    from sc_analyst.storage import read_cells
 
     for case in cases():
         destination = OUTPUT / (case["name"] + ".json")

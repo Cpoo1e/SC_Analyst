@@ -11,10 +11,10 @@ import numpy as np
 import pandas as pd
 from scipy import sparse
 
-from sc_analyst.contracts import DoubletSettings, RunRequest, Thresholds
+from sc_analyst.contracts import DoubletSettings, RunRequest, Thresholds, validate_code
 from sc_analyst.doublets import attach_doublets, score_doublets
 from sc_analyst.qc import build_policy
-from sc_analyst.science import calculate_metrics, execute_filters
+from sc_analyst.science import FilterContext, calculate_metrics
 from sc_analyst.storage import write_json
 
 
@@ -42,7 +42,8 @@ class DoubletTests(unittest.TestCase):
         request = RunRequest(input_path="counts.csv", doublets=DoubletSettings(mode="score"))
         cells, _ = attach_doublets(self.run, self.cells, request.doublets)
         code, _ = build_policy(request, self.metrics, cells)
-        context = execute_filters(code, self.data, cells)
+        plan = validate_code(code, ["a", "b"], request.thresholds, False)
+        context = FilterContext(plan, self.data, cells)
         self.assertTrue(context.cell_mask.all())
         np.testing.assert_array_equal(context.data.X.toarray(), self.data.X.toarray())
 
@@ -51,7 +52,8 @@ class DoubletTests(unittest.TestCase):
         request = RunRequest(input_path="counts.csv", thresholds=Thresholds(min_cells_per_gene=1), doublets=DoubletSettings(mode="remove", threshold=0.5))
         cells, report = attach_doublets(self.run, self.cells, request.doublets)
         code, policy = build_policy(request, self.metrics, cells)
-        context = execute_filters(code, self.data, cells, True)
+        plan = validate_code(code, ["a", "b"], request.thresholds, False)
+        context = FilterContext(plan, self.data, cells, True)
         np.testing.assert_array_equal(context.cell_mask, [True, False, True, True])
         np.testing.assert_array_equal(context.gene_mask, [True, False])
         self.assertEqual(context.cells.loc["002", "exclusion_reason"], "doublet;")

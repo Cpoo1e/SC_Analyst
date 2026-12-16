@@ -42,12 +42,12 @@ def distribution(values: np.ndarray, edges: np.ndarray | None = None) -> dict[st
 
 def threshold_rows(plan: dict[str, Any], request: dict[str, Any], decision: dict[str, Any], cells: pd.DataFrame | None = None, mt_available: bool = True) -> list[dict[str, Any]]:
     """Explain resolved rule provenance, evidence and overlapping exclusion counts."""
-    rationales = {(item["sample"], item["parameter"]): item["rationale"] for item in decision.get("rationales", [])}
     structured = {(item["sample"], item["parameter"]): item for item in decision.get("rationales", [])}
     sources = {"manual": "User value", "disabled": "No filter", "adaptive_mad": "Adaptive MAD"}
     rows = []
+    grouped = cells.groupby("sample", sort=False) if cells is not None else None
     for sample, values in plan["samples"].items():
-        frame = cells[cells["sample"].eq(sample)] if cells is not None else None
+        frame = grouped.get_group(sample) if grouped is not None else None
         for parameter, (metric, operator, label) in RULES.items():
             value = values[parameter]
             source = "User disabled" if parameter in request.get("disabled", []) else "User value" if request["thresholds"].get(parameter) is not None else "Local LLM"
@@ -55,7 +55,7 @@ def threshold_rows(plan: dict[str, Any], request: dict[str, Any], decision: dict
                 source = sources[structured[(sample, parameter)]["method"]]
             if parameter == "max_pct_mt" and not mt_available and source == "Local LLM":
                 source = "Unavailable / disabled"
-            reason = rationales.get((sample, parameter)) if source == "Local LLM" or decision.get("engine") else "Explicit user setting."
+            reason = structured.get((sample, parameter), {}).get("rationale") if source == "Local LLM" or decision.get("engine") else "Explicit user setting."
             if source == "Unavailable / disabled":
                 reason = "Mitochondrial filtering is unavailable or disabled. Check matching gene symbols and the configured prefix."
             if reason is None:
@@ -69,7 +69,7 @@ def threshold_rows(plan: dict[str, Any], request: dict[str, Any], decision: dict
     source = "User disabled" if parameter in request.get("disabled", []) else "User value" if request["thresholds"].get(parameter) is not None else "Local LLM"
     if decision.get("engine"):
         source = sources[structured[("*", parameter)]["method"]]
-    rows.append({"sample": "All retained cells", "parameter": parameter, "label": "Low gene prevalence", "value": plan["min_cells"], "operator": "<", "source": source, "rationale": rationales.get(("*", parameter), "Explicit user setting." if source != "Local LLM" else "No per-threshold rationale saved; see the model explanation."), "failed_cells": None, "failed_genes": None, "unique_failures": None, "sample_cells": None, "input_median": None})
+    rows.append({"sample": "All retained cells", "parameter": parameter, "label": "Low gene prevalence", "value": plan["min_cells"], "operator": "<", "source": source, "rationale": structured.get(("*", parameter), {}).get("rationale", "Explicit user setting." if source != "Local LLM" else "No per-threshold rationale saved; see the model explanation."), "failed_cells": None, "failed_genes": None, "unique_failures": None, "sample_cells": None, "input_median": None})
     for row in rows:
         key = ("*" if row["parameter"] == "min_cells_per_gene" else row["sample"], row["parameter"])
         item = structured.get(key, {})
@@ -145,7 +145,7 @@ def build_report(cells: pd.DataFrame, genes: pd.DataFrame, mt_available: bool) -
         report["gene_categories"].append({"group": group, "label": label, "before": int(selected.sum()), "retained": int((selected & gene_keep).sum()) if filtered else None, "removed": int((selected & ~gene_keep).sum()) if filtered else None, "input_counts": float(genes.loc[selected, "total_counts"].sum()), "final_counts": float(genes.loc[selected & gene_keep, remaining_column].sum()) if final_counts is not None else None})
     if filtered:
         report["reason_combinations"] = [{"reasons": str(reason).strip(";"), "cells": int(count)} for reason, count in cells.loc[~keep, "exclusion_reason"].value_counts().items()]
-        removed = genes.loc[~gene_keep].sort_values("total_counts", ascending=False).head(25)
+        removed = genes.loc[~gene_keep].nlargest(25, "total_counts")
         report["top_removed_genes"] = [{"gene_id": str(index), "symbol": str(row["gene_symbols"]), "input_counts": float(row["total_counts"]), "cells_before": int(row["n_cells"]), "cells_after_cell_filter": int(row["n_cells_after_cell_filter"])} for index, row in removed.iterrows()]
     for column in cells.columns:
         if not column.startswith("annotation__"):

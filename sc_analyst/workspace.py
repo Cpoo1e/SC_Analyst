@@ -12,7 +12,8 @@ from sc_analyst.contracts import INPUT_FIELDS, RunRequest, WorkspaceRequest, val
 from sc_analyst.doublets import attach_doublets
 from sc_analyst.exploration import read_gene_values
 from sc_analyst.qc import build_policy
-from sc_analyst.storage import read_json
+from sc_analyst.science import cell_failures
+from sc_analyst.storage import read_cells, read_json
 
 POINT_LIMIT = 12000
 PALETTE = ["#559896", "#6c7b88", "#6078cb", "#bd8b31", "#985dae", "#2488a3", "#75843a", "#ad687f"]
@@ -35,7 +36,7 @@ def polygon_mask(x: np.ndarray, y: np.ndarray, polygon: list[tuple[float, float]
 @lru_cache(maxsize=1)
 def workspace_metrics(run: Path) -> tuple[pd.DataFrame, dict[str, Any]]:
     """Cache one immutable metric snapshot so threshold gestures do not repeatedly parse TSVs."""
-    cells = pd.read_csv(run / "metrics" / "cells.tsv", sep="\t", index_col="cell_id", dtype={"cell_id": str, "sample": str}, keep_default_na=False)
+    cells = read_cells(run / "metrics" / "cells.tsv")
     imported = ad.read_h5ad(run / "import" / "counts.h5ad", backed="r")
     try:
         if not imported.obs_names.is_unique or not cells.index.is_unique or set(imported.obs_names) != set(cells.index):
@@ -66,17 +67,8 @@ def workspace_population(run: Path, request: WorkspaceRequest) -> dict[str, Any]
         cells, doublets = attach_doublets(run, cells, settings.doublets)
     else:
         doublets = {"mode": settings.doublets.mode, "groups": {}, "warnings": ["Doublet scores for these settings are pending. This draft shows cell-metric filters only; apply a revision to run scoring."], "requires_review": True}
-    keep = np.ones(len(cells), dtype=bool)
-    failures: dict[str, np.ndarray] = {}
-    for parameter, metric, lower in (("min_genes", "n_genes", True), ("max_genes", "n_genes", False), ("min_counts", "total_counts", True), ("max_counts", "total_counts", False), ("max_pct_mt", "pct_mt", False)):
-        bounds = cells["sample"].map({sample: values[parameter] for sample, values in plan["samples"].items()}).to_numpy(dtype=float, na_value=np.nan)
-        values = cells[metric].to_numpy(dtype=float)
-        failed = values < bounds if lower else values > bounds
-        failures[parameter] = failed
-        keep &= ~failed
-    if settings.doublets.mode == "remove" and not doublets_pending:
-        failures["doublet"] = cells["predicted_doublet"].to_numpy(dtype=bool)
-        keep &= ~failures["doublet"]
+    failures = cell_failures(cells, plan, settings.doublets.mode == "remove" and not doublets_pending)
+    keep = ~np.logical_or.reduce(list(failures.values()))
     scope = cells["sample"].eq(request.sample).to_numpy() if request.sample else np.ones(len(cells), dtype=bool)
     if not scope.any():
         raise ValueError("Select a sample present in this run.")
@@ -203,12 +195,15 @@ def workspace_view(run: Path, request: WorkspaceRequest) -> dict[str, Any]:
         sampled = len(positions) > POINT_LIMIT
         if sampled:
             positions = np.sort(np.random.default_rng(0).choice(positions, POINT_LIMIT, replace=False))
+        totals = cells["total_counts"].to_numpy()
+        detected = cells["n_genes"].to_numpy()
+        mitochondrial = cells["pct_mt"].to_numpy()
         for index in positions:
             label = str(category[index]) if category is not None else None
             value = float(continuous[index]) if continuous is not None and np.isfinite(continuous[index]) else None
             points.append({"id": str(cells.index[index]), "x": float(x[index]), "y": float(y[index]), "category": label,
                            "color": PALETTE[int(category_codes[index]) % len(PALETTE)] if category is not None else None, "value": value, "selected": bool(selected[index]), "retained": bool(keep[index]),
-                           "counts": float(cells.iloc[index]["total_counts"]), "genes": int(cells.iloc[index]["n_genes"]), "mt": float(cells.iloc[index]["pct_mt"])})
+                           "counts": float(totals[index]), "genes": int(detected[index]), "mt": float(mitochondrial[index])})
     return {"summary": summary, "points": points, "tiles": tiles, "density": bool(density), "sampled": bool(sampled),
             "visible_cells": int(visible.sum()), "drawn_points": len(points), "bounds": bounds, "view": view,
             "legend": legend, "legend_note": legend_note, "color_range": color_range, "annotations": annotations, "samples": list(population["plan"]["samples"]),
@@ -226,10 +221,10 @@ def sample_comparison(run: Path, group_by: str, sample: str) -> dict[str, Any]:
     columns = [name for name in cells if name.startswith(("metadata__", "annotation__")) and name != "metadata__original_cell_id"]
     if group_by and group_by not in columns:
         raise ValueError("Choose a supplied metadata column for comparison.")
-    frame = cells.copy()
+    frame = cells.copy(deep=False)
     filtered = "preview" in manifest["completed"]
     if filtered:
-        saved = pd.read_csv(run / "preview" / "cells.tsv", sep="\t", index_col="cell_id", dtype={"cell_id": str}, keep_default_na=False)
+        saved = pd.read_csv(run / "preview" / "cells.tsv", sep="\t", usecols=["cell_id", "retained"], index_col="cell_id", dtype={"cell_id": str}, keep_default_na=False)
         if not saved.index.is_unique or set(saved.index) != set(frame.index):
             raise ValueError("Preview cell IDs do not match input metrics.")
         frame["retained"] = saved.loc[frame.index, "retained"].astype(str).eq("True").to_numpy()

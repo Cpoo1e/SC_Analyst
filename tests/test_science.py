@@ -11,8 +11,8 @@ import pandas as pd
 from scipy import sparse
 
 from sc_analyst.contracts import Thresholds, validate_code
-from sc_analyst.science import calculate_metrics, execute_filters, prepare_counts
-from sc_analyst.storage import environment, seal_checkpoint, verify_checkpoint
+from sc_analyst.science import FilterContext, calculate_metrics, prepare_counts
+from sc_analyst.storage import environment, read_cells, seal_checkpoint, verify_checkpoint
 
 
 def dataset() -> ad.AnnData:
@@ -59,6 +59,69 @@ class ScienceTests(unittest.TestCase):
                 with self.subTest(first=first), self.assertRaisesRegex(ValueError, "integer raw counts"):
                     prepare_counts(root, None, None)
 
+    def test_h5ad_reads_only_selected_layer_and_axes(self) -> None:
+        """Skip unused X, raw, other layers and embeddings while preserving both axes."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            path = Path(directory) / "data.h5ad"
+            data = dataset()
+            data.layers["counts"] = data.X.tocsc()
+            data.X = data.X * 0.25
+            data.raw = data
+            data.obs["donor"] = ["001", "1", "NA"]
+            data.var["gene_symbols"] = ["mt-a", "B", "C"]
+            data.obsm["unused"] = np.ones((3, 2))
+            data.write_h5ad(path)
+            with patch("sc_analyst.science.ad.read_h5ad", side_effect=AssertionError("read entire file")):
+                counts = prepare_counts(path, None, "counts")
+                with self.assertRaisesRegex(ValueError, "does not exist"):
+                    prepare_counts(path, None, "missing")
+                with self.assertRaisesRegex(ValueError, "integer raw counts"):
+                    prepare_counts(path, None, None)
+            self.assertTrue(sparse.isspmatrix_csr(counts.X))
+            np.testing.assert_array_equal(counts.X.toarray(), dataset().X.toarray())
+            self.assertTrue(counts.var_names.equals(data.var_names))
+            self.assertEqual(list(counts.var["gene_symbols"]), ["mt-a", "B", "C"])
+            self.assertFalse(counts.layers or counts.obsm or counts.raw)
+            cells, _, _ = calculate_metrics(counts, "MT-")
+            path = path.with_suffix(".tsv")
+            cells.to_csv(path, sep="\t")
+            self.assertEqual(list(read_cells(path)["metadata__donor"]), ["001", "1", "NA"])
+
+    def test_canonical_detections_and_retained_blocks_match_dense_reference(self) -> None:
+        """Exercise explicit zeros, duplicates, empty blocks and a partial last block."""
+        data = dataset()
+        data.X = sparse.csr_matrix(([0., 1., 1., 8., 5., 5.], [2, 0, 0, 1, 1, 2], [0, 4, 6, 6]), shape=(3, 3))
+        cells, genes, _ = calculate_metrics(data, "MT-")
+        np.testing.assert_array_equal(cells["n_genes"], [2, 2, 0])
+        np.testing.assert_array_equal(genes["n_cells"], [1, 2, 1])
+        self.assertEqual(data.X.nnz, 6)
+        dense = np.zeros((4100, 3))
+        dense[[0, 2047, 4096, 4099]] = [[1, 0, 3], [0, 4, 5], [2, 0, 1], [0, 1, 0]]
+        data = ad.AnnData(sparse.csr_matrix(dense))
+        data.obs["sample"] = "A"
+        cells, _, _ = calculate_metrics(data, "MT-")
+        plan = {"samples": {"A": Thresholds(min_counts=2).model_dump()}, "min_cells": 2}
+        result = FilterContext(plan, data, cells)
+        retained = dense[dense.sum(axis=1) >= 2]
+        np.testing.assert_array_equal(result.gene_counts, retained.sum(axis=0))
+        np.testing.assert_array_equal(result.gene_prevalence, (retained > 0).sum(axis=0))
+        np.testing.assert_array_equal(result.gene_mask, [True, False, True])
+        with self.assertRaisesRegex(ValueError, "cell IDs"):
+            FilterContext(plan, data, cells.iloc[::-1])
+
+    def test_table_import_preserves_quoted_ids_and_rejects_ragged_rows(self) -> None:
+        """Never truncate an extra count or rename a gene matching the ID header."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            path = Path(directory) / "counts.csv"
+            path.write_text('ID,ID,B\n"cell,1",0,1\n', encoding="utf-8")
+            data = prepare_counts(path, None, None)
+            self.assertEqual(list(data.obs_names), ["cell,1"])
+            self.assertEqual(list(data.var_names), ["ID", "B"])
+            for row in ("001,1", "001,1,2,3"):
+                path.write_text("cell,A,B\n" + row + "\n", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "number of columns"):
+                    prepare_counts(path, None, None)
+
     def test_metrics_match_manual_calculation(self) -> None:
         """Confirm totals, detections and zero-count mitochondrial handling."""
         data = dataset()
@@ -76,8 +139,8 @@ class ScienceTests(unittest.TestCase):
         data = dataset()
         cells, _, _ = calculate_metrics(data, "MT-")
         code = "qc.apply_sample('a', min_genes=1, max_genes=None, min_counts=None, max_counts=None, max_pct_mt=10)\nqc.apply_sample('b', min_genes=1, max_genes=None, min_counts=None, max_counts=None, max_pct_mt=10)\nqc.filter_genes(min_cells=1)\n"
-        validate_code(code, ["a", "b"], Thresholds(), True)
-        context = execute_filters(code, data, cells)
+        plan = validate_code(code, ["a", "b"], Thresholds(), True)
+        context = FilterContext(plan, data, cells)
         np.testing.assert_array_equal(context.cell_mask, [False, True, False])
         np.testing.assert_array_equal(context.gene_mask, [False, True, True])
         self.assertIn("max_pct_mt", context.cells.loc["001", "exclusion_reason"])

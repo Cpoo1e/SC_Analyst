@@ -9,7 +9,7 @@ from scipy import sparse
 
 from sc_analyst.contracts import RunRequest, Thresholds, validate_code
 from sc_analyst.reporting import build_report, gene_groups, html_report, threshold_rows
-from sc_analyst.science import calculate_metrics, execute_filters
+from sc_analyst.science import FilterContext, calculate_metrics
 
 
 class ReportTests(unittest.TestCase):
@@ -25,7 +25,7 @@ class ReportTests(unittest.TestCase):
         """Count removed cells once while preserving every failed criterion."""
         cells, genes, _ = calculate_metrics(self.data, "MT-")
         plan = validate_code(self.code, ["a"], self.request.thresholds, True, self.request.disabled)
-        context = execute_filters(self.code, self.data, cells)
+        context = FilterContext(plan, self.data, cells)
         context.cells["retained"] = context.cell_mask
         genes["retained"] = context.gene_mask
         genes["n_cells_after_cell_filter"] = context.gene_prevalence
