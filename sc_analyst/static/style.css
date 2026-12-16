@@ -255,7 +255,6 @@ dialog::backdrop { background:#07111680; }
 .setup-details>summary::after { content:"+"; font-size:17px; color:var(--muted); font-weight:400; margin-left:auto; }
 .setup-details[open]>summary::after { content:"−"; }
 .setup-details .summary-note { margin:0 12px 0 auto; font-size:11px; }
-.form-actions { margin-top:28px; }
 .setup-card { scroll-margin-top:90px; }
 .setup-navigation ol { list-style:none; display:flex; padding:0; margin:0 0 34px; border-bottom:1px solid var(--border); gap:24px; }
 .setup-navigation li { flex:1; }
@@ -344,6 +343,5 @@ body.nav-collapsed { grid-template-columns:72px minmax(0,1fr); }
   .report-entry { align-items:flex-start; flex-direction:column; }
   .setup-details .summary-note { font-size:10px; margin-right:0; max-width:155px; text-align:right; }
   .checkpoints { flex-direction:column; align-items:flex-start; gap:12px; }
-  .form-actions>.hint { display:block; width:100%; }
 }
 @media(prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } *,*::before,*::after { transition:none !important; } }

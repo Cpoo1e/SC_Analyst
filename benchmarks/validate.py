@@ -298,12 +298,16 @@ def main() -> None:
         failed = False
         for case in cases():
             destination = OUTPUT / (case["name"] + ".json")
-            if destination.exists() and not args.repeat and not json.loads(destination.read_text()).get("failed"):
-                continue
+            if destination.exists() and not args.repeat:
+                previous = json.loads(destination.read_text())
+                if previous.get("exit_code") == 0 and previous.get("integrity_passed") and not previous.get("failed"):
+                    continue
             started = time.perf_counter()
             with (OUTPUT / (case["name"] + ".log")).open("w", encoding="utf-8") as log:
                 process = subprocess.run([sys.executable, "-B", str(Path(__file__)), "case", case["name"]], stdout=log, stderr=log, timeout=1800)
             record = json.loads(destination.read_text()) if destination.exists() else {"case": case, "failed": True}
+            if process.returncode and not record.get("failed"):
+                record = {"case": case, "failed": True, "reason": "Validation process failed. See the case log."}
             record.update(wall_seconds=time.perf_counter() - started, exit_code=process.returncode)
             destination.write_text(json.dumps(record, indent=2, allow_nan=False), encoding="utf-8")
             failed |= process.returncode != 0 or bool(record.get("failed"))

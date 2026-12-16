@@ -23,8 +23,11 @@ jobs:
       - name: Test Python backend
         shell: pwsh
         run: ./desktop/build/python/python.exe -m unittest discover -s tests -p 'test_*.py'
-      - name: Test desktop shell
-        run: node --test tests/test_desktop.js tests/test_desktop_browser.js
+      - name: Test interface and packaged desktop
+        shell: pwsh
+        run: |
+          $units = Get-ChildItem tests/test_*.js -Exclude '*browser*' | ForEach-Object { $_.FullName }
+          node --test @units tests/test_desktop_browser.js
       - uses: actions/upload-artifact@v4
         with:
           name: SC_Analyst-windows-x64

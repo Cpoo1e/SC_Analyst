@@ -111,7 +111,7 @@ async function chooseInput(event, kind) {
     if (answer.response === 2) return null;
     folder = answer.response === 1;
   }
-  const filters = kind === "metadata" ? [{name: "Cell metadata", extensions: ["csv", "tsv", "txt"]}] : [{name: "Count matrices", extensions: ["h5", "h5ad", "csv", "tsv", "txt"]}];
+  const filters = kind === "metadata" ? [{name: "Cell metadata", extensions: ["csv", "tsv"]}] : [{name: "Count matrices", extensions: ["h5", "hdf5", "h5ad", "csv", "tsv"]}];
   const result = await dialog.showOpenDialog(window, {title: folder ? "Select the folder containing matrix, barcodes and features" : "Select " + (kind === "metadata" ? "cell metadata" : "a count matrix"), properties: [folder ? "openDirectory" : "openFile"], filters: folder ? [] : [...filters, {name: "All files", extensions: ["*"]}]});
   return result.canceled ? null : result.filePaths[0];
 }

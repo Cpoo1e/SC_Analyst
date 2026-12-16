@@ -4,6 +4,15 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
+test("literal sample IDs and repeated input paths keep the correct overrides", () => {
+  const {inputs, plain} = sampleEditor();
+  inputs.add([{sample_id: "constructor", input_path: "a.csv"}, {sample_id: "__proto__", input_path: "b.csv"}, {sample_id: "again", input_path: "a.csv"}]);
+  const initial = plain(inputs.settings());
+  assert.deepEqual(initial.inputs.map(item => item.sample_id), ["constructor", "__proto__"]);
+  inputs.fill({...initial, sample_overrides: {["__proto__"]: {min_genes: 12}}});
+  assert.deepEqual(plain(inputs.settings()).sample_overrides, {["__proto__"]: {min_genes: 12}});
+});
+
 function sampleEditor() {
   const fields = {}, messages = [];
   function element() {

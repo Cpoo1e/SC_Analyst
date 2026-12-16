@@ -472,4 +472,7 @@ document.addEventListener("run-renamed", event => { if (run?.id === event.detail
 document.addEventListener("run-actions-error", event => message(event.detail));
 QCReview.initialize();
 refresh();
-setInterval(() => { if (!document.hidden) refresh(); }, 2500);
+setInterval(() => {
+  if (!document.hidden && (!report || !["completed", "cancelled"].includes(run?.status))) refresh();
+}, 2500);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });

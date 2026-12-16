@@ -51,11 +51,12 @@ test("QC views, linked drafts and responsive layout work in a real browser", {sk
     const capture = async (name) => { const result = await call("Page.captureScreenshot", {format: "png", captureBeyondViewport: false}); fs.writeFileSync(path.join(output, name + ".png"), Buffer.from(result.data, "base64")); };
     await call("Runtime.enable"); await call("Page.enable"); await call("Network.enable");
     await call("Emulation.setDeviceMetricsOverride", {width: 1440, height: 1050, deviceScaleFactor: 1, mobile: false});
-    const runs = await (await fetch("http://127.0.0.1:8000/api/runs")).json();
+    const base = process.env.SC_BROWSER_API || "http://127.0.0.1:8000";
+    const runs = await (await fetch(`${base}/api/runs`)).json();
     const run = runs.find((item) => item.completed.includes("preview"));
     assert.ok(run, "A saved QC preview is needed for this read-only browser regression.");
-    const saved = await (await fetch(`http://127.0.0.1:8000/api/runs/${run.id}/qc`)).json();
-    await call("Page.navigate", {url: `http://127.0.0.1:8000/qc/${run.id}#overview`});
+    const saved = await (await fetch(`${base}/api/runs/${run.id}/qc`)).json();
+    await call("Page.navigate", {url: `${base}/qc/${run.id}#overview`});
     await waitFor("document.querySelectorAll('#stats strong').length === 3 && document.querySelector('#sample-select').value !== ''");
     await evaluate("if (document.documentElement.dataset.theme === 'dark') document.querySelector('#theme-toggle').click()");
     const sample = await evaluate("document.querySelector('#sample-select').value");
@@ -215,7 +216,7 @@ test("QC views, linked drafts and responsive layout work in a real browser", {sk
     await evaluate("document.querySelector('.plot-options > summary').click()");
     await capture("cell-qc-mobile");
     await call("Emulation.setDeviceMetricsOverride", {width: 1440, height: 1050, deviceScaleFactor: 1, mobile: false});
-    await call("Page.navigate", {url: "http://127.0.0.1:8000/"});
+    await call("Page.navigate", {url: `${base}/`});
     await waitFor("document.querySelector('#thresholds select') && document.querySelector('#history a')");
     assert.equal(await evaluate("document.querySelector('#input-path').value"), "");
     assert.equal(await evaluate("document.querySelector('#workspace').hidden"), true);
@@ -227,7 +228,7 @@ test("QC views, linked drafts and responsive layout work in a real browser", {sk
     await evaluate("document.querySelector('#history a').click()");
     await waitFor("document.querySelector('#stats strong') !== null");
     assert.match(await evaluate("location.pathname"), /^\/qc\//);
-    await call("Page.navigate", {url: `http://127.0.0.1:8000/?run=${run.id}`});
+    await call("Page.navigate", {url: `${base}/?run=${run.id}`});
     await waitFor("document.querySelector('#workspace') && !document.querySelector('#workspace').hidden");
     assert.match(await evaluate("location.search"), /^\?run=/);
     assert.equal(await evaluate("document.querySelector('#setup-heading').textContent"), "Analysis settings");
@@ -236,7 +237,7 @@ test("QC views, linked drafts and responsive layout work in a real browser", {sk
     assert.equal(await evaluate("document.querySelector('#input-path').value"), "");
     assert.deepEqual(errors, []);
     assert.deepEqual(mutations, []);
-    const after = await (await fetch(`http://127.0.0.1:8000/api/runs/${run.id}`)).json();
+    const after = await (await fetch(`${base}/api/runs/${run.id}`)).json();
     assert.deepEqual(after.request, saved.run.request);
   } finally {
     if (call && socket?.readyState === WebSocket.OPEN) await call("Browser.close").catch(() => {});

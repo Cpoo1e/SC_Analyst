@@ -163,14 +163,19 @@ const SampleInputs = (() => {
     saveEditor();
     entries = entries.filter(entry => entry.input_path);
     let first = null;
+    const byPath = new Map(entries.map(entry => [entry.input_path, entry]));
+    const names = new Set(entries.map(entry => entry.sample_id));
     for (const item of items) {
-      const existing = entries.find(entry => entry.input_path === item.input_path);
+      const existing = byPath.get(item.input_path);
       if (existing) { existing.selected = true; first ||= existing.key; continue; }
       const base = (item.sample_id || "sample_" + (serial + 1)).slice(0, 180);
       let name = base, suffix = 2;
-      while (entries.some(entry => entry.sample_id === name)) name = `${base}_${suffix++}`;
+      while (names.has(name)) name = `${base}_${suffix++}`;
       const entry = {key: String(++serial), selected: true, preserve: true, capture_id: item.capture_id || name, donor: "", condition: "", metadata_path: "", counts_layer: "", ...item, sample_id: name, overrides: {}};
-      entries.push(entry); first ||= entry.key;
+      entries.push(entry);
+      byPath.set(entry.input_path, entry);
+      names.add(name);
+      first ||= entry.key;
     }
     active = first || active;
     if (entries.filter(entry => entry.selected).length > 1 && el("doublet-batch")?.value === "sample") el("doublet-batch").value = "capture";
@@ -196,7 +201,8 @@ const SampleInputs = (() => {
     serial = 0;
     legacyOverrides = request.inputs?.length ? {} : structuredClone(request.sample_overrides || {});
     const items = request.inputs?.length ? request.inputs : [{sample_id: "sample_1", capture_id: "sample_1", input_path: request.input_path || "", metadata_path: request.metadata_path || "", counts_layer: request.counts_layer || ""}];
-    entries = items.map(item => ({donor: "", condition: "", metadata_path: "", counts_layer: "", ...item, key: String(++serial), selected: true, preserve: !request.inputs?.length, overrides: request.inputs?.length ? structuredClone(request.sample_overrides?.[item.sample_id] || {}) : {}}));
+    const overrides = Object.assign(Object.create(null), request.sample_overrides);
+    entries = items.map(item => ({donor: "", condition: "", metadata_path: "", counts_layer: "", ...item, key: String(++serial), selected: true, preserve: !request.inputs?.length, overrides: request.inputs?.length ? structuredClone(overrides[item.sample_id] || {}) : {}}));
     active = entries[0].key;
     el("sample-editor").dataset.sampleKey = "";
     el("sample-exceptions").open = false;

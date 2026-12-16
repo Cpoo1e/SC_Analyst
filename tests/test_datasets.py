@@ -368,4 +368,5 @@ class DownloadTests(unittest.TestCase):
                 self.assertTrue(listing["entries"][0]["path"].startswith("public/"))
                 with self.assertRaises(HTTPError) as denied:
                     urlopen(Request(api + "/api/datasets/downloads", data=b"{}", headers={"Content-Type": "application/json", "Origin": "https://example.org"}), timeout=5)
+                denied.exception.close()
                 self.assertEqual(denied.exception.code, 403)

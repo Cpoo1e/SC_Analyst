@@ -57,7 +57,7 @@ The QC **Viewing** selector switches between a sample and **All samples (combine
 | --- | --- |
 | Off | No filter on that metric |
 | Value | Apply the explicit user-entered bound |
-| Adaptive | Calculate a separate statistical bound per sample; available for cell rules |
+| Adaptive | Calculate a per-sample or pooled MAD bound for a cell rule |
 
 Adaptive bounds use median ± multiplier × **unscaled MAD**. **Within each sample** (default) calculates separate medians/MADs. **All input cells pooled** calculates shared medians/MADs directly from all cells, with equal weight per cell; larger samples contribute more. It does not average sample cutoffs. Use pooling only for comparable distributions; differing biology, depth or chemistry can distort a shared cutoff. Sample adaptive exceptions always use that sample's cells. Statistics include all input cells before filtering, including samples with exceptions. [OSCA QC guidance](https://bioconductor.org/books/3.12/OSCA/quality-control.html) discusses batch-specific thresholds and their limitations.
 
@@ -73,7 +73,7 @@ Pause takes effect at a stage boundary. Continue uses saved settings; changes cr
 
 ## Interactive plots and genes
 
-The sidebar links to five QC views. Collapse it with the header button; on narrow screens, the same button opens navigation. **New analysis** starts a blank setup, and recent analyses open their QC results directly. Input revisions use **Edit input settings** in the report.
+The sidebar links to five QC views. Collapse it with the header button; on narrow screens, the same button opens navigation. **New analysis** starts a blank setup, and recent analyses open their report once rules are built. Earlier runs open progress. Input revisions use **Edit input settings** in the report.
 
 | View | Contents |
 | --- | --- |
@@ -124,7 +124,7 @@ Console activity is stored in each run's `activity.sqlite3`, independently of im
 
 Runs save automatically after each completed stage; interrupted stages rerun when resumed. Unsubmitted setup/filter edits are not saved. Use the **…** button beside a history entry or the QC page's run name to rename it or remove it. Removal requires a separate **Permanently remove** confirmation and deletes that run's results, checkpoints and activity. Original dataset files and other revisions are kept. Active runs and runs whose files are used as another run's inputs cannot be removed. If Windows locks a result file, the app reports pending cleanup and retries on restart.
 
-The Docker `runs` volume stores immutable checkpoints, input hashes, package versions, selected rules, measured adaptive facts, executed code, exclusion tables, filtered `.h5ad` counts and HTML/JSON reports. Input files are preserved. Git backs up source and documentation, not datasets, analyses or model weights.
+The Docker `runs` volume stores immutable checkpoints, input hashes, package versions, selected rules, measured adaptive statistics, validated rule files, exclusion tables, filtered `.h5ad` counts and HTML/JSON reports. Input files are preserved. Git backs up source and documentation, not datasets, analyses or model weights.
 
 Checkpoint reuse verifies artifact hashes and recorded analysis/Python/app versions. FastAPI is recorded for provenance but does not block reuse when only the web framework changes. A genuine analysis-version mismatch names the changed packages and still requires the original environment or a new run.
 
@@ -132,18 +132,14 @@ Compose directs [Numba's compiled cache](https://numba.readthedocs.io/en/stable/
 
 `docker compose stop` stops the default services; use `docker compose --profile assistant stop` to include optional Ollama. Ordinary `down` retains volumes; **`down -v` deletes saved analyses, public downloads and models**. Back up host inputs and named volumes separately.
 
-There is no artificial cell-count cap or runtime limit. Import/filtering and optional doublet scoring currently load matrices into RAM; CSV/TSV import is dense. Workspace metrics are held in RAM; gene colouring reads sparse row blocks. This milestone does not implement FASTQ processing, ambient correction, empty-droplet calling or downstream analysis.
+CSV/TSV and modern dense AnnData inputs are converted to sparse counts in blocks. For modern AnnData, only the selected matrix, cell metadata and feature metadata are loaded. Other layers, embeddings and `raw` are omitted from QC exports. The sparse matrix, sample stacking, metric tables and optional doublet analysis still require RAM. Gene colouring reads bounded row blocks. This milestone does not implement FASTQ processing, ambient correction, empty-droplet calling or downstream analysis.
 
 ## Validation
 
 Public-data validation and bounded scaling measurements (2026-12-09) are in [benchmarks/README.md](benchmarks/README.md), with reproducible scripts and numeric results. Sixteen cases passed raw-count/identifier and independently recomputed cell-metric checks. The genotype-reference doublet results are useful but incomplete; these measurements do not establish universal thresholds or dataset-size guarantees. Plan-stage console writes are now batched without removing individual messages.
 
-Review (2026-12-09): 115 Python checks passed (one live check skipped), 80 JavaScript unit checks, two Chrome regressions and the packaged desktop workflow passed. Sparse import validation and atomic-save cleanup were tightened; adaptive planning now groups cells once. See [handover.md](handover.md#9-source-map-and-validation) for current project status and remaining work.
-
-Desktop review (2026-11-25): **110 Python checks passed** (one live repository check skipped), **80 JavaScript unit checks**, **two Chrome regressions** and **one packaged Electron workflow** passed. The review tightened shutdown and local-service requests, reduced history polling/rendering, removed duplicate gene readers and streamlined sample-aware preview masks. QC defaults and raw-count behaviour are unchanged.
+The [December 16 review](handover.md#9-source-map-and-validation) covers the current desktop preview. Nine local validation cases passed independent source-count, metric and export checks. See [paired performance measurements](benchmarks/README.md#december-16-refactor) for timing and memory limits.
 
 Use the [10x PBMC3K filtered matrix](https://cf.10xgenomics.com/samples/cell/pbmc3k/pbmc3k_filtered_gene_bc_matrices.tar.gz) from the [10x dataset page](https://www.10xgenomics.com/datasets/3-k-pbm-cs-from-a-healthy-donor-1-standard-1-1-0). Extract it under `data` and select its `hg19` folder. It contains already cell-called barcodes.
 
-The desktop checkpoint passes **103 Python tests**, **58 JavaScript unit tests**, **two Chrome regressions** and **one packaged Electron workflow**; one opt-in live repository check was skipped. The Windows tests use the bundled scientific environment. Coverage includes raw-count/ID preservation, optional doublets, pooled/per-sample MAD, revisions, private desktop access, native picker boundaries, exports, shutdown, restored history/theme and Unicode profile paths. The Electron regression removes external Python/Node from its search path. Multi-sample Chrome checks used a loopback fixture with the bundled Python; the public-loader browser test uses API fixtures. Screenshots are in ignored `results/desktop-browser`, `results/multi-sample-browser` and `results/dataset-tests`. The installed Docker services were not rebuilt/recreated.
-
-An earlier opt-in live check passed against GEO/BioStudies metadata and a small study-design file; it is skipped in the ordinary suite. Biological accuracy, other browser engines and in-memory scaling remain follow-up work. The pagination-reader warning was resolved during the code review.
+The ordinary test suite runs offline. A separate opt-in test checks live public repository metadata and a small BioStudies transfer.

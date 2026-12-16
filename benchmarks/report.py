@@ -1,6 +1,7 @@
 """Export compact, non-cell-level validation measurements for repository review."""
 
 import json
+from datetime import date
 from pathlib import Path
 import platform
 import sys
@@ -29,7 +30,8 @@ def main() -> None:
     fingerprints = []
     for case in cases():
         raw = json.loads((OUTPUT / (case["name"] + ".json")).read_text())
-        if raw.get("failed") or raw.get("exit_code") != 0 or not raw.get("independent_cell_metrics_passed") or not raw.get("independent_source_counts_passed"):
+        if (raw.get("failed") or raw.get("exit_code") != 0 or not raw.get("integrity_passed")
+                or not raw.get("independent_cell_metrics_passed") or not raw.get("independent_source_counts_passed")):
             raise ValueError("Validation is incomplete for " + case["name"])
         fingerprint = raw["source_sha256"]
         if fingerprint not in fingerprints:
@@ -54,7 +56,7 @@ def main() -> None:
         assert by_name[f"scale_inputs_{count}"]["retention"] == by_name[f"scale_30000_{count}_per_sample"]["retention"]
     profiles = [OUTPUT / name for name in ("plan-profile.txt", "plan-profile-batched.txt")]
     profile_times = [float(re.search(r"in ([0-9.]+) seconds", file.read_text()).group(1)) for file in profiles] if all(file.exists() for file in profiles) else None
-    summary = {"date": "2026-12-09", "platform": platform.platform(), **machine_info(), "job_commit_limit_gib": 7, "blas_openmp_threads": 1,
+    summary = {"date": date.today().isoformat(), "platform": platform.platform(), **machine_info(), "job_commit_limit_gib": 7, "blas_openmp_threads": 1,
                "environment": raw["environment"], "source_fingerprints": fingerprints,
                "sources": json.loads((OUTPUT / "sources.json").read_text()), "measurements": measurements,
                "browser_100k": json.loads((OUTPUT / "browser.json").read_text()),

@@ -9,6 +9,7 @@ import tarfile
 import threading
 import time
 import zipfile
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -17,6 +18,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
+
+from sc_analyst import __version__
 
 HOSTS = {"www.ncbi.nlm.nih.gov", "ftp.ncbi.nlm.nih.gov", "www.ebi.ac.uk", "ftp.ebi.ac.uk"}
 ACCESSION = re.compile(r"(?:GSE|GSM)[1-9]\d*|(?:E-[A-Z]+-|S-[A-Z]+)[1-9]\d*")
@@ -46,7 +49,7 @@ class RepositoryRedirect(HTTPRedirectHandler):
 
 def open_public(url: str) -> Any:
     """Open a supported repository with a finite connection/read timeout."""
-    return build_opener(RepositoryRedirect()).open(Request(public_url(url), headers={"User-Agent": "SC_Analyst/0.1 accession-loader"}), timeout=45)
+    return build_opener(RepositoryRedirect()).open(Request(public_url(url), headers={"User-Agent": f"SC_Analyst/{__version__} accession-loader"}), timeout=45)
 
 
 def remote_text(url: str) -> str:
@@ -159,6 +162,7 @@ def lookup_accession(value: str) -> dict[str, Any]:
                 studies.append(future.result())
                 checked.append({"source": source, "accession": identifier, "status": "Found"})
             except HTTPError as error:
+                error.close()
                 checked.append({"source": source, "accession": identifier, "status": "Not found" if error.code in {400, 404} else f"Repository unavailable (HTTP {error.code})"})
             except AccessionNotFound:
                 checked.append({"source": source, "accession": identifier, "status": "Not found"})
@@ -235,10 +239,12 @@ def unpack(source: Path, destination: Path, cancelled: threading.Event) -> list[
 
 def prepare_downloads(folder: Path, downloaded: list[Path], cancelled: threading.Event) -> dict[str, Any]:
     """Find supported matrices and pair exact matching 10x companion prefixes."""
-    pending, files = list(downloaded), []
+    pending, files = deque(downloaded), []
     archive_number = 0
     while pending:
-        path = pending.pop(0)
+        if cancelled.is_set():
+            raise InterruptedError("Download cancelled.")
+        path = pending.popleft()
         lower = path.name.lower()
         if lower.endswith((".tar", ".tar.gz", ".tgz", ".zip")):
             archive_number += 1
@@ -255,7 +261,8 @@ def prepare_downloads(folder: Path, downloaded: list[Path], cancelled: threading
     for file in files:
         directories.setdefault(file.parent, {}).setdefault(file.name.lower(), []).append(file)
     companions: set[Path] = set()
-    for matrix in sorted(files):
+    files.sort()
+    for matrix in files:
         match = re.fullmatch(r"(.*)matrix\.mtx(\.gz)?", matrix.name, re.IGNORECASE)
         if not match:
             continue
@@ -275,7 +282,7 @@ def prepare_downloads(folder: Path, downloaded: list[Path], cancelled: threading
             os.link(source, target / (stem + (".gz" if source.suffix.lower() == ".gz" else "")))
         companions.update((matrix, barcode, feature))
         candidates.append({"path": target.relative_to(folder).as_posix(), "name": prefix.rstrip("_-. ") or matrix.parent.name, "format": "10x MTX", "note": "Matrix and exact matching barcode/feature files."})
-    for path in sorted(files):
+    for path in files:
         if path in companions:
             continue
         lower = path.name.lower()

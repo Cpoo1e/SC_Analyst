@@ -49,9 +49,12 @@ test("native picker distinguishes 10x folders, matrix files and cancellation", a
   dialog.showMessageBox = async () => ({response: 1});
   await context.chooseInput({senderFrame: frame}, "counts");
   assert.deepEqual(Array.from(calls[1].properties), ["openDirectory"]);
+  dialog.showMessageBox = async () => ({response: 0});
+  await context.chooseInput({senderFrame: frame}, "counts");
+  assert.deepEqual(Array.from(calls[2].filters[0].extensions), ["h5", "hdf5", "h5ad", "csv", "tsv"]);
   dialog.showMessageBox = async () => ({response: 2});
   assert.equal(await context.chooseInput({senderFrame: frame}, "counts"), null);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
 });
 
 test("desktop installer and Python backend carry the same visible version", () => {

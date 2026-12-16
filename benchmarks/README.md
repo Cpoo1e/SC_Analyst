@@ -1,5 +1,17 @@
 # Validation and performance checkpoint — 2026-12-09
 
+## December 16 refactor
+
+Paired local runs used the same Windows environment and 7 GiB job limit as above. The baseline was `9e5762a`. The new measurements used the sparse and filtering changes in `116cf55`. Timings sum scientific stages, excluding fixture creation, UI and independent verification. Peak process working set includes fixture creation through export.
+
+| Replicated workload | Seconds before → after | Peak MiB before → after | Cells retained in both |
+| --- | ---: | ---: | ---: |
+| PBMC, 100,000 cells, one sample | 19.76 → 9.47 | 3,209 → 2,236 | 95,370 |
+| PBMC, 30,000 cells, 100 samples | 7.40 → 4.00 | 1,401 → 819 | 28,398 |
+| Brain, 30,000 cells, one sample | 12.67 → 9.99 | 4,673 → 2,462 | 24,850 |
+
+These are single comparisons with variable filesystem caching. They do not measure whole-app memory or guarantee a speedup. The three workloads plus PBMC Off, adaptive and gene-prevalence cases, mouse brain, nuclei and Demuxlet passed independent input and cell-metric checks and exact retained-matrix comparisons. Saved cell and gene tables and rule files matched prior results byte for byte. The gene-prevalence case exposed a tie-order difference in ranked genes. Restoring the original sort reproduced the original report exactly. The December 9 JSON remains the historical 16-case record.
+
 This opt-in suite exercises production QC stages on public count matrices and measures bounded scaling workloads. [results.json](results.json) contains the numeric results, input download hashes, package versions and measured source fingerprints. Matrices, per-cell labels, checkpoints, profiles and screenshots remain under ignored `results/validation`.
 
 ## Real datasets and integrity

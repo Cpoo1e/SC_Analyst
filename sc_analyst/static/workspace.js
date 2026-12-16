@@ -386,7 +386,7 @@ const QCWorkspace = (() => {
     el("cell-rule-select").addEventListener("change", () => focusRule(el("cell-rule-select").value || null));
     el("rule-only").addEventListener("change", () => focusRule(focusedRule, el("rule-only").checked));
     el("ws-clear-selection").addEventListener("click", () => { invalidateSelection(); schedule(); });
-    el("ws-reset-draft").addEventListener("click", () => { overrides = structuredClone(run.request.sample_overrides || {}); fillThresholdSettings(run.request); dirty = false; schedule(); });
+    el("ws-reset-draft").addEventListener("click", () => { overrides = Object.assign(Object.create(null), structuredClone(run.request.sample_overrides || {})); fillThresholdSettings(run.request); dirty = false; schedule(); });
     el("ws-inherit-bounds").addEventListener("click", () => { const sample = el("ws-sample").value; if (sample) { delete overrides[sample]; dirty = true; schedule(); } });
     el("ws-apply").addEventListener("click", applyDraft);
     el("drawer-apply").addEventListener("click", applyDraft);
@@ -485,7 +485,7 @@ const QCWorkspace = (() => {
     const changed = checkpoint !== nextRun.completed.join("|");
     run = nextRun;
     if (!initialized) initialize();
-    if (first) overrides = structuredClone(run.request.sample_overrides || {});
+    if (first) overrides = Object.assign(Object.create(null), structuredClone(run.request.sample_overrides || {}));
     el("ws-apply").disabled = loading || !valid || !data || ["running", "pause_requested", "cancelling"].includes(run.status);
     el("drawer-apply").disabled = el("ws-apply").disabled || !dirty;
     if (!report) { if (first) renderExceptions(); return; }

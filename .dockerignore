@@ -8,6 +8,9 @@ checkpoints
 models
 .env*
 tests
+desktop
+benchmarks
+.github
 *.h5ad
 *.h5
 *.mtx*
