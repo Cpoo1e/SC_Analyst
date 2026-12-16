@@ -68,12 +68,27 @@ def environment() -> dict[str, str]:
 def seal_checkpoint(directory: Path, stage: str, env: dict[str, str]) -> None:
     """Write hashes only after every stage artifact has been produced."""
     files = {file.name: sha256(file) for file in directory.iterdir() if file.is_file()}
-    write_json(directory / "checkpoint.json", {"stage": stage, "created_at": now(), "environment": env, "files": files})
+    source = Path(__file__).parent
+    modules = ("contracts", "doublets", "qc", "reporting", "science", "worker")
+    implementation = {name: sha256(source / (name + ".py")) for name in modules}
+    write_json(directory / "checkpoint.json", {"stage": stage, "created_at": now(), "environment": env,
+                                               "source_sha256": implementation, "files": files})
 
 
 def verify_checkpoint(directory: Path) -> None:
     """Verify artifact hashes and analysis versions; FastAPI is provenance only."""
-    checkpoint = read_json(directory / "checkpoint.json")
+    marker = directory / "checkpoint.json"
+    if directory.is_symlink() or directory.is_junction() or marker.is_symlink() or not marker.is_file():
+        raise ValueError("Checkpoint verification failed: missing or redirected checkpoint.")
+    checkpoint = read_json(marker)
+    files = checkpoint.get("files")
+    if not isinstance(files, dict) or not files or not checkpoint.get("environment"):
+        raise ValueError("Checkpoint verification failed: incomplete manifest.")
+    if directory.name in STAGES:
+        if checkpoint.get("stage") != directory.name:
+            raise ValueError("Checkpoint verification failed: incorrect stage.")
+        if any(entry.name != marker.name and entry.name not in files for entry in directory.iterdir()):
+            raise ValueError("Checkpoint verification failed: unrecorded artifacts.")
     current = environment()
     mismatches = [
         f"{name}: {value} -> {current.get(name, 'not installed')}"
@@ -82,7 +97,7 @@ def verify_checkpoint(directory: Path) -> None:
     ]
     if mismatches:
         raise ValueError("Checkpoint package versions differ from this environment: " + "; ".join(mismatches) + ". Use the original image or start a new run.")
-    for name, expected in checkpoint["files"].items():
+    for name, expected in files.items():
         path = directory / name
-        if path.parent != directory or not path.is_file() or sha256(path) != expected:
+        if Path(name).name != name or path.is_symlink() or not path.is_file() or sha256(path) != expected:
             raise ValueError(f"Checkpoint verification failed: {name}.")

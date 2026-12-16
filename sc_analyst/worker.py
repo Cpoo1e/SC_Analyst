@@ -167,7 +167,11 @@ def export_counts(run: Path, work: Path, request: RunRequest, manifest: dict[str
     report_data = read_json(run / "preview" / "report.json") if (run / "preview" / "report.json").exists() else None
     report = html_report(run.name, report_data, report_data["thresholds"], decision["explanation"], code) if report_data else "<!doctype html><meta charset='utf-8'><h1>Legacy QC run</h1><pre>" + html.escape(json.dumps(summary, indent=2)) + "</pre>"
     (work / "report.html").write_text(report, encoding="utf-8")
-    write_json(work / "provenance.json", {"run": manifest, "inputs": read_json(run / "import" / "inputs.json"), "decision": decision, "generated_code": code, "retention": summary, "environment": environment()})
+    checkpoints = {stage: read_json(run / stage / "checkpoint.json") for stage in ("import", "metrics", "doublets", "plan", "preview")
+                   if (run / stage / "checkpoint.json").is_file()}
+    write_json(work / "provenance.json", {"run": manifest, "inputs": read_json(run / "import" / "inputs.json"),
+                                          "decision": decision, "generated_code": code, "retention": summary,
+                                          "environment": environment(), "checkpoints": checkpoints})
     progress(f"Export files written: {result.n_obs:,} cells and {result.n_vars:,} genes. Sealing hashes before publishing the checkpoint.")
 
 

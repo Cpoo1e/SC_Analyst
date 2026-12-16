@@ -67,7 +67,12 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn("max_pct_mt", cells.loc["001", "exclusion_reason"])
             self.assertEqual(read_json(run / "preview" / "summary.json")["cells_retained"], 1)
             self.assertIsNone(read_json(run / "plan" / "decision.json")["model"])
-            self.assertTrue((run / "export" / "provenance.json").exists())
+            provenance = read_json(run / "export" / "provenance.json")
+            for stage in ("import", "metrics", "plan", "preview"):
+                checkpoint = provenance["checkpoints"][stage]
+                self.assertEqual(checkpoint, read_json(run / stage / "checkpoint.json"))
+                self.assertEqual(len(checkpoint["source_sha256"]["science"]), 64)
+            self.assertNotIn("doublets", provenance["checkpoints"])
             report = read_json(run / "preview" / "report.json")
             self.assertEqual(report["totals"]["final_counts"], 10)
             self.assertEqual(report["samples"]["sample_1"]["metrics"]["n_genes"]["after"]["quantiles"]["median"], 2)

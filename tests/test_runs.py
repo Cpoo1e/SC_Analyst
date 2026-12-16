@@ -16,6 +16,60 @@ from sc_analyst.storage import environment, read_json, seal_checkpoint, verify_c
 class RunTests(unittest.TestCase):
     """Protect durable pause state and immutable revision artifacts."""
 
+    def test_recovered_checkpoints_cannot_skip_review(self) -> None:
+        """Honour each safety pause after a worker publishes just before interruption."""
+        cases = [("metrics", {}, "Checkpoint saved"), ("doublets", {}, "Doublet scoring"),
+                 ("plan", {"requires_review": True}, "recorded warnings"),
+                 ("preview", {"empty_result": True}, "no cells or genes")]
+        for recovered, payload, reason in cases:
+            with self.subTest(stage=recovered), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+                manager = RunManager(Path(directory))
+                request = RunRequest(input_path="counts.csv", doublets=DoubletSettings(mode="score"), pause_after_preview=False)
+                with patch.object(manager, "start"):
+                    manifest = manager.create(request)
+                run = manager.path(manifest["id"])
+                for stage in ("import", "metrics", "doublets", "plan", "preview"):
+                    target = run / stage
+                    target.mkdir()
+                    write_json(target / ("decision.json" if stage == "plan" else "summary.json"), payload if stage == recovered else {})
+                    seal_checkpoint(target, stage, manifest["environment"])
+                    if stage == recovered:
+                        break
+                    manifest["completed"].append(stage)
+                manifest.update(status="running", stage=recovered)
+                manager.save(run, manifest)
+                with patch("sc_analyst.runs.subprocess.Popen") as worker:
+                    manager.drive(manifest["id"])
+                    worker.assert_not_called()
+                saved = manager.get(manifest["id"])
+                self.assertEqual(saved["completed"][-1], recovered)
+                self.assertEqual(saved["status"], "paused")
+                self.assertIn(reason, saved["pause_reason"])
+
+    def test_invalid_stage_cannot_leave_a_partial_revision(self) -> None:
+        """Reject unrecorded artifacts, swapped stages and incomplete inventories atomically."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            manager = RunManager(Path(directory))
+            request = RunRequest(input_path="counts.csv")
+            with patch.object(manager, "start"):
+                parent = manager.create(request)
+                run = manager.path(parent["id"])
+                for stage in ("import", "metrics"):
+                    target = run / stage
+                    target.mkdir()
+                    (target / "result.txt").write_text("intact", encoding="utf-8")
+                    seal_checkpoint(target, stage, parent["environment"])
+                parent["completed"] = ["import", "metrics"]
+                manager.save(run, parent)
+                marker = run / "metrics" / "checkpoint.json"
+                valid = read_json(marker)
+                for changes in ({"stage": "import"}, {"files": {}}, {"files": {"other": "missing"}}):
+                    write_json(marker, {**valid, **changes})
+                    with self.assertRaisesRegex(ValueError, "Checkpoint verification failed"):
+                        manager.create(request, parent["id"])
+                    self.assertEqual(list(manager.root.iterdir()), [run])
+                    self.assertEqual((run / "import" / "result.txt").read_text(), "intact")
+
     def test_rename_persists_without_changing_scientific_state(self) -> None:
         """Keep identity, request, active status and sealed artifact bytes unchanged."""
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:

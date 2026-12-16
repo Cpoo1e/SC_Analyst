@@ -6,6 +6,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 from uuid import uuid4
 
@@ -138,39 +139,44 @@ class RunManager:
         if request.model is not None:
             raise ValueError("New QC runs do not use model-based Auto settings. Refresh the page and choose explicit rules; local advice is separate.")
         with self.lock:
-            if self.active is not None:
+            if self.active is not None or self.stopping:
                 raise ValueError("Pause or finish the active analysis before starting another run.")
-            if parent_id:
-                self.path(parent_id)
             run_id = uuid4().hex
-            path = self.root / run_id
-            path.mkdir()
             manifest: dict[str, Any] = {"id": run_id, "parent_id": parent_id, "created_at": now(), "request": request.model_dump(), "template_version": TEMPLATE_VERSION, "qc_engine_version": QC_ENGINE_VERSION, "environment": environment(), "status": "paused", "stage": None, "completed": [], "error": None, "pause_reason": None, "events": []}
-            if parent_id:
-                parent = self.path(parent_id)
-                original = read_json(parent / "run.json")
-                compatible = all(original["request"].get(key, [] if key == "inputs" else None) == manifest["request"].get(key) for key in INPUT_FIELDS)
-                if compatible:
-                    for stage in ("import", "metrics", "doublets"):
-                        previous_doublets = DoubletSettings.model_validate(original["request"].get("doublets", {}))
-                        if stage == "doublets" and (request.doublets.mode == "off" or previous_doublets.mode == "off" or
-                                                    (previous_doublets.batch_key, previous_doublets.expected_rate) != (request.doublets.batch_key, request.doublets.expected_rate)):
-                            break
-                        if stage not in original["completed"]:
-                            break
-                        verify_checkpoint(parent / stage)
-                        target = path / stage
-                        target.mkdir()
-                        for file in (parent / stage).iterdir():
-                            try:
-                                os.link(file, target / file.name)
-                            except OSError:
-                                shutil.copy2(file, target / file.name)
-                        manifest["completed"].append(stage)
-                        manifest["events"].append({"stage": stage, "event": "checkpoint_reused", "at": now(), "message": f"Reused verified {stage} checkpoint from {parent_id}; this stage was not rerun."})
-            self.save(path, manifest)
+            with TemporaryDirectory(dir=self.root) as staging:
+                path = Path(staging) / run_id
+                path.mkdir()
+                if parent_id:
+                    self._reuse_checkpoints(path, manifest, request, parent_id)
+                self.save(path, manifest)
+                path.rename(self.root / run_id)
             self.start(run_id)
             return self.get(run_id)
+
+    def _reuse_checkpoints(self, path: Path, manifest: dict[str, Any], request: RunRequest, parent_id: str) -> None:
+        """Copy only compatible verified stages into an unpublished revision."""
+        original = self.get(parent_id)
+        if any(original["request"].get(key, [] if key == "inputs" else None) != manifest["request"][key] for key in INPUT_FIELDS):
+            return
+        parent = self.path(parent_id)
+        for stage in ("import", "metrics", "doublets"):
+            if stage not in original["completed"]:
+                break
+            if stage == "doublets":
+                previous = DoubletSettings.model_validate(original["request"].get("doublets", {}))
+                current = request.doublets
+                if "off" in (current.mode, previous.mode) or (previous.batch_key, previous.expected_rate) != (current.batch_key, current.expected_rate):
+                    break
+            verify_checkpoint(parent / stage)
+            target = path / stage
+            target.mkdir()
+            for file in (parent / stage).iterdir():
+                try:
+                    os.link(file, target / file.name)
+                except OSError:
+                    shutil.copy2(file, target / file.name)
+            manifest["completed"].append(stage)
+            manifest["events"].append({"stage": stage, "event": "checkpoint_reused", "at": now(), "message": f"Reused verified {stage} checkpoint from {parent_id}; this stage was not rerun."})
 
     def start(self, run_id: str) -> None:
         """Resume a paused or failed run without changing its original parameters."""
@@ -212,6 +218,38 @@ class RunManager:
             self.save(path, manifest)
             return manifest
 
+    def _finish_stage(self, path: Path, stage: str, recovered: bool) -> bool:
+        """Apply the same review gates to newly published and recovered checkpoints."""
+        manifest = read_json(path / "run.json")
+        if stage in manifest["completed"]:
+            return False
+        manifest["completed"].append(stage)
+        event = {"stage": stage, "event": "checkpoint_recovered" if recovered else "checkpoint_saved", "at": now()}
+        if recovered:
+            event["message"] = f"Verified an existing {stage} checkpoint after interruption; this stage was not rerun."
+        manifest["events"].append(event)
+        request = manifest["request"]
+        reason = None
+        if manifest["status"] == "cancelling":
+            manifest.update(status="cancelled", stage=None)
+        elif stage == "doublets":
+            reason = "Doublet scoring complete. Build QC rules to review library scores, thresholds and unassessed cells."
+        elif stage == "preview" and read_json(path / "preview" / "summary.json").get("empty_result"):
+            reason = "These filters leave no cells or genes. Create a revision before exporting."
+        elif stage == "plan":
+            decision = read_json(path / "plan" / "decision.json")
+            if decision.get("requires_review"):
+                reason = ("No QC filters will be applied. Continuing retains all cells and genes; create a revision to change the policy."
+                          if decision.get("no_filters_selected") else
+                          "The QC policy needs review. Check its recorded warnings or legacy questions; revise settings to change the policy.")
+        if stage != "export" and manifest["status"] != "cancelled":
+            if self.stopping or manifest["status"] == "pause_requested" or request.get("pause_after_" + stage):
+                reason = reason or f"Checkpoint saved after {stage}."
+            if reason:
+                manifest.update(status="paused", stage=None, pause_reason=reason)
+        self.save(path, manifest)
+        return manifest["status"] in {"paused", "cancelled"}
+
     def drive(self, run_id: str) -> None:
         """Advance verified stages, preserving every successful checkpoint."""
         path = self.path(run_id)
@@ -222,11 +260,8 @@ class RunManager:
                 if (path / stage).exists():
                     verify_checkpoint(path / stage)
                     with self.lock:
-                        manifest = read_json(path / "run.json")
-                        if stage not in manifest["completed"]:
-                            manifest["completed"].append(stage)
-                            manifest["events"].append({"stage": stage, "event": "checkpoint_recovered", "at": now(), "message": f"Verified an existing {stage} checkpoint after interruption; this stage was not rerun."})
-                            self.save(path, manifest)
+                        if self._finish_stage(path, stage, recovered=True):
+                            return
                     continue
                 with self.lock:
                     manifest = read_json(path / "run.json")
@@ -261,20 +296,7 @@ class RunManager:
                         raise ValueError(failure.get("message", "Scientific worker stopped unexpectedly; check available memory and disk space."))
                 verify_checkpoint(path / stage)
                 with self.lock:
-                    manifest = read_json(path / "run.json")
-                    manifest["completed"].append(stage)
-                    manifest["events"].append({"stage": stage, "event": "checkpoint_saved", "at": now()})
-                    request = manifest["request"]
-                    decision = read_json(path / "plan" / "decision.json") if stage == "plan" else {}
-                    decision_review = decision.get("requires_review", False)
-                    empty_preview = stage == "preview" and read_json(path / "preview" / "summary.json").get("empty_result", False)
-                    doublet_review = stage == "doublets"
-                    pause = doublet_review or empty_preview or decision_review or manifest["status"] == "pause_requested" or (stage == "metrics" and request["pause_after_metrics"]) or (stage == "preview" and request["pause_after_preview"])
-                    if pause and stage != "export":
-                        reason = "Doublet scoring complete. Review library scores, thresholds and unassessed cells before continuing." if doublet_review else "These filters leave no cells or genes. Create a revision before exporting." if empty_preview else "No QC filters will be applied. Continuing retains all cells and genes; create a revision to change the policy." if decision.get("no_filters_selected") else "The QC policy needs review. Check its recorded warnings or legacy questions; revise settings to change the policy." if decision_review else f"Checkpoint saved after {stage}."
-                        manifest.update(status="paused", stage=None, pause_reason=reason)
-                    self.save(path, manifest)
-                    if pause and stage != "export":
+                    if self._finish_stage(path, stage, recovered=False):
                         return
             with self.lock:
                 manifest = read_json(path / "run.json")

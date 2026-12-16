@@ -145,7 +145,7 @@ def build_report(cells: pd.DataFrame, genes: pd.DataFrame, mt_available: bool) -
         report["gene_categories"].append({"group": group, "label": label, "before": int(selected.sum()), "retained": int((selected & gene_keep).sum()) if filtered else None, "removed": int((selected & ~gene_keep).sum()) if filtered else None, "input_counts": float(genes.loc[selected, "total_counts"].sum()), "final_counts": float(genes.loc[selected & gene_keep, remaining_column].sum()) if final_counts is not None else None})
     if filtered:
         report["reason_combinations"] = [{"reasons": str(reason).strip(";"), "cells": int(count)} for reason, count in cells.loc[~keep, "exclusion_reason"].value_counts().items()]
-        removed = genes.loc[~gene_keep].nlargest(25, "total_counts")
+        removed = genes.loc[~gene_keep].sort_values("total_counts", ascending=False).head(25)
         report["top_removed_genes"] = [{"gene_id": str(index), "symbol": str(row["gene_symbols"]), "input_counts": float(row["total_counts"]), "cells_before": int(row["n_cells"]), "cells_after_cell_filter": int(row["n_cells_after_cell_filter"])} for index, row in removed.iterrows()]
     for column in cells.columns:
         if not column.startswith("annotation__"):
