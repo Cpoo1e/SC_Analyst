@@ -1,8 +1,10 @@
-# Validation and performance checkpoint — 2026-12-09
+# QC validation and performance measurements
+
+These December 2026 measurements are historical. They describe the listed source revisions and datasets. They do not certify the beta.2 installer or its security changes. See the [release notes](../CHANGELOG.md).
 
 ## December 16 refactor
 
-Paired local runs used the same Windows environment and 7 GiB job limit as above. The baseline was `9e5762a`. The new measurements used the sparse and filtering changes in `116cf55`. Timings sum scientific stages, excluding fixture creation, UI and independent verification. Peak process working set includes fixture creation through export.
+Paired local runs used the same Windows environment and 7 GiB job limit described below. The baseline was `9e5762a`. The new measurements used the sparse and filtering changes in `116cf55`. Timings sum scientific stages, excluding fixture creation, UI and independent verification. Peak process working set includes fixture creation through export.
 
 | Replicated workload | Seconds before → after | Peak MiB before → after | Cells retained in both |
 | --- | ---: | ---: | ---: |

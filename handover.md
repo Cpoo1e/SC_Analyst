@@ -1,6 +1,6 @@
 # SC_Analyst handover
 
-Snapshot dated 2026-12-16 for [SC_Analyst](https://github.com/Cpoo1e/SC_Analyst) on `design/dataset-loading`. The Windows desktop preview uses app version `0.2.0-beta.1`, engine `qc_rules_v1` and template `qc_v2`. Docker is available for development.
+Technical notes for [SC_Analyst](https://github.com/Cpoo1e/SC_Analyst) `0.2.0-beta.2`, QC engine `qc_rules_v1`, template `qc_v2` and checkpoint format `1`. See the [user guide](docs/guide.md) and [release notes](CHANGELOG.md).
 
 ## 1. Purpose and scope
 
@@ -10,7 +10,7 @@ Implemented: count import, metrics, explicit/adaptive filtering, interactive cel
 
 ## 2. Operation and deployment
 
-The Windows installer bundles Electron, Python and scientific dependencies. Desktop data, history and caches live in `%APPDATA%\SC_Analyst`, separate from installation files and Docker volumes. Its authenticated server uses a random loopback port; open the desktop shortcut rather than a fixed URL. The design-preview installer is local under `desktop/dist`; the published GitHub beta is older. See [desktop/README.md](desktop/README.md). The Docker address remains [http://127.0.0.1:8000/](http://127.0.0.1:8000/); the following table describes Docker deployment.
+The Windows installer bundles Electron, Python and scientific dependencies. Desktop data, history and caches live in `%APPDATA%\SC_Analyst`, separate from installation files and Docker volumes. Its authenticated server uses a random loopback port; open the desktop shortcut rather than a fixed URL. The Windows build produces the versioned EXE and SHA-256 file under `desktop/dist`. See [desktop/README.md](desktop/README.md). The Docker address remains [http://127.0.0.1:8000/](http://127.0.0.1:8000/); the following table describes Docker deployment.
 
 | Component | Role |
 | --- | --- |
@@ -34,7 +34,7 @@ Settings: `SC_DATA_ROOT`, `SC_RUN_ROOT`, `SC_DOWNLOAD_ROOT` (Docker `/downloads`
 
 Public import uses accession routing rather than an LLM or general web browsing. GEO GSE/GSM records use the official SOFT self-record endpoint; GSE and E-GEOD identifiers resolve against both GEO and BioStudies. E-MTAB and S-BSST-style identifiers use BioStudies PageTab JSON plus `/info` for the canonical file root. GEO samples/parent series and linked BioStudies records can be looked up separately. Results distinguish source failures from missing records, retain original descriptions and do not infer raw counts from file names. Additional repositories are not implemented.
 
-`DatasetDownloads` saves immutable lookup catalogs under `/downloads/.catalogs`, and one durable manifest plus original/prepared files per random download ID. Clients submit catalog/file IDs, never arbitrary URLs. One transfer runs at a time; bounded-block downloads record progress, verify available byte lengths and hash downloaded bytes. The HTTPS allowlist applies to redirects too. Archive extraction rejects traversal, links, special files and overwrites; nested TAR/ZIP and gzip are supported. Exact companion prefixes yield canonical 10x folders through same-volume hard links. No samples are merged or dataset sizes capped. Count semantics still require user review and normal import validation. CSV/TSV needs cells in rows; custom text and incompatible metadata are not converted automatically.
+`DatasetDownloads` saves immutable lookup catalogs under `/downloads/.catalogs`, and one durable manifest plus original/prepared files per random download ID. Clients submit catalog/file IDs, never arbitrary URLs. One transfer runs at a time; bounded-block downloads record progress, verify available byte lengths and hash downloaded bytes. The HTTPS allowlist applies to redirects too. Archive extraction rejects traversal, links, special files and overwrites; nested TAR/ZIP and gzip are supported. Exact companion prefixes yield canonical 10x folders through same-volume hard links. Preparation keeps samples separate. One transfer permits four nested TAR/ZIP levels, 100,000 extracted entries and 64 GiB of expanded data across archives and standalone gzip streams. Writes check for a 1 GiB free-space reserve. Failed or cancelled jobs attempt to remove their own transfer files. Local matrix imports are independent of these archive limits. Count semantics still require user review and normal import validation. CSV/TSV needs cells in rows; custom text and incompatible metadata are not converted automatically.
 
 Transfer cancellation occurs between network reads/archive blocks; a read may wait up to 45 seconds. Restart marks active jobs interrupted. Completed transfers persist and can be selected again; failed/cancelled/interrupted transfers require a new selection/download and do not resume byte ranges. Partial network files are removed; other downloaded/prepared files remain in the volume. The `public/` path prefix is reserved for this read-only virtual root, including metadata. Public import copies the complete download manifest into sealed `import/inputs.json`, alongside the existing input hashes. This stores source provenance independently of the downloads volume.
 
@@ -91,6 +91,7 @@ The durable sequence is `import → metrics → [doublets] → plan → preview 
 | --- | --- |
 | import | Immutable counts.h5ad, input hashes and dimensions |
 | metrics | cells.tsv, genes.tsv, summary.json, report.json |
+| doublets (optional) | Per-cell scores in cells.tsv and capture summaries in summary.json |
 | plan | generated_qc.py, template.py.txt, decision.json |
 | preview | Exclusion/retention tables, final metrics, summary, JSON and HTML reports |
 | export | filtered_counts.h5ad, portable HTML report and provenance.json |
@@ -105,7 +106,7 @@ Permanent removal requires the exact run ID and `confirmed: true`. The manager l
 
 Compose sets `NUMBA_CACHE_DIR=/tmp/numba-cache` and `MPLCONFIGDIR=/tmp/matplotlib` on the existing writable `/tmp` tmpfs. This lets Scanpy/Numba import and compile as the nonroot user while keeping the application filesystem read-only. Cache state is temporary and is not scientific provenance or a dependency-version change. A failed doublet stage can retry from its saved import/metrics after the containers are recreated with this configuration.
 
-Revisions preserve parents and reuse verified import/metric checkpoints when the complete input list, single input path, metadata path, layer and mitochondrial prefix match. Doublet scores additionally reuse only when grouping and expected rate match; changing threshold or score/remove mode reuses scores. Off omits that stage. Reuse is path/settings-based; replacing input files at the same path requires a fresh run to guarantee reimport. Checkpoint validation requires recorded analysis/Python/app versions to match and verifies artifact hashes. FastAPI is retained as provenance only; its version does not affect reuse. Newly installed packages absent from an old checkpoint do not invalidate it by themselves. Genuine mismatches report recorded/current versions; saved checkpoints are never rewritten to bypass a mismatch.
+Revisions preserve parents and reuse verified import/metric checkpoints when the complete input list, single input path, metadata path, layer and mitochondrial prefix match. Doublet scores additionally reuse only when grouping and expected rate match; changing threshold or score/remove mode reuses scores. Off omits that stage. Reuse is path/settings-based; replacing input files at the same path requires a fresh run to guarantee reimport. Checkpoint validation verifies file hashes and recorded Python and scientific versions. Format 1 checks engine and template separately from the application and FastAPI versions. Legacy checkpoints still require an exact app version, except for beta.1 to beta.2 with matching engine and template recorded in run.json. Bump the compatibility fields when changing a scientific or persistence contract. Newly installed packages absent from an old checkpoint do not invalidate it by themselves. Genuine mismatches report recorded/current versions; saved checkpoints are never rewritten to bypass a mismatch.
 
 A warning pause allows review of unset adaptive rules. A no-filter policy is explicitly labelled; unchanged counts can be exported. An empty preview forces a pause regardless of checkpoint settings; coordinator and UI require revision before export. The worker also rejects exporting a matrix with no retained cells or no retained genes.
 
@@ -157,7 +158,7 @@ Ollama is contacted only when users load models or ask a question. `POST /api/ru
 
 The server reads the latest metrics/preview checkpoint. It supplies selected-sample summaries, global retention totals, relevant rule values/effects/evidence, user settings/context and method limitations. Histogram arrays and the full count matrix are omitted. The latest snapshot is placed after history in the prompt.
 
-Only permitted local HTTP endpoints and installed models without advertised cloud inference are accepted. Replies are plain text, limited to 768 generated tokens; no code/tool/policy protocol exists. Local advice cannot call the run coordinator or modify settings/artifacts. Runtime failure is an optional-advice error, not a scientific failure.
+Model discovery and each chat first require `/api/status` to report `cloud.disabled` as Boolean true. The client disables proxies and rejects redirects. Only allowed local runtime endpoints and installed models without advertised cloud inference are accepted. A trusted runtime is still required. Replies are plain text, limited to 768 generated tokens; no code/tool/policy protocol exists. Local advice cannot call the run coordinator or modify settings/artifacts. Runtime failure is an optional-advice error, not a scientific failure.
 
 The page displays replies as text, never executable HTML. Chat history is kept only in page memory and cleared on refresh, model changes and sample selection changes. Replies from an older sample request are discarded. Chat is not saved in scientific provenance. Advice remains unverified interpretation; users apply any suggestion through explicit controls.
 
@@ -190,9 +191,9 @@ Hosts are restricted to localhost, 127.0.0.1 and testserver. Cross-origin mutati
 
 ## 9. Source map and validation
 
-The December 16 review passed 130 Python tests, 86 JavaScript unit tests, three Chrome workflows and the packaged Windows Electron workflow. One live GEO/BioStudies test was skipped. Browser coverage included the loader fixture, multi-sample QC and revisions, responsive reports, exports and history. Both browser review tests accept a loopback fixture via `SC_BROWSER_API`. The layout test also requires `SC_GUI_BROWSER=1` and a saved single-sample preview.
+The December 16 review of the pre-beta.2 development snapshot passed 130 Python tests, 86 JavaScript unit tests, three Chrome workflows and the packaged Windows Electron workflow. These results predate beta.2 hardening. One live GEO/BioStudies test was skipped. Browser coverage included the loader fixture, multi-sample QC and revisions, responsive reports, exports and history. Both browser review tests accept a loopback fixture via `SC_BROWSER_API`. The layout test also requires `SC_GUI_BROWSER=1` and a saved single-sample preview.
 
-[Validation and benchmarks](benchmarks/README.md#december-16-refactor) cover count preservation, independently computed metrics, doublet reference results and resource use. Release work remains for signed packages, upgrade testing, reproducible Docker dependency resolution, and evaluation on additional independently labelled captures.
+[Validation and benchmarks](benchmarks/README.md#december-16-refactor) cover count preservation, independently computed metrics, doublet reference results and resource use. Outstanding work includes a clean Windows installation and upgrade check, signed packages, reproducible Docker dependency resolution and evaluation on additional independently labelled captures.
 
 Console events are stored in each run's `activity.sqlite3`. The UI requests up to 250 events at a time by cursor while open. It follows new entries, cancels obsolete requests on run changes and preserves historical timestamps. The console is read-only. Setup exceptions are page-local until submission.
 
@@ -231,4 +232,4 @@ Python tests use unittest. JavaScript tests use the Node test runner, with separ
 
 Git stores source, tests and documentation, not matrices, analyses or models. Preserve host inputs and the runs/models volumes separately; pause/stop computation before a consistent backup. Ordinary Compose down retains volumes; down -v deletes them. Keep a compatible image for restoring checkpoints with exact package-version checks.
 
-For subsequent work, validate this QC milestone before adding downstream analysis. Preserve explicit user control, optional advice, immutable counts, measured provenance and reviewable revisions. Read AGENTS.md first; its repository write boundary, test/execution restrictions and checkpoint commit/push requirements remain in force.
+For release preparation follow [the maintainer checklist](CONTRIBUTING.md#release-checklist). Development agents must also follow [AGENTS.md](AGENTS.md).

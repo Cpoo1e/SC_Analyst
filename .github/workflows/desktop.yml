@@ -2,6 +2,14 @@ name: Windows desktop installer
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'sc_analyst/**'
+      - 'desktop/**'
+      - 'tests/**'
+      - 'requirements.txt'
+      - '.github/workflows/desktop.yml'
 
 permissions:
   contents: read
@@ -9,14 +17,21 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.14'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
+          package-manager-cache: false
+      - name: Check high and critical packaging advisories
+        working-directory: desktop
+        run: npm audit --package-lock-only --ignore-scripts --audit-level=high
       - name: Build bundled runtime and installer
         shell: pwsh
         run: ./desktop/build.ps1
@@ -28,7 +43,8 @@ jobs:
         run: |
           $units = Get-ChildItem tests/test_*.js -Exclude '*browser*' | ForEach-Object { $_.FullName }
           node --test @units tests/test_desktop_browser.js
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: SC_Analyst-windows-x64
           path: |

@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "Cite the version used for your analysis and the scientific methods you selected."
+title: "SC_Analyst"
+type: software
+authors:
+  - name: "SC_Analyst contributors"
+version: "0.2.0-beta.2"
+license: Apache-2.0
+repository-code: "https://github.com/Cpoo1e/SC_Analyst"
+keywords:
+  - single-cell RNA sequencing
+  - quality control
+  - AnnData
