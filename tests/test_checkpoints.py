@@ -46,13 +46,43 @@ class CheckpointCompatibilityTests(unittest.TestCase):
         self.assertEqual(read_json(checkpoint)["environment"]["fastapi"], "0.163.1")
 
     def test_analysis_version_changes_remain_blocked(self) -> None:
-        """Reject every recorded analysis, Python or application version mismatch."""
-        for name in self.recorded.keys() - {"fastapi"}:
+        """Reject scientific package and Python mismatches even across UI releases."""
+        for name in self.recorded.keys() - {"fastapi", "sc_analyst"}:
             current = {**self.recorded, name: "changed", "fastapi": "0.163.2"}
             with self.subTest(package=name), patch("sc_analyst.storage.environment", return_value=current):
                 with self.assertRaises(ValueError) as error:
                     verify_checkpoint(self.root)
                 self.assertIn(f"{name}: {self.recorded[name]} -> changed", str(error.exception))
+
+    def test_compatible_app_update_preserves_scientific_checks(self) -> None:
+        """Accept display version changes and reject unknown checkpoint contracts."""
+        marker = self.root / "checkpoint.json"
+        original = read_json(marker)
+        with patch("sc_analyst.storage.environment", return_value={**self.recorded, "sc_analyst": "next"}):
+            verify_checkpoint(self.root)
+            for field in ("engine", "format", "template"):
+                changed = {**original["compatibility"], field: "unknown"}
+                write_json(marker, {**original, "compatibility": changed})
+                with self.subTest(field=field), self.assertRaisesRegex(ValueError, "format or QC"):
+                    verify_checkpoint(self.root)
+
+    def test_beta_one_upgrade_requires_matching_run_metadata(self) -> None:
+        """Verify a legacy checkpoint without changing the saved parent."""
+        stage = self.root / "metrics"
+        stage.mkdir()
+        (stage / "original").write_bytes(b"counts")
+        seal_checkpoint(stage, "metrics", {**self.recorded, "sc_analyst": "0.2.0-beta.1"})
+        marker = stage / "checkpoint.json"
+        saved = read_json(marker)
+        saved.pop("compatibility")
+        write_json(marker, saved)
+        with patch("sc_analyst.storage.environment", return_value={**self.recorded, "sc_analyst": "0.2.0-beta.2"}):
+            write_json(self.root / "run.json", {"qc_engine_version": "qc_rules_v1", "template_version": "qc_v2"})
+            verify_checkpoint(stage)
+            self.assertEqual(read_json(marker), saved)
+            write_json(self.root / "run.json", {"qc_engine_version": "unknown"})
+            with self.assertRaisesRegex(ValueError, "sc_analyst"):
+                verify_checkpoint(stage)
 
     def test_corruption_is_rejected_despite_fastapi_change(self) -> None:
         """Keep artifact hash checks active when the web framework version differs."""

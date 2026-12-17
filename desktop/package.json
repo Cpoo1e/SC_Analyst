@@ -1,11 +1,11 @@
 {
   "name": "sc-analyst-desktop",
   "productName": "SC_Analyst",
-  "version": "0.2.0-beta.1",
+  "version": "0.2.0-beta.2",
   "private": true,
   "description": "Local single-cell RNA sequencing quality control",
   "author": "SC_Analyst contributors",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
@@ -22,10 +22,14 @@
     "electronFuses": {"runAsNode": false, "enableNodeOptionsEnvironmentVariable": false, "enableNodeCliInspectArguments": false, "onlyLoadAppFromAsar": true},
     "directories": {"output": "dist"},
     "files": ["main.cjs", "preload.cjs", "loading.html", "loading.css", "package.json"],
-    "extraResources": [{"from": "build/python", "to": "python"}],
+    "extraResources": [
+      {"from": "build/python", "to": "python"},
+      {"from": "../LICENSE", "to": "SC_Analyst-LICENSE.txt"},
+      {"from": "../THIRD_PARTY.md", "to": "THIRD_PARTY.md"}
+    ],
     "win": {
       "target": [{"target": "nsis", "arch": ["x64"]}],
-      "artifactName": "SC_Analyst-${version}-dataset-design-preview-windows-x64-setup.${ext}",
+      "artifactName": "SC_Analyst-${version}-windows-x64-setup.${ext}",
       "icon": "icon.ico",
       "signExecutable": false
     },

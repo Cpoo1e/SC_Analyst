@@ -13,9 +13,11 @@ from uuid import uuid4
 import pandas as pd
 
 from sc_analyst import __version__
+from sc_analyst.contracts import QC_ENGINE_VERSION, TEMPLATE_VERSION
 from sc_analyst.science import sha256
 
 STAGES = ("import", "metrics", "doublets", "plan", "preview", "export")
+CHECKPOINT_COMPATIBILITY = {"format": 1, "engine": QC_ENGINE_VERSION, "template": TEMPLATE_VERSION}
 
 
 def now() -> str:
@@ -72,11 +74,12 @@ def seal_checkpoint(directory: Path, stage: str, env: dict[str, str]) -> None:
     modules = ("contracts", "doublets", "qc", "reporting", "science", "worker")
     implementation = {name: sha256(source / (name + ".py")) for name in modules}
     write_json(directory / "checkpoint.json", {"stage": stage, "created_at": now(), "environment": env,
+                                               "compatibility": CHECKPOINT_COMPATIBILITY,
                                                "source_sha256": implementation, "files": files})
 
 
 def verify_checkpoint(directory: Path) -> None:
-    """Verify artifact hashes and analysis versions; FastAPI is provenance only."""
+    """Check the saved format, scientific versions and artifact hashes before reuse."""
     marker = directory / "checkpoint.json"
     if directory.is_symlink() or directory.is_junction() or marker.is_symlink() or not marker.is_file():
         raise ValueError("Checkpoint verification failed: missing or redirected checkpoint.")
@@ -90,10 +93,21 @@ def verify_checkpoint(directory: Path) -> None:
         if any(entry.name != marker.name and entry.name not in files for entry in directory.iterdir()):
             raise ValueError("Checkpoint verification failed: unrecorded artifacts.")
     current = environment()
+    recorded = checkpoint["environment"]
+    ignored = {"fastapi"}
+    if "compatibility" in checkpoint:
+        if checkpoint["compatibility"] != CHECKPOINT_COMPATIBILITY:
+            raise ValueError("Checkpoint format or QC rules differ. Use the original application or start a new run.")
+        ignored.add("sc_analyst")
+    elif recorded.get("sc_analyst") == "0.2.0-beta.1" and current.get("sc_analyst") == "0.2.0-beta.2":
+        # Beta 1 stored its engine and template on the run, before versioned checkpoints.
+        manifest = read_json(directory.parent / "run.json")
+        if manifest.get("qc_engine_version") == QC_ENGINE_VERSION and manifest.get("template_version") == TEMPLATE_VERSION:
+            ignored.add("sc_analyst")
     mismatches = [
         f"{name}: {value} -> {current.get(name, 'not installed')}"
-        for name, value in checkpoint["environment"].items()
-        if name != "fastapi" and current.get(name) != value
+        for name, value in recorded.items()
+        if name not in ignored and current.get(name) != value
     ]
     if mismatches:
         raise ValueError("Checkpoint package versions differ from this environment: " + "; ".join(mismatches) + ". Use the original image or start a new run.")

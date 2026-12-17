@@ -67,9 +67,9 @@ if (-not $SkipInstaller) {
         & npm.cmd run package
         if ($LASTEXITCODE) { throw "The Windows installer build failed." }
         $ErrorActionPreference = "Stop"
-        Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot "dist") -Filter "*-setup.exe" | ForEach-Object {
-            $digest = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            [IO.File]::WriteAllText($_.FullName + ".sha256", "$digest  $($_.Name)`n", $utf8)
-        }
+        $version = (Get-Content -Raw -LiteralPath "package.json" | ConvertFrom-Json).version
+        $installer = Get-Item -LiteralPath "dist/SC_Analyst-$version-windows-x64-setup.exe"
+        $digest = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        [IO.File]::WriteAllText($installer.FullName + ".sha256", "$digest  $($installer.Name)`n", $utf8)
     } finally { Pop-Location }
 }

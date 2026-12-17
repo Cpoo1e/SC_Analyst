@@ -9,6 +9,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && useradd --uid 10001 --create-home analyst \
     && mkdir /data /runs /downloads && chown analyst:analyst /runs /downloads
 COPY sc_analyst ./sc_analyst
+COPY LICENSE THIRD_PARTY.md ./
 USER analyst
 EXPOSE 8000
 CMD ["uvicorn", "sc_analyst.api:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
