@@ -16,6 +16,11 @@
     "electron": "45.4.1",
     "electron-builder": "26.18.0"
   },
+  "overrides": {
+    "tar@^7": "8.1.9",
+    "semver@^7": "7.8.6",
+    "minimatch@>=7": "11.0.13"
+  },
   "build": {
     "appId": "org.scanalyst.desktop",
     "asar": true,

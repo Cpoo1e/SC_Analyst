@@ -29,7 +29,7 @@
       <form id="setup" novalidate>
         <nav class="setup-navigation" aria-label="Analysis setup steps"><ol><li><button id="setup-step-0" type="button" aria-current="step" aria-controls="setup-data"><span>1</span>Data</button></li><li><button id="setup-step-1" type="button" aria-controls="setup-options"><span>2</span>QC options</button></li><li><button id="setup-step-2" type="button" aria-controls="setup-review"><span>3</span>Review & run</button></li></ol></nav>
         <div id="setup-data" class="setup-step" data-setup-panel="0" aria-labelledby="data-step-title">
-        <header class="setup-step-heading"><h2 id="data-step-title" tabindex="-1">Choose your count data</h2><p>Add a local matrix or find a public dataset. Select the samples you want to analyse.</p></header>
+        <header class="setup-step-heading"><h2 id="data-step-title" tabindex="-1">Choose your count data</h2><p>Use unnormalised counts from cell-called barcodes. Unfiltered droplet matrices can distort QC because this app does not call cells or correct ambient RNA.</p></header>
         <section class="data-loading" aria-labelledby="data-loading-title">
           <h3 id="data-loading-title" class="sr-only">Data source</h3>
           <div class="source-tabs" role="tablist" aria-label="Dataset source"><button id="source-local" type="button" role="tab" aria-selected="true" aria-controls="local-data-source">Local files</button><button id="source-public" type="button" role="tab" aria-selected="false" aria-controls="public-datasets" tabindex="-1">Public repository</button></div>

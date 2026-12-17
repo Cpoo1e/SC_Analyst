@@ -206,9 +206,35 @@ class PreparationTests(unittest.TestCase):
                 archive.addfile(item)
             with self.assertRaises(ValueError):
                 unpack(bad_tar, root / "tar", threading.Event())
-            for name in ("C:/a", "a\\b", "/a", "a/../../b"):
+            for name in ("C:/a", "a\\b", "/a", "a/../../b", "a/.. /b", "a/" * 65 + "b"):
                 with self.assertRaises(ValueError):
                     safe_member(root, name)
+
+    def test_archive_budget_is_shared_across_files_and_streams(self) -> None:
+        """Apply one expanded byte allowance to ZIP entries and standalone gzip data."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            root = Path(directory)
+            archive = root / "study.zip"
+            with zipfile.ZipFile(archive, "w") as handle:
+                handle.writestr("a.csv", b"1234")
+            table = root / "b.csv.gz"
+            table.write_bytes(gzip.compress(b"5678"))
+            with patch("sc_analyst.datasets.MAX_EXTRACTED_BYTES", 7), self.assertRaisesRegex(ValueError, "Extraction exceeds"):
+                prepare_downloads(root, [archive, table], threading.Event())
+            self.assertFalse((root / "b.csv").exists())
+            self.assertFalse(list(root.rglob("*.part")))
+
+    def test_nested_archive_depth_and_directory_members_are_bounded(self) -> None:
+        """Limit nesting and count directory-only entries too."""
+        for limit, reason in (("MAX_DEPTH", "nesting"), ("MAX_MEMBERS", "entries")):
+            with self.subTest(limit=limit), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+                root = Path(directory)
+                archive = root / "study.zip"
+                with zipfile.ZipFile(archive, "w") as handle:
+                    handle.writestr("empty/", b"")
+                    handle.writestr("nested.zip", b"unused")
+                with patch("sc_analyst.datasets." + limit, 1), self.assertRaisesRegex(ValueError, reason):
+                    prepare_downloads(root, [archive], threading.Event())
 
     def test_gzipped_csv_and_cancellation(self) -> None:
         """Decompress a supported table and stop before copying cancelled content."""
@@ -268,6 +294,22 @@ class DownloadTests(unittest.TestCase):
                     manager.start(lookup["id"], ["unknown"])
                 with self.assertRaises(ValueError):
                     manager.start(lookup["id"], [file["id"], file["id"]])
+            finally:
+                manager.shutdown()
+
+    def test_disk_reserve_blocks_download_before_network_access(self) -> None:
+        """Preserve the manifest and reject a transfer when free space is low."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            manager = DatasetDownloads(Path(directory))
+            file = file_record("https://ftp.ebi.ac.uk/counts.csv", "counts.csv", 1024)
+            try:
+                with patch("sc_analyst.datasets.lookup_accession", return_value=catalog(file)), patch("sc_analyst.datasets.open_public") as transfer:
+                    lookup = manager.lookup("GSE123")
+                    with patch("sc_analyst.datasets.shutil.disk_usage", return_value=Mock(free=1024)):
+                        state = finished(manager, manager.start(lookup["id"], [file["id"]])["id"])
+                    self.assertEqual(state["status"], "failed")
+                    self.assertIn("disk space", state["error"])
+                    transfer.assert_not_called()
             finally:
                 manager.shutdown()
 

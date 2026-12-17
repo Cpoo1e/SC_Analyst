@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import tarfile
 import threading
 import time
@@ -22,6 +23,10 @@ from uuid import uuid4
 from sc_analyst import __version__
 
 HOSTS = {"www.ncbi.nlm.nih.gov", "ftp.ncbi.nlm.nih.gov", "www.ebi.ac.uk", "ftp.ebi.ac.uk"}
+DISK_RESERVE = 1024**3
+MAX_EXTRACTED_BYTES = 64 * 1024**3
+MAX_MEMBERS = 100_000
+MAX_DEPTH = 4
 ACCESSION = re.compile(r"(?:GSE|GSM)[1-9]\d*|(?:E-[A-Z]+-|S-[A-Z]+)[1-9]\d*")
 
 
@@ -173,7 +178,9 @@ def lookup_accession(value: str) -> dict[str, Any]:
 
 def safe_member(root: Path, name: str) -> Path:
     """Confine archive members to their destination on Windows and Linux."""
-    if "\\" in name or ":" in name or "\x00" in name or PurePosixPath(name).is_absolute() or ".." in PurePosixPath(name).parts:
+    parts = PurePosixPath(name).parts
+    if (not name or "\\" in name or ":" in name or "\x00" in name or PurePosixPath(name).is_absolute()
+            or ".." in parts or len(parts) > 64 or any(part.endswith((" ", ".")) for part in parts)):
         raise ValueError("Archive contains an unsafe file path.")
     path = root / name
     if not path.resolve().is_relative_to(root.resolve()):
@@ -181,9 +188,34 @@ def safe_member(root: Path, name: str) -> Path:
     return path
 
 
-def copy_stream(source: BinaryIO, target: Path, cancelled: threading.Event) -> tuple[int, str]:
-    """Copy in bounded blocks, checking cancellation and hashing actual bytes."""
-    digest, size = hashlib.sha256(), 0
+def require_space(directory: Path, size: int) -> None:
+    """Keep space for the operating system and the transfer manifest."""
+    if size < 0 or shutil.disk_usage(directory).free < size + DISK_RESERVE:
+        raise ValueError("Insufficient disk space. Downloads must leave at least 1 GiB free.")
+
+
+class ExtractionBudget:
+    """Count declared members and actual expanded bytes across an entire download."""
+
+    def __init__(self) -> None:
+        """Start with one shared allowance for all nested archives."""
+        self.members = 0
+        self.remaining = MAX_EXTRACTED_BYTES
+
+    def member(self, directory: Path, size: int, cancelled: threading.Event) -> None:
+        """Reject oversized entries and stop even when archives contain only directories."""
+        if cancelled.is_set():
+            raise InterruptedError("Download cancelled.")
+        self.members += 1
+        if self.members > MAX_MEMBERS:
+            raise ValueError("Too many archive entries. Select fewer files or import locally.")
+        if size > self.remaining:
+            raise ValueError("Extraction exceeds 64 GiB. Select fewer files or import locally.")
+        require_space(directory, size)
+
+
+def copy_stream(source: BinaryIO, target: Path, cancelled: threading.Event, budget: ExtractionBudget) -> None:
+    """Charge expanded bytes before writing, including streams without known sizes."""
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.exists():
         raise ValueError("Archive contains duplicate or conflicting file paths.")
@@ -196,22 +228,25 @@ def copy_stream(source: BinaryIO, target: Path, cancelled: threading.Event) -> t
                 block = source.read(1024 * 1024)
                 if not block:
                     break
+                if len(block) > budget.remaining:
+                    raise ValueError("Extraction exceeds 64 GiB. Select fewer files or import locally.")
+                require_space(target.parent, len(block))
+                budget.remaining -= len(block)
                 handle.write(block)
-                digest.update(block)
-                size += len(block)
         partial.replace(target)
     finally:
         partial.unlink(missing_ok=True)
-    return size, digest.hexdigest()
 
 
-def unpack(source: Path, destination: Path, cancelled: threading.Event) -> list[Path]:
+def unpack(source: Path, destination: Path, cancelled: threading.Event, budget: ExtractionBudget | None = None) -> list[Path]:
     """Unpack archives without links, traversal, special files or overwrites."""
+    budget = budget or ExtractionBudget()
     destination.mkdir(parents=True)
     extracted = []
     if source.name.lower().endswith(".zip"):
         with zipfile.ZipFile(source) as archive:
             for item in archive.infolist():
+                budget.member(destination, item.file_size, cancelled)
                 target = safe_member(destination, item.filename)
                 mode = item.external_attr >> 16
                 if (mode & 0o170000) not in (0, 0o100000, 0o040000):
@@ -220,17 +255,18 @@ def unpack(source: Path, destination: Path, cancelled: threading.Event) -> list[
                     target.mkdir(parents=True, exist_ok=True)
                 else:
                     with archive.open(item) as handle:
-                        copy_stream(handle, target, cancelled)
+                        copy_stream(handle, target, cancelled, budget)
                     extracted.append(target)
     else:
         with tarfile.open(source, "r|*") as archive:
             for item in archive:
+                budget.member(destination, item.size, cancelled)
                 target = safe_member(destination, item.name)
                 if item.isdir():
                     target.mkdir(parents=True, exist_ok=True)
                 elif item.isfile():
                     with archive.extractfile(item) as handle:
-                        copy_stream(handle, target, cancelled)
+                        copy_stream(handle, target, cancelled, budget)
                     extracted.append(target)
                 else:
                     raise ValueError("Archive contains a link or special file.")
@@ -239,20 +275,26 @@ def unpack(source: Path, destination: Path, cancelled: threading.Event) -> list[
 
 def prepare_downloads(folder: Path, downloaded: list[Path], cancelled: threading.Event) -> dict[str, Any]:
     """Find supported matrices and pair exact matching 10x companion prefixes."""
-    pending, files = deque(downloaded), []
+    pending = deque((path, 0) for path in downloaded)
+    files: list[Path] = []
+    budget = ExtractionBudget()
     archive_number = 0
     while pending:
         if cancelled.is_set():
             raise InterruptedError("Download cancelled.")
-        path = pending.popleft()
+        path, depth = pending.popleft()
         lower = path.name.lower()
         if lower.endswith((".tar", ".tar.gz", ".tgz", ".zip")):
+            if depth >= MAX_DEPTH:
+                raise ValueError("Archive nesting exceeds four levels. Extract trusted files locally.")
             archive_number += 1
-            pending.extend(unpack(path, folder / "unpacked" / str(archive_number), cancelled))
+            members = unpack(path, folder / "unpacked" / str(archive_number), cancelled, budget)
+            pending.extend((member, depth + 1) for member in members)
         elif lower.endswith(".gz") and not lower.endswith(".mtx.gz"):
+            budget.member(folder, 0, cancelled)
             target = path.with_suffix("")
             with gzip.open(path, "rb") as handle:
-                copy_stream(handle, target, cancelled)
+                copy_stream(handle, target, cancelled, budget)
             files.append(target)
         else:
             files.append(path)
@@ -379,6 +421,7 @@ class DatasetDownloads:
         folder = self.root / state["id"]
         downloaded = []
         try:
+            require_space(folder, sum(int(item["size"] or 0) for item in state["files"]))
             state["status"] = "downloading"
             for index, item in enumerate(state["files"]):
                 if cancelled.is_set():
@@ -395,7 +438,9 @@ class DatasetDownloads:
                 with open_public(item["url"]) as response, target.with_name(target.name + ".part").open("xb") as handle:
                     if "text/html" in response.headers.get("Content-Type", "").lower():
                         raise ValueError("The repository returned a web page instead of the selected file.")
-                    expected = int(response.headers["Content-Length"]) if response.headers.get("Content-Length") else item["size"]
+                    size = response.headers.get("Content-Length") or item["size"]
+                    expected = int(size) if size is not None else None
+                    require_space(folder, expected or 0)
                     item["size"] = expected
                     while True:
                         if cancelled.is_set():
@@ -403,6 +448,9 @@ class DatasetDownloads:
                         block = response.read(1024 * 1024)
                         if not block:
                             break
+                        if expected is not None and item["downloaded_bytes"] + len(block) > expected:
+                            raise ValueError("The transfer exceeded its declared size.")
+                        require_space(folder, len(block))
                         handle.write(block)
                         digest.update(block)
                         item["downloaded_bytes"] += len(block)
@@ -427,8 +475,15 @@ class DatasetDownloads:
         except Exception as error:
             state.update(status="failed", error=f"Download could not be prepared: {str(error)[:350]}")
         finally:
-            for partial in folder.rglob("*.part"):
-                partial.unlink()
+            if state["status"] != "ready":
+                state.update(candidates=[], metadata=[])
+                for name in ("files", "matrices", "unpacked"):
+                    directory = folder / name
+                    if directory.is_dir() and not directory.is_symlink() and not directory.is_junction():
+                        try:
+                            shutil.rmtree(directory)
+                        except OSError:
+                            state["error"] += " Some temporary files could not be removed."
             self.save(state)
             self.cancelled.pop(state["id"], None)
 

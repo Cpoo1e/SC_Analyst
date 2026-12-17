@@ -4,27 +4,46 @@ import json
 import os
 from typing import Any
 from urllib.parse import urlparse
-from urllib.request import ProxyHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from sc_analyst.contracts import AdviceRequest
+
+
+class RejectRedirect(HTTPRedirectHandler):
+    """Keep all adviser requests on the configured local server."""
+
+    def redirect_request(self, req: Request, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
+        """Reject redirects before any request can leave the local service."""
+        raise ValueError("Ollama redirects are disabled. Use the local server directly.")
 
 
 def ollama(endpoint: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
     """Call an allowed local runtime with proxies disabled and bounded responses."""
     base = os.environ.get("SC_OLLAMA_URL", "http://127.0.0.1:11434")
     parsed = urlparse(base)
-    if parsed.scheme != "http" or parsed.hostname not in {"ollama", "localhost", "127.0.0.1", "host.docker.internal"} or parsed.username or parsed.password:
+    if (parsed.scheme != "http" or parsed.hostname not in {"ollama", "localhost", "127.0.0.1", "host.docker.internal"}
+            or parsed.username is not None or parsed.password is not None or parsed.path not in ("", "/")
+            or parsed.query or parsed.fragment):
         raise ValueError("Ollama must use a supported local HTTP address.")
     request = Request(base.rstrip("/") + endpoint, data=json.dumps(payload).encode() if payload is not None else None, headers={"Content-Type": "application/json"})
-    with build_opener(ProxyHandler({})).open(request, timeout=600 if payload else 5) as response:
+    with build_opener(ProxyHandler({}), RejectRedirect()).open(request, timeout=600 if payload else 5) as response:
         content = response.read(2_000_001)
     if len(content) > 2_000_000:
         raise ValueError("The local model response exceeded the permitted response size.")
-    return json.loads(content)
+    result = json.loads(content)
+    if not isinstance(result, dict):
+        raise ValueError("Invalid Ollama response.")
+    return result
 
 
 def local_models() -> list[dict[str, Any]]:
-    """List installed models while excluding advertised cloud-backed models."""
+    """Require a local-only runtime on discovery and again before each chat."""
+    try:
+        cloud = ollama("/api/status").get("cloud")
+    except (OSError, ValueError) as error:
+        raise ValueError("Cannot confirm local-only mode. Start an up-to-date Ollama with cloud disabled.") from error
+    if not isinstance(cloud, dict) or cloud.get("disabled") is not True:
+        raise ValueError("Disable Ollama cloud features and restart Ollama before using advice.")
     return [model for model in ollama("/api/tags").get("models", []) if "cloud" not in model["name"].lower() and not model.get("remote_host") and not model.get("remote_model")]
 
 

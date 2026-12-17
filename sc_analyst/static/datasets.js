@@ -96,6 +96,9 @@ function renderDatasetCatalog(catalog, studyIndex = -1) {
       }
       search.addEventListener("input", () => { const query = search.value.toLowerCase().trim(); for (const label of list.children) label.hidden = !label.textContent.toLowerCase().includes(query); });
       section.append(search, list);
+      if (study.files.some(file => file.selectable && /\.(zip|tgz|tar|gz)$/i.test(file.name))) {
+        section.append(datasetNode("p", "Archives may expand well beyond the download size. Automatic extraction allows 64 GiB per selection and must leave 1 GiB free.", "hint"));
+      }
       if (study.files.some(file => file.selectable)) {
         const footer = datasetNode("div", undefined, "dataset-action-bar");
         const note = datasetNode("span", "No files selected", "hint"); note.id = "dataset-file-count"; note.setAttribute("aria-live", "polite");

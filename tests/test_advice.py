@@ -4,12 +4,13 @@ import copy
 import json
 import unittest
 from unittest.mock import patch
+from urllib.request import Request
 
 from fastapi import HTTPException
 
 from sc_analyst.api import qc_advice
 from sc_analyst.contracts import AdviceRequest
-from sc_analyst.llm import ask_adviser, local_models, ollama
+from sc_analyst.llm import RejectRedirect, ask_adviser, local_models, ollama
 
 
 class AdviceTests(unittest.TestCase):
@@ -53,12 +54,27 @@ class AdviceTests(unittest.TestCase):
 
     def test_cloud_models_and_external_endpoints_are_rejected(self) -> None:
         """Keep optional advice local under both model discovery and endpoint validation."""
-        with patch("sc_analyst.llm.ollama", return_value={"models": [{"name": "local"}, {"name": "model:cloud"}, {"name": "remote", "remote_host": "https://example.com"}]}):
+        tags = {"models": [{"name": "local"}, {"name": "model:cloud"}, {"name": "remote", "remote_host": "https://example.com"}]}
+        with patch("sc_analyst.llm.ollama", side_effect=[{"cloud": {"disabled": True}}, tags]):
             self.assertEqual(local_models(), [{"name": "local"}])
         with patch.dict("os.environ", {"SC_OLLAMA_URL": "https://example.com"}), self.assertRaises(ValueError):
             ollama("/api/tags")
         with patch("sc_analyst.llm.local_models", return_value=[]), self.assertRaises(ValueError):
             ask_adviser(AdviceRequest(model="missing", question="Explain QC.", sample="a"), {"checkpoint": "metrics"})
+
+    def test_unverified_runtime_never_receives_context(self) -> None:
+        """Fail closed for cloud-enabled, malformed and unsupported status replies."""
+        request = AdviceRequest(model="local", question="Explain QC.", sample="a")
+        for status in ({}, {"cloud": {"disabled": False}}, {"cloud": {"disabled": "true"}}, OSError("offline")):
+            with self.subTest(status=status), patch("sc_analyst.llm.ollama", side_effect=[status]) as runtime:
+                with self.assertRaises(ValueError):
+                    ask_adviser(request, {"sample": "sensitive"})
+                runtime.assert_called_once_with("/api/status")
+
+    def test_adviser_refuses_redirects(self) -> None:
+        """Never follow a runtime redirect with a user question."""
+        with self.assertRaisesRegex(ValueError, "redirects"):
+            RejectRedirect().redirect_request(Request("http://localhost/api/chat"), None, 307, "", {}, "https://example.org")
 
     def test_advice_failures_do_not_become_run_failures(self) -> None:
         """Report optional runtime failure without invoking analysis controls."""
