@@ -159,8 +159,9 @@ test("QC views, linked drafts and responsive layout work in a real browser", {sk
     assert.match(await evaluate("document.querySelector('#draft-retention').textContent"), /Draft filters/);
     await capture("cell-qc-desktop");
     await evaluate("document.querySelector('#ws-fullscreen').click()");
-    await waitFor("document.fullscreenElement !== null || document.querySelector('#ws-plot-card').classList.contains('workspace-expanded')");
-    await evaluate("if (document.fullscreenElement) document.exitFullscreen(); document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}));");
+    await waitFor("document.querySelector('.workspace-dialog[open] #ws-canvas')?.clientHeight > 400");
+    await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))");
+    await waitFor("document.querySelector('#cell-workspace #ws-canvas')?.checkVisibility()");
     await evaluate("QCReview.show('cell-qc', 'distributions')");
     assert.equal(await evaluate("document.querySelector('#view-cell-qc').hidden"), false);
     assert.equal(await evaluate("document.querySelector('#distributions').open"), true);

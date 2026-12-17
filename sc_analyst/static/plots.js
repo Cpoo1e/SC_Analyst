@@ -197,7 +197,7 @@ const QCPlots = (() => {
       const expanded = card.closest(".plot-dialog");
       if (expanded) { expanded.close(); return; }
       if (document.fullscreenElement === card) { await document.exitFullscreen(); schedule(); return; }
-      if (card.requestFullscreen) {
+      if (!window.scAnalyst && card.requestFullscreen) {
         try { await card.requestFullscreen(); schedule(); return; } catch (_) { /* Use an expanded dialog when fullscreen is unavailable. */ }
       }
       const placeholder = document.createElement("span"), dialog = document.createElement("dialog");

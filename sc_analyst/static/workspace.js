@@ -9,11 +9,14 @@ const QCWorkspace = (() => {
   let focusedRule = null, onlyRule = false, metricAvailability = {};
   let version = 0, loading = false, initialized = false, timer = null, gesture = null, hovered = null, checkpoint = null;
   let controller = null, geometry = null, dirty = false, valid = false, sampleInitialized = false;
+  let previewQueued = false, draftDistributions = null;
+  const ruleMetric = Object.fromEntries(Object.entries(axisRules).flatMap(([metric, rules]) => rules.map(rule => [rule, metric])));
 
   function settings() { return {sample_overrides: structuredClone(overrides)}; }
 
   function selectionRequest() {
     return {settings: {...run.request, model: null, ...thresholdSettings(), ...settings()}, sample: el("ws-sample").value,
+      include_distributions: dirty && (el("distributions").open || el("distribution-statistics").open),
       x: el("ws-x").value, y: el("ws-y").value, log_x: el("ws-log-x").checked, log_y: el("ws-log-y").checked,
       color: el("ws-color").value, gene_id: gene?.id || null, polygon, cell_id: cellId, viewport, display: el("ws-display").value, rule: focusedRule, rule_only: onlyRule};
   }
@@ -24,35 +27,41 @@ const QCWorkspace = (() => {
     el("rule-only").checked = false;
   }
 
-  function schedule(resetView = false) {
-    renderExceptions();
+  function schedule(resetView = false, live = false) {
+    if (!live) renderExceptions();
     if (!run?.completed.includes("metrics")) return;
     if (resetView) viewport = null;
+    el("ws-apply").disabled = el("drawer-apply").disabled = el("ws-export").disabled = true;
+    el("draft-actions").hidden = !dirty;
+    valid = false;
+    if (live && loading) { previewQueued = true; return; }
+    previewQueued = false;
     version++;
     controller?.abort();
     loading = true;
-    valid = false;
-    el("ws-apply").disabled = el("drawer-apply").disabled = el("ws-export").disabled = true;
     clearTimeout(timer);
-    timer = setTimeout(load, 250);
+    timer = setTimeout(load, live ? 75 : 150);
   }
 
   async function load() {
     const ownVersion = ++version;
+    previewQueued = false;
     controller?.abort();
     controller = new AbortController();
     loading = true;
     valid = false;
-    el("ws-status").textContent = "Calculating the draft and selection across all cells in scope…";
+    el("draft-retention").setAttribute("aria-busy", "true");
     el("drawer-status").textContent = "Updating preview…";
     el("ws-apply").disabled = el("drawer-apply").disabled = el("ws-export").disabled = true;
     try {
       const response = await fetch(`/api/runs/${run.id}/qc/workspace`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(selectionRequest()), signal: controller.signal});
       const result = await response.json();
       if (ownVersion !== version) return;
+      if (previewQueued && !response.ok) return;
       if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : JSON.stringify(result.detail));
       data = result; viewport = result.view;
       render();
+      if (previewQueued) return;
       el("ws-status").textContent = result.doublets_pending ? "Preview excludes pending doublet analysis." : "";
       el("drawer-status").textContent = dirty ? "Preview updated." : "";
       loading = false;
@@ -66,7 +75,11 @@ const QCWorkspace = (() => {
         el("ws-status").textContent = error.message;
         el("drawer-status").textContent = error.message;
         el("ws-apply").disabled = el("drawer-apply").disabled = el("ws-export").disabled = true;
+        el("ws-scope").textContent = "Invalid draft · showing the last valid result";
       }
+    } finally {
+      if (ownVersion === version && previewQueued) { loading = false; schedule(false, true); }
+      else if (ownVersion === version) el("draft-retention").removeAttribute("aria-busy");
     }
   }
 
@@ -75,7 +88,7 @@ const QCWorkspace = (() => {
     el("draft-retention").innerHTML = `<span class="retention-label">${dirty ? "Draft filters" : "Current filters"}</span><strong>${number(summary.scope_retained)} <small>/ ${number(summary.scope_cells)} retained</small></strong><span>${number(summary.scope_cells - summary.scope_retained)} excluded</span>`;
     el("selection-summary").textContent = data.selection_active ? `Inspect cells · ${number(summary.selected_cells)} selected` : "Inspect cells";
     el("draft-actions").hidden = !dirty;
-    el("ws-basis").textContent = data.basis + (!el("ws-sample").value ? " Combined view shows threshold lines shared by every sample; varying limits are listed on Samples." : "");
+    el("ws-basis").textContent = data.basis + (!el("ws-sample").value ? " Combined view shows shared values and common adaptive limits. Sample exceptions still apply." : "");
     el("ws-scatter-title").textContent = `${labels[el("ws-y").value]} vs ${labels[el("ws-x").value]}`;
     el("ws-gene-name").hidden = el("ws-color").value !== "gene";
     const focused = summary.rules.find((item) => item.rule === focusedRule);
@@ -100,6 +113,9 @@ const QCWorkspace = (() => {
     if (!data.legend.length) el("ws-legend").textContent = `${el("ws-color").value === "gene" ? "Raw counts per cell" : "Doublet score"}: ${number(data.color_range[0])} (pale) → ${number(data.color_range[1])} (blue). Grey: unassessed.`;
     el("ws-draft-note").textContent = `${dirty ? "Unsaved threshold changes. " : ""}Sample overrides: ${Object.keys(overrides).join(", ") || "none"}. Apply creates a revision and pauses before export.`;
     syncBounds();
+    syncEditor();
+    if (data.distributions || draftDistributions) renderDistributions(data.distributions, data.distributions ? data.thresholds : null);
+    draftDistributions = data.distributions;
     renderExceptions();
     draw();
   }
@@ -179,9 +195,12 @@ const QCWorkspace = (() => {
         input.step = rule.endsWith("genes") ? "1" : "any";
         if (rule === "max_pct_mt") input.max = "100";
         input.placeholder = "No bound";
-        input.addEventListener("change", () => {
-          if (!input.reportValidity()) return;
+        input.addEventListener("input", () => {
+          if (!input.checkValidity() || !input.value) return;
           setBound(rule, Number(input.value));
+        });
+        input.addEventListener("change", () => {
+          if (input.value && input.reportValidity()) setBound(rule, Number(input.value));
         });
         mode.addEventListener("change", () => {
           input.disabled = mode.value !== "value";
@@ -212,20 +231,65 @@ const QCWorkspace = (() => {
     }
   }
 
-  function setBound(rule, value, commit = true) {
+  function setBound(rule, value) {
     const sample = el("ws-sample").value;
-    if (!sample) return;
-    overrides[sample] ||= {};
-    overrides[sample][rule] = value;
+    if (sample) {
+      overrides[sample] ||= {};
+      overrides[sample][rule] = value;
+    } else {
+      const mode = el(rule + "-mode");
+      mode.value = value === null ? "off" : "value";
+      el(rule).value = value ?? "";
+      mode.dispatchEvent(new Event("change"));
+    }
     dirty = true;
+    schedule(false, true);
+  }
 
-    if (commit) schedule();
+  function syncEditor() {
+    const sample = el("ws-sample").value, picker = el("ws-rule");
+    const axes = ["x", "y"];
+    const visible = axes.flatMap(axis => axisRules[el("ws-" + axis).value] || []);
+    const bounds = sample ? data.thresholds[sample] : QCPlots.commonThresholds(data.thresholds);
+    for (const option of picker.options) option.disabled = option.value === "max_pct_mt" && !data.mt_available;
+    if (!visible.includes(picker.value) || picker.selectedOptions[0]?.disabled) {
+      const rules = visible.filter(rule => rule !== "max_pct_mt" || data.mt_available);
+      picker.value = rules.find(rule => bounds[rule] != null) || rules[0] || "";
+    }
+    const rule = picker.value, input = el("ws-value"), slider = el("ws-slider");
+    const scope = el("ws-scope");
+    scope.textContent = sample ? `Edits apply to ${sample} only` : "Shared rule · sample exceptions take precedence";
+    input.disabled = slider.disabled = el("ws-off").disabled = !rule;
+    if (!rule) { input.value = ""; scope.textContent = "Choose a threshold to show its metric on the plot."; return; }
+    scope.textContent += " · Drag a line or use the slider to set a fixed value.";
+    if (previewQueued || gesture?.mode === "threshold") return;
+    const axis = axes.find(axis => el("ws-" + axis).value === ruleMetric[rule]);
+    const mt = rule === "max_pct_mt";
+    const shared = el(rule + "-mode").value;
+    const value = !sample && shared === "value" ? Number(el(rule).value) : !sample && shared === "off" ? null : bounds[rule];
+    input.step = rule.endsWith("genes") ? "1" : "any";
+    input.max = mt ? "100" : "";
+    if (document.activeElement !== input) input.value = value ?? "";
+    input.placeholder = !sample && shared === "adaptive" && value == null ? "Varies" : "Off";
+    slider.step = mt ? "0.1" : "1";
+    const extent = Math.ceil(rawValue(data.bounds[axis === "x" ? 1 : 3], axis));
+    slider.max = mt ? Math.min(100, Math.max(1, extent, value)) : Math.max(1, extent, value);
+    slider.value = value ?? (rule.startsWith("max") ? slider.max : 0);
+  }
+
+  function editThreshold(value) {
+    const rule = el("ws-rule").value;
+    el("ws-value").value = value ?? "";
+    if (value !== null) el("ws-slider").value = value;
+    setBound(rule, value);
+    draw();
   }
 
   function applyDraft() {
     if (loading) return;
     const form = el("qc-settings"), drawer = el("filter-dialog");
     if (!form.checkValidity()) { if (!drawer.open) drawer.showModal(); form.reportValidity(); return; }
+    document.querySelector(".workspace-dialog[open]")?.close();
     if (drawer.open) drawer.close();
     form.requestSubmit();
   }
@@ -248,7 +312,8 @@ const QCWorkspace = (() => {
     if (!data) return;
     const canvas = el("ws-canvas"), ratio = window.devicePixelRatio || 1;
     const theme = SCTheme.colors();
-    const width = Math.max(300, canvas.clientWidth), height = Math.max(320, canvas.clientHeight);
+    const width = canvas.clientWidth, height = canvas.clientHeight;
+    if (width < 110 || height < 100) return;
     canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio);
     const ctx = canvas.getContext("2d");
     ctx.scale(ratio, ratio); ctx.fillStyle = theme.background; ctx.fillRect(0, 0, width, height);
@@ -286,7 +351,8 @@ const QCWorkspace = (() => {
     const thresholds = sample ? data.thresholds[sample] : QCPlots.commonThresholds(data.thresholds);
     for (const axis of ["x", "y"]) {
       for (const rule of axisRules[el("ws-" + axis).value] || []) {
-        const explicit = sample ? overrides[sample]?.[rule] : undefined;
+        const mode = el(rule + "-mode").value;
+        const explicit = sample ? overrides[sample]?.[rule] : mode === "value" ? Number(el(rule).value) : mode === "off" ? null : undefined;
         const bound = explicit === null || typeof explicit === "number" ? explicit : thresholds[rule];
         if (bound === null || bound === undefined) continue;
         const value = plotValue(bound, axis);
@@ -296,7 +362,8 @@ const QCWorkspace = (() => {
         ctx.strokeStyle = theme.threshold; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]); ctx.beginPath();
         if (axis === "x") { ctx.moveTo(pixel, top); ctx.lineTo(pixel, bottom); }
         else { ctx.moveTo(left, pixel); ctx.lineTo(right, pixel); }
-        ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = theme.threshold; ctx.font = "10px system-ui";
+        ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = theme.threshold; ctx.font = "11px system-ui";
+        ctx.beginPath(); ctx.arc(axis === "x" ? pixel : right - 14, axis === "x" ? bottom - 14 : pixel, 5, 0, 2 * Math.PI); ctx.fill();
         const upper = rule.startsWith("max_");
         ctx.textAlign = axis === "x" && upper ? "right" : "left";
         const labelY = axis === "x" ? top + (upper ? 30 : 15) : Math.max(top + 14, pixel - 6);
@@ -364,6 +431,31 @@ const QCWorkspace = (() => {
 
   function initialize() {
     initialized = true;
+    const picker = el("ws-rule"), input = el("ws-value"), slider = el("ws-slider");
+    picker.add(new Option("Choose threshold", ""));
+    picker.options[0].disabled = true;
+    for (const rule of Object.keys(ruleMetric)) picker.add(new Option(ruleLabels[rule], rule));
+    picker.addEventListener("change", () => {
+      const metric = ruleMetric[picker.value];
+      if (![el("ws-x").value, el("ws-y").value].includes(metric)) {
+        const axis = el(metric === "total_counts" ? "ws-x" : "ws-y");
+        axis.value = metric;
+        axis.dispatchEvent(new Event("change"));
+      } else syncEditor();
+    });
+    slider.addEventListener("input", () => editThreshold(slider.valueAsNumber));
+    input.addEventListener("input", () => {
+      if (input.value && input.checkValidity()) {
+        slider.value = input.value;
+        setBound(picker.value, input.valueAsNumber);
+        draw();
+      }
+    });
+    input.addEventListener("blur", () => { if (data && !loading) syncEditor(); });
+    el("ws-off").addEventListener("click", () => editThreshold(null));
+    for (const id of ["distributions", "distribution-statistics"]) el(id).addEventListener("toggle", () => {
+      if (dirty && el(id).open && !draftDistributions) schedule();
+    });
     const plotSettings = el("plot-settings");
     document.addEventListener("click", (event) => {
       for (const menu of [plotSettings, ...document.querySelectorAll(".chart-menu[open]")]) {
@@ -374,7 +466,12 @@ const QCWorkspace = (() => {
       const menu = event.target.closest("#plot-settings,.chart-menu");
       if (event.key === "Escape" && menu?.open) { event.preventDefault(); menu.open = false; menu.querySelector("summary").focus(); }
     });
-    for (const id of ["ws-sample", "ws-x", "ws-y", "ws-log-x", "ws-log-y"]) el(id).addEventListener("change", () => { invalidateSelection(); el("ws-bounds").dataset.sample = "pending"; schedule(true); });
+    for (const id of ["ws-sample", "ws-x", "ws-y", "ws-log-x", "ws-log-y"]) el(id).addEventListener("change", () => {
+      invalidateSelection();
+      input.disabled = slider.disabled = el("ws-off").disabled = true;
+      el("ws-bounds").dataset.sample = "pending";
+      schedule(true);
+    });
     el("ws-sample").addEventListener("change", () => {
       if (el("sample-select").value !== el("ws-sample").value) {
         el("sample-select").value = el("ws-sample").value;
@@ -382,6 +479,9 @@ const QCWorkspace = (() => {
       }
     });
     for (const id of ["ws-color", "ws-display"]) el(id).addEventListener("change", () => schedule());
+    el("qc-settings").addEventListener("input", event => {
+      if (event.target.type === "number" && event.target.checkValidity()) { dirty = true; schedule(false, true); }
+    });
     el("qc-settings").addEventListener("change", (event) => { dirty = true; if (["doublet-mode", "doublet-batch", "doublet-rate"].includes(event.target.id) && el("ws-color").value === "doublet_score") el("ws-color").value = "retention"; schedule(); });
     el("cell-rule-select").addEventListener("change", () => focusRule(el("cell-rule-select").value || null));
     el("rule-only").addEventListener("change", () => focusRule(focusedRule, el("rule-only").checked));
@@ -393,14 +493,36 @@ const QCWorkspace = (() => {
     el("ws-zoom-in").addEventListener("click", () => zoom(0.7));
     el("ws-zoom-out").addEventListener("click", () => zoom(1 / 0.7));
     el("ws-reset-view").addEventListener("click", () => schedule(true));
-    el("ws-fullscreen").addEventListener("click", async () => {
-      const card = el("ws-plot-card");
-      try { if (document.fullscreenElement) await document.exitFullscreen(); else await card.requestFullscreen(); }
-      catch (_) { card.classList.toggle("workspace-expanded"); }
+    const expand = el("ws-fullscreen");
+    expand.addEventListener("click", () => {
+      const open = expand.closest("dialog");
+      if (open) { open.close(); return; }
+      const dialog = document.createElement("dialog");
+      dialog.className = "workspace-dialog";
+      dialog.setAttribute("aria-label", "Explore cells");
+      const nodes = [el("draft-retention").parentElement, el("ws-status"), el("linked-qc")];
+      const positions = nodes.map(node => {
+        const mark = document.createComment("workspace");
+        node.replaceWith(mark);
+        dialog.append(node);
+        return mark;
+      });
+      dialog.addEventListener("close", () => {
+        positions.forEach((mark, index) => mark.replaceWith(nodes[index]));
+        dialog.remove();
+        expand.textContent = "Expand";
+        expand.focus({preventScroll: true});
+        requestAnimationFrame(draw);
+      }, {once: true});
+      expand.textContent = "Collapse";
+      document.body.append(dialog);
+      dialog.showModal();
+      expand.focus();
       requestAnimationFrame(draw);
     });
-    document.addEventListener("fullscreenchange", () => requestAnimationFrame(draw));
-    document.addEventListener("keydown", (event) => { if (event.key === "Escape") { el("ws-plot-card").classList.remove("workspace-expanded"); gesture = null; requestAnimationFrame(draw); } });
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !event.defaultPrevented && !el("filter-dialog").open) expand.closest("dialog")?.close();
+    });
     el("ws-export").addEventListener("click", () => {
       if (!data || !valid || loading) return;
       const source = el("ws-canvas"), output = document.createElement("canvas"), ratio = window.devicePixelRatio || 1;
@@ -436,20 +558,36 @@ const QCWorkspace = (() => {
         }
       }
     });
+    function nearestLine(point) {
+      let best = null, distance = 13;
+      for (const line of geometry.lines) {
+        const delta = Math.abs(line.pixel - point[line.axis === "x" ? 0 : 1]);
+        if (delta < distance || (delta === distance && line.rule === picker.value)) { best = line; distance = delta; }
+      }
+      return best;
+    }
     canvas.addEventListener("pointerdown", (event) => {
-      if (!data || loading || event.button !== 0) return;
-      canvas.focus(); inspect(event); const start = position(event), mode = el("ws-tool").value;
-      let line = null;
+      if (!data || !geometry || loading || event.button !== 0) return;
+      canvas.focus({preventScroll:true}); inspect(event);
+      const start = position(event);
+      let mode = el("ws-tool").value;
+      const line = nearestLine(start);
+      if (line && mode === "pan") mode = "threshold";
       if (mode === "threshold") {
-        if (!el("ws-sample").value) { el("ws-status").textContent = "Choose one sample before dragging its thresholds."; return; }
-        line = geometry.lines.find((item) => Math.abs(item.pixel - start[item.axis === "x" ? 0 : 1]) < 9);
-        if (!line) { el("ws-status").textContent = "Drag an existing amber threshold line, or use Edit filters to add a bound."; return; }
+        if (!line) { el("ws-scope").textContent = "Use the slider to add a threshold, then drag its amber line."; return; }
+        picker.value = line.rule;
+        syncEditor();
       }
       gesture = {mode, start, last: start, path: [start], view: [...viewport], line, point: hovered};
       canvas.setPointerCapture(event.pointerId); el("ws-tooltip").hidden = true;
     });
     canvas.addEventListener("pointermove", (event) => {
-      if (!gesture) { inspect(event); return; }
+      if (!gesture) {
+        if (!geometry) return;
+        const line = ["threshold", "pan"].includes(el("ws-tool").value) && nearestLine(position(event));
+        canvas.style.cursor = line ? line.axis === "x" ? "ew-resize" : "ns-resize" : "";
+        inspect(event); return;
+      }
       const point = position(event); gesture.last = point;
       if (gesture.mode === "pan") {
         const dx = (point[0] - gesture.start[0]) / (geometry.right - geometry.left) * (gesture.view[1] - gesture.view[0]);
@@ -459,9 +597,9 @@ const QCWorkspace = (() => {
       else if (gesture.mode === "threshold") {
         const {axis, rule} = gesture.line;
         let value = Math.max(0, rawValue(axis === "x" ? geometry.dx(point[0]) : geometry.dy(point[1]), axis));
-        if (rule.endsWith("genes")) value = Math.round(value);
-        if (rule === "max_pct_mt") value = Math.min(100, value);
-        setBound(rule, value, false);
+        value = rule === "max_pct_mt" ? Math.min(100, Math.round(value * 100) / 100) : Math.round(value);
+        if (value !== input.valueAsNumber) editThreshold(value);
+        return;
       }
       draw();
     });
@@ -473,11 +611,12 @@ const QCWorkspace = (() => {
       if (current.mode === "pan" && distance < 4 && current.point) { polygon = []; cellId = current.point.id; }
       else if (current.mode === "rectangle" && distance > 4) { polygon = rectangle(current.start, current.last).map(([x, y]) => [geometry.dx(x), geometry.dy(y)]); cellId = null; }
       else if (current.mode === "lasso" && current.path.length >= 3) { polygon = current.path.map(([x, y]) => [geometry.dx(x), geometry.dy(y)]); cellId = null; }
-      schedule();
+      if (current.mode !== "threshold") schedule();
+      else if (!loading) syncEditor();
     });
     canvas.addEventListener("pointercancel", () => { gesture = null; draw(); schedule(); });
     canvas.addEventListener("pointerleave", () => { el("ws-tooltip").hidden = true; });
-    new ResizeObserver(() => requestAnimationFrame(draw)).observe(el("ws-plot-card"));
+    new ResizeObserver(() => requestAnimationFrame(draw)).observe(canvas);
   }
 
   function update(nextRun, report) {

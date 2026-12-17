@@ -42,6 +42,19 @@ class WorkspaceTests(unittest.TestCase):
         write_json(self.run / "run.json", {"request": self.settings.model_dump(), "completed": ["import", "metrics"], "qc_engine_version": QC_ENGINE_VERSION})
         self.selection = WorkspaceRequest(x="total_counts", y="n_genes", log_x=False, polygon=[(0., 0.), (5., 0.), (5., 3.), (0., 3.)])
 
+    def test_draft_distributions_ignore_zoom_and_selection_and_follow_sample(self) -> None:
+        """Use input metric bins across every cell and retained cell in the draft scope."""
+        self.assertIsNone(workspace_view(self.run, self.selection)["distributions"])
+        request = self.selection.model_copy(update={"include_distributions": True, "sample": "a",
+                                                     "viewport": (0., 5., 0., 3.), "display": "density"})
+        view = workspace_view(self.run, request)
+        self.assertEqual(view["visible_cells"], 1)
+        counts = view["distributions"]["total_counts"]
+        self.assertEqual(counts["before"]["histogram"]["edges"], counts["after"]["histogram"]["edges"])
+        self.assertEqual(sum(counts["before"]["histogram"]["counts"]), 2)
+        self.assertEqual(sum(counts["after"]["histogram"]["counts"]), view["summary"]["scope_retained"])
+        self.assertEqual(counts["after"]["quantiles"]["median"], 10)
+
     def test_selection_is_exact_for_sampled_and_density_displays(self) -> None:
         """Count all matching cells even when only one point is sent to the browser."""
         with patch("sc_analyst.workspace.POINT_LIMIT", 1):

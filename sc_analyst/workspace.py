@@ -12,6 +12,7 @@ from sc_analyst.contracts import INPUT_FIELDS, RunRequest, WorkspaceRequest, val
 from sc_analyst.doublets import attach_doublets
 from sc_analyst.exploration import read_gene_values
 from sc_analyst.qc import build_policy
+from sc_analyst.reporting import METRICS, distribution
 from sc_analyst.science import cell_failures
 from sc_analyst.storage import read_cells, read_json
 
@@ -204,7 +205,16 @@ def workspace_view(run: Path, request: WorkspaceRequest) -> dict[str, Any]:
             points.append({"id": str(cells.index[index]), "x": float(x[index]), "y": float(y[index]), "category": label,
                            "color": PALETTE[int(category_codes[index]) % len(PALETTE)] if category is not None else None, "value": value, "selected": bool(selected[index]), "retained": bool(keep[index]),
                            "counts": float(totals[index]), "genes": int(detected[index]), "mt": float(mitochondrial[index])})
-    return {"summary": summary, "points": points, "tiles": tiles, "density": bool(density), "sampled": bool(sampled),
+    distributions = {}
+    if request.include_distributions:
+        retained = scope & keep
+        for metric in METRICS:
+            if metric in cells:
+                values = cells[metric].to_numpy()
+                before = distribution(values[scope])
+                after = distribution(values[retained], np.asarray(before["histogram"]["edges"]))
+                distributions[metric] = {"before": before, "after": after}
+    return {"summary": summary, "distributions": distributions or None, "points": points, "tiles": tiles, "density": bool(density), "sampled": bool(sampled),
             "visible_cells": int(visible.sum()), "drawn_points": len(points), "bounds": bounds, "view": view,
             "legend": legend, "legend_note": legend_note, "color_range": color_range, "annotations": annotations, "samples": list(population["plan"]["samples"]),
             "thresholds": population["plan"]["samples"], "doublets": population["doublets"], "doublets_pending": population["doublets_pending"],

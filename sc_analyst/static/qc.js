@@ -125,24 +125,26 @@ function renderRun() {
   $("manifest").textContent = JSON.stringify(manifest, null, 2);
 }
 
-function renderDistributions() {
+function renderDistributions(draft = null, draftThresholds = null) {
   if (!report) return;
-  const sample = $("sample-select").value, data = sample ? report.samples[sample] : report.combined;
+  const sample = $("sample-select").value, data = draft ? {metrics: draft} : sample ? report.samples[sample] : report.combined;
+  $("stats-basis").textContent = draft ? "Draft cell filters · original metrics before gene filtering." : "Saved checkpoint statistics for the selected sample.";
   if (!data) {
     $("metric-charts").innerHTML = empty("Combined distributions are not recorded in this older checkpoint. Create a revision to save them.");
     $("metric-summary").replaceChildren();
     $("after-basis").textContent = "All samples combined · saved distributions unavailable.";
     return;
   }
-  const savedBounds = run.resolved_thresholds?.samples || {};
+  const savedBounds = draftThresholds || run.resolved_thresholds?.samples || {};
   const thresholds = sample ? savedBounds[sample] || {} : QCPlots.commonThresholds(savedBounds);
   const available = (key) => report.metric_availability?.[key] ?? (key !== "pct_mt" || report.mt_available);
   $("after-basis").textContent = (sample || "All samples combined") + " · " + report.after_basis + ". Thresholds are evaluated on input metrics; retained metrics are not filtered again." + (!sample ? " Shared limits may have sample exceptions; inspect resolved thresholds on Samples." : "");
   $("metric-charts").replaceChildren();
+  if (draft) $("after-basis").textContent = (sample || "All samples combined") + " · Draft cell filters on original metrics, before gene filtering. Overview shows saved results.";
   for (const [key, metric] of Object.entries(data.metrics)) {
     const holder = document.createElement("div"); $("metric-charts").append(holder);
     if (!available(key)) holder.innerHTML = empty(`${names[key]} is unavailable: no matching gene symbols were identified. Stored zeros do not establish biological absence.`);
-    else mountHistogram(holder, metric, names[key], key === "n_genes" ? thresholds.min_genes : key === "total_counts" ? thresholds.min_counts : null, key === "n_genes" ? thresholds.max_genes : key === "total_counts" ? thresholds.max_counts : key === "pct_mt" ? thresholds.max_pct_mt : null);
+    else mountHistogram(holder, metric, names[key], key === "n_genes" ? thresholds.min_genes : key === "total_counts" ? thresholds.min_counts : null, key === "n_genes" ? thresholds.max_genes : key === "total_counts" ? thresholds.max_counts : key === "pct_mt" ? thresholds.max_pct_mt : null, {afterName: draft ? "Draft retained" : "Retained"});
   }
   $("metric-summary").innerHTML = table(["Metric", "Input median", "Input IQR", "Retained median", "Retained IQR"], Object.entries(data.metrics).filter(([key]) => available(key)).map(([key, metric]) => [names[key], number(metric.before.quantiles.median), metric.before.quantiles.q25 === undefined ? "—" : `${number(metric.before.quantiles.q25)}–${number(metric.before.quantiles.q75)}`, number(metric.after?.quantiles.median), metric.after?.quantiles.q25 === undefined ? "—" : `${number(metric.after.quantiles.q25)}–${number(metric.after.quantiles.q75)}`]));
 }

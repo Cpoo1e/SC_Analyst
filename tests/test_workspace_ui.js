@@ -8,9 +8,9 @@ function workspaceLoader() {
   const filename = path.join(__dirname, "..", "sc_analyst", "static", "workspace.js");
   const source = fs.readFileSync(filename, "utf8");
   const pending = [], rendered = [], fields = {};
-  const context = vm.createContext({version: 0, controller: null, loading: false, valid: false, viewport: null, data: null, dirty: false,
+  const context = vm.createContext({version: 0, controller: null, loading: false, valid: false, viewport: null, data: null, dirty: false, previewQueued: false,
     run: {id: "a".repeat(32), status: "paused"}, AbortController,
-    el: (id) => fields[id] ||= {disabled: false, textContent: ""},
+    el: (id) => fields[id] ||= {disabled: false, textContent: "", setAttribute() {}, removeAttribute() {}},
     selectionRequest: () => ({}), render: () => rendered.push(context.data),
     fetch: () => new Promise((resolve, reject) => pending.push({resolve, reject}))});
   const start = source.indexOf("  async function load()");

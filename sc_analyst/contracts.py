@@ -167,6 +167,7 @@ class WorkspaceRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     settings: RunRequest | None = None
+    include_distributions: bool = False
     sample: str = ""
     x: Literal["n_genes", "total_counts", "pct_mt", "pct_ribo", "pct_hb"] = "n_genes"
     y: Literal["n_genes", "total_counts", "pct_mt", "pct_ribo", "pct_hb"] = "pct_mt"
