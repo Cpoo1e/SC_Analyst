@@ -126,13 +126,15 @@ test("packaged desktop runs QC privately and preserves history after reopening",
     await evaluate("document.querySelector('#tab-cell-qc').click()");
     await waitFor("!$('ws-export').disabled && $('ws-value').value === '5'");
     await evaluate("$('ws-fullscreen').click()");
-    await waitFor("document.querySelector('.workspace-dialog[open] #ws-canvas')?.clientWidth > innerWidth * .9");
+    await waitFor("document.querySelector('.workspace-dialog[open] #ws-canvas')?.clientWidth > innerWidth * .9 && $('ws-canvas').width === Math.round($('ws-canvas').clientWidth * devicePixelRatio) && $('ws-canvas').height === Math.round($('ws-canvas').clientHeight * devicePixelRatio)");
     assert.equal(await evaluate("$('ws-fullscreen').textContent"), "Collapse");
     const plot = await evaluate(`(() => {
       const rect = $('ws-canvas').getBoundingClientRect();
       const x = value => rect.x + 72 + (rect.width - 96) * Math.log10(value + 1) / (Math.log10(19) * 1.03);
       return {start:x(5), end:x(14), y:rect.y + rect.height / 2};
     })()`);
+    await call("Input.dispatchMouseEvent", {type:"mouseMoved", x:plot.start, y:plot.y});
+    await waitFor("$('ws-canvas').style.cursor === 'ew-resize'");
     await call("Input.dispatchMouseEvent", {type:"mousePressed", x:plot.start, y:plot.y, button:"left", buttons:1, clickCount:1});
     await call("Input.dispatchMouseEvent", {type:"mouseMoved", x:plot.end, y:plot.y, button:"left", buttons:1});
     await waitFor("!$('ws-export').disabled && $('ws-value').value === '14' && $('draft-retention').textContent.includes('5 / 12')");

@@ -518,7 +518,7 @@ const QCWorkspace = (() => {
       document.body.append(dialog);
       dialog.showModal();
       expand.focus();
-      requestAnimationFrame(draw);
+      draw();
     });
     document.addEventListener("keydown", event => {
       if (event.key === "Escape" && !event.defaultPrevented && !el("filter-dialog").open) expand.closest("dialog")?.close();
@@ -567,7 +567,9 @@ const QCWorkspace = (() => {
       return best;
     }
     canvas.addEventListener("pointerdown", (event) => {
-      if (!data || !geometry || loading || event.button !== 0) return;
+      if (!data || loading || event.button !== 0) return;
+      if (geometry?.width !== canvas.clientWidth || geometry?.height !== canvas.clientHeight) draw();
+      if (!geometry) return;
       canvas.focus({preventScroll:true}); inspect(event);
       const start = position(event);
       let mode = el("ws-tool").value;
