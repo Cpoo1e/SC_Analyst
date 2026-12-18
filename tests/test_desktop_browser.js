@@ -157,6 +157,8 @@ test("packaged Windows app runs QC privately and preserves history after reopeni
     await waitFor("document.querySelector('#run-options').open");
     await evaluate("document.querySelector('#run-name').value='QC renamed'; document.querySelector('#rename-run button[type=submit]').click()");
     await waitFor("!document.querySelector('#run-options').open && document.querySelector('#dataset-name').textContent === 'QC renamed'");
+    await waitFor("document.querySelector('#project-history [aria-current]')?.textContent.includes('QC renamed')");
+    assert.match(await evaluate("$('project-history').textContent"), /11 \/ 12 retained.*Minimum counts.*5/s);
     assert.equal(await evaluate("document.querySelector('#sidebar-project-name').textContent"), "QC renamed");
     const image = await call("Page.captureScreenshot", {format: "png"});
     fs.writeFileSync(path.join(output, "desktop-cell-qc.png"), Buffer.from(image.data, "base64"));

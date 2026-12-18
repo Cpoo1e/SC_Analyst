@@ -105,6 +105,49 @@ class RunTests(unittest.TestCase):
                 manager.remove(run["id"])
             self.assertTrue(path.is_dir())
 
+    def test_project_history_keeps_branches_and_separates_new_imports(self) -> None:
+        """Trace saved filters by lineage, including after intermediate runs are removed."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            root = Path(directory)
+            manager = RunManager(root)
+            request = RunRequest(input_path="same.csv", adaptive=["max_counts"])
+            with patch.object(manager, "start"):
+                first = manager.create(request)
+                middle = manager.create(request, first["id"])
+                child = manager.create(request.model_copy(update={"sample_overrides": {"A": {"max_counts": 35}}}), middle["id"])
+                branch = manager.create(request, first["id"])
+                manager.create(request)
+                changed = manager.create(RunRequest(input_path="other.csv"), first["id"])
+            manager.rename(child["id"], "Relaxed A")
+            manager.remove(middle["id"])
+            saved = RunManager(root).project_history(first["id"])
+            self.assertEqual([row["id"] for row in saved], [branch["id"], child["id"], first["id"]])
+            self.assertEqual(saved[1]["filters"]["sample_overrides"], {"A": {"max_counts": 35}})
+            self.assertEqual(saved[1]["name"], "Relaxed A")
+            self.assertFalse(saved[1]["ready"])
+            self.assertNotIn("input_path", saved[1]["filters"])
+            self.assertEqual(len(manager.project_history(changed["id"])), 1)
+            manager.remove(first["id"])
+            self.assertEqual(len(manager.project_history(branch["id"])), 2)
+
+    def test_legacy_history_survives_a_deleted_middle_revision(self) -> None:
+        """Resolve pre-history manifests and preserve their family when a link is removed."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            manager = RunManager(Path(directory))
+            request = RunRequest(input_path="same.csv")
+            with patch.object(manager, "start"):
+                first = manager.create(request)
+                middle = manager.create(request, first["id"])
+                last = manager.create(request, middle["id"])
+                for record in (first, middle, last):
+                    del record["project_id"]
+                    write_json(manager.path(record["id"]) / "run.json", record)
+                new = manager.create(request, last["id"])
+            self.assertEqual(new["project_id"], first["id"])
+            self.assertEqual(len(manager.project_history(last["id"])), 4)
+            manager.remove(middle["id"])
+            self.assertEqual(len(manager.project_history(last["id"])), 3)
+
     def test_removing_parent_preserves_reused_child_checkpoints_and_original_input(self) -> None:
         """Delete only the selected run, leaving linked revision data and sources intact."""
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:

@@ -188,6 +188,12 @@ def get_run(run_id: str) -> dict[str, Any]:
     return manifest
 
 
+@app.get("/api/runs/{run_id}/history")
+def project_history(run_id: str) -> list[dict[str, Any]]:
+    """List saved QC settings and retention for this project only."""
+    return jobs().project_history(run_id)
+
+
 @app.get("/api/runs/{run_id}/activity")
 def run_activity(run_id: str, after: int = Query(default=0, ge=0)) -> dict[str, Any]:
     """Return incremental read-only console history for a validated run."""

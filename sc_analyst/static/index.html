@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/qc.css">
   <script src="/static/api.js" defer></script><script src="/static/console.js" defer></script><script src="/static/controls.js" defer></script><script src="/static/run-actions.js" defer></script>
+  <script src="/static/project-history.js" defer></script>
   <script src="/static/inputs.js" defer></script>
   <script src="/static/setup-flow.js" defer></script><script src="/static/app.js" defer></script>
   <script src="/static/datasets.js" defer></script>
@@ -21,6 +22,7 @@
     <header class="page-header"><div><p class="eyebrow">QUALITY CONTROL</p><h1 id="setup-heading">New analysis</h1><p id="setup-description" class="subtitle">Choose your data, set your options, then review and start.</p></div></header>
     <div id="message" role="alert" hidden></div>
     <section id="workspace" hidden>
+      <div id="project-history" hidden></div>
       <section class="panel run-checkpoint" aria-labelledby="progress-title"><div class="section-heading"><h2 id="progress-title" tabindex="-1">Run progress</h2><span id="status" class="badge"></span></div><div id="stages" class="stages"></div><p id="progress-detail" role="status"></p><div class="actions"><button id="resume" class="primary">Continue</button><button id="pause">Pause</button><button id="cancel" class="danger">Cancel</button><button id="edit-setup" type="button" hidden>Edit settings</button></div><p class="hint">Pause finishes the current stage. Resume uses saved settings; editing creates a separate revision.</p><div id="report-entry" class="report-entry" hidden><div><h3>QC results</h3><p id="qc-summary" class="hint"></p></div><a id="qc-link" class="button-link primary" href="/">Open QC report →</a></div></section>
     </section>
     <section id="setup-card" class="panel setup-card" aria-labelledby="setup-title">

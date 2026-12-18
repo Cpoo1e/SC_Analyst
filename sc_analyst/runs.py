@@ -91,6 +91,56 @@ class RunManager:
         with self.lock:
             return sorted((self.get(path.name) for path in self._run_paths()), key=lambda item: item["created_at"], reverse=True)
 
+    @staticmethod
+    def _same_inputs(first: dict[str, Any], second: dict[str, Any]) -> bool:
+        """Keep revisions using different data or metric definitions separate."""
+        return all(first.get(key, [] if key == "inputs" else None) == second.get(key, [] if key == "inputs" else None)
+                   for key in INPUT_FIELDS)
+
+    @staticmethod
+    def _project_ids(runs: list[dict[str, Any]]) -> dict[str, str]:
+        """Resolve legacy parent chains without grouping independent imports by filename."""
+        records = {run["id"]: run for run in runs}
+        projects = {run["id"]: run["project_id"] for run in runs if run.get("project_id")}
+        for identifier in records:
+            current = identifier
+            visited: set[str] = set()
+            while current not in projects:
+                if current in visited:
+                    raise ValueError("Circular revision history in saved runs.")
+                visited.add(current)
+                record = records[current]
+                parent = record.get("parent_id")
+                if not parent or parent not in records:
+                    current = parent or current
+                    break
+                if not RunManager._same_inputs(record["request"], records[parent]["request"]):
+                    break
+                current = parent
+            if visited:
+                projects.update(dict.fromkeys(visited, projects.get(current, current)))
+        return projects
+
+    def project_history(self, run_id: str) -> list[dict[str, Any]]:
+        """Return this analysis and its branches without reading matrices or changing runs."""
+        with self.lock:
+            self.path(run_id)
+            runs = self.list_runs()
+            projects = self._project_ids(runs)
+            history = []
+            for run in runs:
+                if projects[run["id"]] != projects[run_id]:
+                    continue
+                entry = {key: run.get(key) for key in ("id", "name", "parent_id", "created_at", "status")}
+                entry["ready"] = "plan" in run["completed"]
+                entry["filters"] = {key: run["request"].get(key) for key in (
+                    "thresholds", "adaptive", "mad_scope", "mad_multiplier", "mad_transform", "sample_overrides", "doublets")}
+                if "preview" in run["completed"]:
+                    summary = read_json(self.path(run["id"]) / "preview" / "summary.json")
+                    entry.update({key: summary.get(key) for key in ("cells_before", "cells_retained")})
+                history.append(entry)
+            return history
+
     def rename(self, run_id: str, name: str) -> dict[str, Any]:
         """Atomically rename the latest manifest while preserving checkpoints and progress."""
         name = RunRename(name=name).name
@@ -108,7 +158,8 @@ class RunManager:
             manifest = self.get(run_id)
             if self.active == run_id or manifest["status"] in {"running", "pause_requested", "cancelling"}:
                 raise ValueError("Pause or stop this run before removing it.")
-            for other in self.list_runs():
+            runs = self.list_runs()
+            for other in runs:
                 if other["id"] == run_id:
                     continue
                 request = other["request"]
@@ -128,6 +179,12 @@ class RunManager:
             pending = self.root / (".deleting-" + run_id)
             if pending.exists() or pending.is_symlink() or pending.is_junction() or pending.resolve().parent != self.root:
                 raise ValueError("This run has an unfinished removal. Restart the app before trying again.")
+            legacy_children = [run for run in runs if run.get("parent_id") == run_id and not run.get("project_id")]
+            if legacy_children:
+                projects = self._project_ids(runs)
+                for child in legacy_children:
+                    child["project_id"] = projects[child["id"]]
+                    write_json(self.path(child["id"]) / "run.json", child)
             try:
                 path.rename(pending)
             except OSError as error:
@@ -143,6 +200,7 @@ class RunManager:
                 raise ValueError("Pause or finish the active analysis before starting another run.")
             run_id = uuid4().hex
             manifest: dict[str, Any] = {"id": run_id, "parent_id": parent_id, "created_at": now(), "request": request.model_dump(), "template_version": TEMPLATE_VERSION, "qc_engine_version": QC_ENGINE_VERSION, "environment": environment(), "status": "paused", "stage": None, "completed": [], "error": None, "pause_reason": None, "events": []}
+            manifest["project_id"] = run_id
             with TemporaryDirectory(dir=self.root) as staging:
                 path = Path(staging) / run_id
                 path.mkdir()
@@ -156,8 +214,9 @@ class RunManager:
     def _reuse_checkpoints(self, path: Path, manifest: dict[str, Any], request: RunRequest, parent_id: str) -> None:
         """Copy only compatible verified stages into an unpublished revision."""
         original = self.get(parent_id)
-        if any(original["request"].get(key, [] if key == "inputs" else None) != manifest["request"][key] for key in INPUT_FIELDS):
+        if not self._same_inputs(original["request"], manifest["request"]):
             return
+        manifest["project_id"] = original.get("project_id") or self._project_ids(self.list_runs())[parent_id]
         parent = self.path(parent_id)
         for stage in ("import", "metrics", "doublets"):
             if stage not in original["completed"]:

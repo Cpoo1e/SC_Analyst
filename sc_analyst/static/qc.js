@@ -57,12 +57,11 @@ function mountHistogram(container, metric, label, minimum = null, maximum = null
 
 function renderRun() {
   QCConsole.selectRun(run);
+  ProjectHistory.update(run);
   $("run-title").textContent = `${run.name || (run.request.inputs?.length ? inputLabel(run.request) : run.request.input_path)} · run ${run.id.slice(0, 8)}` + (run.parent_id ? ` · revision of ${run.parent_id.slice(0, 8)}` : "");
   $("manage-current-run").disabled = false;
   $("status").textContent = run.status.replaceAll("_", " ");
   $("status").dataset.status = run.status;
-  $("parent-report").hidden = !run.parent_id || run.parent_available === false;
-  $("parent-report").href = run.parent_id ? `/qc/${run.parent_id}` : "#";
   $("gene-query").disabled = $("gene-search-button").disabled = !run.completed.includes("metrics");
   $("revise-run").href = `/?run=${run.id}`;
   $("stages").innerHTML = Object.entries(stages).filter(([key]) => key !== "doublets" || run.request.doublets?.mode && run.request.doublets.mode !== "off").map(([key, label]) => `<div class="stage ${run.completed.includes(key) ? "done" : run.stage === key ? "running" : ""}">${run.completed.includes(key) ? "✓ " : ""}${label}</div>`).join("");

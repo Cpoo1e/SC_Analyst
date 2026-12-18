@@ -105,6 +105,7 @@ test("multiple samples retain shared rules and exceptions across real QC revisio
     const parent = await evaluate("location.pathname");
     await click("drawer-apply");
     await waitFor("location.pathname === '/' && document.querySelector('#report-entry') && !document.querySelector('#report-entry').hidden");
+    await waitFor("document.querySelectorAll('#project-history li').length === 2");
     await click("qc-link");
     await waitFor(`location.pathname !== ${JSON.stringify(parent)} && document.querySelectorAll('#stats strong').length === 3 && document.querySelectorAll('#stats strong')[1].textContent === '9'`);
     assert.equal(revisions[0].mad_scope, "per_sample");
@@ -150,6 +151,21 @@ test("multiple samples retain shared rules and exceptions across real QC revisio
     await click("close-filters"); await click("ws-reset-draft");
     await waitFor("document.querySelector('#draft-retention strong').textContent.replace(/\\s+/g,' ').includes('9 / 10')");
     assert.match(await evaluate("document.querySelector('#qc-added-exceptions').textContent"), /B.*MAD within this sample/s);
+    await waitFor("document.querySelectorAll('#project-history li').length === 3");
+    await evaluate("$('project-history').querySelector('summary').click()");
+    assert.match(await evaluate("$('project-history').querySelector('[aria-current]').textContent"), /V3.*9 \/ 10 retained.*from V2.*pooled.*within sample/s);
+    assert.match(await evaluate("$('project-history').querySelector('li:nth-child(2)').textContent"), /V2.*100/s);
+    assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"));
+    await capture("project-history-mobile");
+    await call("Emulation.setDeviceMetricsOverride", {width: 1440, height: 1050, deviceScaleFactor: 1, mobile: false});
+    await capture("project-history");
+    await evaluate("$('project-history').querySelector('li:last-child a').click()");
+    await waitFor(`location.pathname === ${JSON.stringify(parent)} && location.hash === '#cell-qc' && document.querySelector('#draft-retention')?.textContent.includes('6 / 10')`);
+    await waitFor("document.querySelectorAll('#project-history li').length === 3");
+    assert.equal(await evaluate("$('mad-scope').value"), "pooled");
+    assert.deepEqual(await evaluate("QCWorkspace.settings().sample_overrides"), {});
+    assert.match(await evaluate("$('project-history').querySelector('[aria-current]').textContent"), /V1.*Current/s);
+    assert.match(await evaluate("$('project-history').querySelector('li:first-child a').textContent"), /V3/);
     assert.equal(revisions.length, 2);
     assert.deepEqual(errors, []);
   } finally {

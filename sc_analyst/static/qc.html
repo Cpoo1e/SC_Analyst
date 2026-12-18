@@ -7,6 +7,7 @@
   <script src="/static/navigation.js" defer></script><script src="/static/version.js" defer></script>
   <link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/qc.css">
   <script src="/static/api.js" defer></script><script src="/static/console.js" defer></script><script src="/static/controls.js" defer></script><script src="/static/run-actions.js" defer></script><script src="/static/plots.js" defer></script>
+  <script src="/static/project-history.js" defer></script>
   <script src="/static/workspace.js" defer></script><script src="/static/review.js" defer></script><script src="/static/qc.js" defer></script>
 </head>
 <body>
@@ -22,6 +23,7 @@
   <main id="main-content" class="report-main">
     <header class="page-header"><div><p class="eyebrow">QUALITY CONTROL</p><h1 id="view-title">Overview</h1><p id="view-description" class="subtitle">Saved quality-control results.</p></div><div class="actions"><label id="sample-context">Viewing<select id="sample-select" aria-label="Sample or combined QC"></select></label><button type="button" id="review-settings" hidden>Edit filters</button></div></header>
     <div id="message" role="alert" hidden></div>
+    <div id="project-history" hidden></div>
 
 
     <div id="active-run-controls"><section class="run-checkpoint" aria-label="Analysis controls"><div class="runbar"><p id="progress-detail" role="status"></p><div class="actions"><button id="resume" class="primary">Continue analysis</button><button id="pause">Pause</button><button id="cancel" class="danger">Cancel</button><a id="revise-run" class="text-link" href="/">Edit input settings</a></div></div><details><summary>Run checkpoints</summary><div id="stages" class="stages"></div><p class="hint">Pause finishes the current stage. Continuing uses saved settings; filter changes create a revision.</p></details></section></div>
@@ -108,7 +110,7 @@
       <section class="panel"><div class="section-heading"><div><h2>Compare supplied metadata</h2><p class="hint">Descriptive comparisons using saved results. Labels are not inferred.</p></div><label class="inline-control">Group by<select id="sample-group"><option value="">Sample</option></select></label></div><p id="sample-comparison-status" class="hint" role="status">Available after QC metrics.</p><div id="sample-comparison"></div></section>
       <details class="section-disclosure"><summary>Supplied cell-type labels</summary><section id="annotations" class="panel"><div class="section-heading"><div><h2>Supplied cell types</h2></div></div><p class="section-description">Retention by labels you supplied. Cell types are not inferred at this stage.</p><div id="annotation-summary"></div></section></details>
     </section>
-    <section id="view-methods" role="tabpanel" aria-labelledby="tab-methods" hidden><details class="section-disclosure"><summary>Analysis details</summary><strong id="sidebar-dataset"></strong><p id="sidebar-run"></p><p id="run-title"></p><p id="report-phase"></p><a id="parent-report" target="_blank" rel="noopener" hidden>Parent revision ↗</a></details><div id="saved-run-controls"></div>
+    <section id="view-methods" role="tabpanel" aria-labelledby="tab-methods" hidden><details class="section-disclosure"><summary>Analysis details</summary><strong id="sidebar-dataset"></strong><p id="sidebar-run"></p><p id="run-title"></p><p id="report-phase"></p></details><div id="saved-run-controls"></div>
       <section class="panel"><div class="section-heading"><div><h2>Warnings & interpretation</h2></div></div><div id="warnings"></div></section>
       <details class="section-disclosure"><summary>Threshold rationale</summary><section id="decisions" class="panel">
       <div class="section-heading"><div><h2>Filter settings & decisions</h2></div></div>
