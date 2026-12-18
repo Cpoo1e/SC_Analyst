@@ -39,9 +39,9 @@ async function backendRequest(endpoint) {
 
 function startBackend() {
   const runtime = path.join(app.isPackaged ? process.resourcesPath : path.join(__dirname, "build"), "python");
-  const executable = path.join(runtime, "python.exe");
-  if (!fs.existsSync(executable)) throw new Error("The bundled analysis engine is missing. Reinstall SC_Analyst using the full Windows installer.");
-  const environment = {...process.env, PYTHONDONTWRITEBYTECODE: "1"};
+  const executable = path.join(runtime, process.platform === "win32" ? "python.exe" : "bin/python3");
+  if (!fs.existsSync(executable)) throw new Error("The bundled analysis engine is missing. Reinstall SC_Analyst from the complete desktop package.");
+  const environment = {...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONNOUSERSITE: "1", PYTHONSAFEPATH: "1"};
   for (const name of Object.keys(environment)) {
     if (name.startsWith("SC_") || ["PYTHONPATH", "PYTHONHOME"].includes(name)) delete environment[name];
   }
@@ -158,7 +158,8 @@ async function openApplication() {
   ipcMain.handle("choose-input", chooseInput);
   ipcMain.on("preference", preference);
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    {label: "File", submenu: [{label: "New analysis", accelerator: "CmdOrCtrl+N", click: () => { if (origin) window.loadURL(origin); }}, {type: "separator"}, {label: "Exit", accelerator: "Alt+F4", click: requestQuit}]},
+    ...(process.platform === "darwin" ? [{role: "appMenu"}] : []),
+    {label: "File", submenu: [{label: "New analysis", accelerator: "CmdOrCtrl+N", click: () => { if (origin) window.loadURL(origin); }}, {type: "separator"}, {label: "Exit", accelerator: process.platform === "darwin" ? "Cmd+Q" : "Alt+F4", click: requestQuit}]},
     {label: "Edit", submenu: [{role: "undo"}, {role: "redo"}, {type: "separator"}, {role: "cut"}, {role: "copy"}, {role: "paste"}, {role: "selectAll"}]},
     {label: "View", submenu: [{role: "reload"}, {type: "separator"}, {role: "resetZoom"}, {role: "zoomIn"}, {role: "zoomOut"}, {role: "togglefullscreen"}]},
     {label: "Help", submenu: [{label: "About SC_Analyst", click: () => dialog.showMessageBox(window, {type: "info", title: "About SC_Analyst", message: `SC_Analyst ${app.getVersion()}`, detail: "Single-cell RNA sequencing quality control.\nAnalysis runs on your computer.\n\nProjects and history:\n" + userData})}]},

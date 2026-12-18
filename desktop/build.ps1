@@ -39,15 +39,9 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $bootstrap "pip-26.3-py3-none-any.whl"), $sitePackages)
 [IO.File]::WriteAllText((Join-Path $runtimeRoot "python314._pth"), "python314.zip`n.`nLib/site-packages`napp`nimport site`n", $utf8)
 $bundledPython = Join-Path $runtimeRoot "python.exe"
-$locked = Join-Path $PSScriptRoot "requirements-windows.lock"
-$requirements = if (Test-Path -LiteralPath $locked) { $locked } else { Join-Path $repoRoot "requirements.txt" }
-& $bundledPython -m pip install --disable-pip-version-check --no-compile --only-binary=:all: --no-warn-script-location --upgrade --target $sitePackages -r $requirements
+$locked = Join-Path $PSScriptRoot "requirements-desktop.lock"
+& $bundledPython -m pip install --disable-pip-version-check --no-compile --only-binary=:all: --no-warn-script-location --upgrade --target $sitePackages -r $locked
 if ($LASTEXITCODE) { throw "Could not bundle the scientific environment. No source builds or system packages are installed." }
-if (-not (Test-Path -LiteralPath $locked)) {
-    $resolvedPackages = & $bundledPython -m pip freeze --path $sitePackages --all
-    if ($LASTEXITCODE) { throw "Could not record the desktop dependency versions." }
-    [IO.File]::WriteAllLines($locked, $resolvedPackages, $utf8)
-}
 New-Item -ItemType Directory -Force -Path (Join-Path $runtimeRoot "app") | Out-Null
 $applicationRoot = Join-Path $runtimeRoot "app/sc_analyst"
 New-Item -ItemType Directory -Force -Path $applicationRoot | Out-Null
@@ -56,7 +50,7 @@ $env:NUMBA_CACHE_DIR = Join-Path $cacheRoot "numba"
 $env:MPLCONFIGDIR = Join-Path $cacheRoot "matplotlib"
 & $bundledPython -c "import json, pathlib, scanpy, sc_analyst.api; from sc_analyst import __version__; assert __version__ == json.loads(pathlib.Path(r'$PSScriptRoot/package.json').read_text())['version'], 'Desktop and analysis versions differ'"
 if ($LASTEXITCODE) { throw "The bundled scientific runtime could not load or has a mismatched application version." }
-Copy-Item -LiteralPath $locked -Destination (Join-Path $runtimeRoot "requirements-windows.lock")
+Copy-Item -LiteralPath $locked -Destination (Join-Path $runtimeRoot "requirements-desktop.lock")
 
 if (-not $SkipInstaller) {
     Push-Location $PSScriptRoot

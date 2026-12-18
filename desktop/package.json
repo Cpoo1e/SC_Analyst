@@ -1,7 +1,8 @@
 {
   "name": "sc-analyst-desktop",
   "productName": "SC_Analyst",
-  "version": "0.2.0-beta.2",
+  "version": "0.2.0-beta.3",
+  "homepage": "https://github.com/Cpoo1e/SC_Analyst",
   "private": true,
   "description": "Local single-cell RNA sequencing quality control",
   "author": "SC_Analyst contributors",
@@ -37,6 +38,21 @@
       "artifactName": "SC_Analyst-${version}-windows-x64-setup.${ext}",
       "icon": "icon.ico",
       "signExecutable": false
+    },
+    "mac": {
+      "target": "dmg",
+      "artifactName": "SC_Analyst-${version}-macOS-${arch}.${ext}",
+      "category": "public.app-category.education",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "notarize": false
+    },
+    "linux": {
+      "target": ["AppImage", "deb"],
+      "category": "Science",
+      "executableName": "sc-analyst",
+      "maintainer": "SC_Analyst contributors <193097522+Cpoo1e@users.noreply.github.com>",
+      "artifactName": "SC_Analyst-${version}-linux-${arch}.${ext}"
     },
     "nsis": {
       "oneClick": false,

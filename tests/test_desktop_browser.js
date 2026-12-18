@@ -6,9 +6,10 @@ const {once} = require("node:events");
 const test = require("node:test");
 
 const root = path.resolve(__dirname, "..");
-const executable = path.join(root, "desktop/dist/win-unpacked/SC_Analyst.exe");
+const executable = process.env.SC_PACKAGED_APP || path.join(root, "desktop/dist/win-unpacked/SC_Analyst.exe");
 
-test("packaged Windows app runs QC privately and preserves history after reopening", {timeout: 240000, skip: process.platform !== "win32" || !fs.existsSync(executable)}, async () => {
+test("packaged desktop runs QC privately and preserves history after reopening", {timeout: 240000}, async () => {
+  assert.ok(fs.existsSync(executable), "Packaged app is missing: " + executable);
   const output = path.join(root, "results/desktop-browser", String(Date.now()));
   const profile = path.join(output, "user-data-研究");
   fs.mkdirSync(profile, {recursive: true});
@@ -19,7 +20,8 @@ test("packaged Windows app runs QC privately and preserves history after reopeni
 
   async function launch() {
     let diagnostics = "";
-    const environment = {...process.env, SC_ANALYST_USER_DATA: profile, TEMP: output, TMP: output, PATH: path.join(process.env.SystemRoot, "System32")};
+    const environment = {...process.env, SC_ANALYST_USER_DATA: profile, TEMP: output, TMP: output, TMPDIR: output,
+      PATH: process.platform === "win32" ? path.join(process.env.SystemRoot, "System32") : "/usr/bin:/bin"};
     delete environment.ELECTRON_RUN_AS_NODE; delete environment.NODE_OPTIONS;
     child = spawn(executable, ["--remote-debugging-port=0", "--no-first-run"], {windowsHide: true, env: environment, stdio: ["ignore", "ignore", "pipe"]});
     child.stderr.on("data", chunk => { diagnostics = (diagnostics + chunk.toString()).slice(-12000); });

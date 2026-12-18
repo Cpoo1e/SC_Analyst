@@ -18,7 +18,7 @@ def configure(settings: dict[str, Any]) -> Path:
     token = settings["token"]
     if not isinstance(token, str) or len(token) < 64:
         raise ValueError("A private desktop session token is required.")
-    paths = {"SC_RUN_ROOT": "runs", "SC_DATA_ROOT": "data", "SC_DOWNLOAD_ROOT": "downloads", "NUMBA_CACHE_DIR": "cache/numba", "MPLCONFIGDIR": "cache/matplotlib", "TMP": "cache/tmp", "TEMP": "cache/tmp"}
+    paths = {"SC_RUN_ROOT": "runs", "SC_DATA_ROOT": "data", "SC_DOWNLOAD_ROOT": "downloads", "NUMBA_CACHE_DIR": "cache/numba", "MPLCONFIGDIR": "cache/matplotlib", "TMP": "cache/tmp", "TEMP": "cache/tmp", "TMPDIR": "cache/tmp"}
     for name, directory in paths.items():
         path = root / directory
         path.mkdir(parents=True, exist_ok=True)

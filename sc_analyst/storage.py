@@ -99,7 +99,7 @@ def verify_checkpoint(directory: Path) -> None:
         if checkpoint["compatibility"] != CHECKPOINT_COMPATIBILITY:
             raise ValueError("Checkpoint format or QC rules differ. Use the original application or start a new run.")
         ignored.add("sc_analyst")
-    elif recorded.get("sc_analyst") == "0.2.0-beta.1" and current.get("sc_analyst") == "0.2.0-beta.2":
+    elif recorded.get("sc_analyst") == "0.2.0-beta.1" and current.get("sc_analyst") in {"0.2.0-beta.2", "0.2.0-beta.3"}:
         # Beta 1 stored its engine and template on the run, before versioned checkpoints.
         manifest = read_json(directory.parent / "run.json")
         if manifest.get("qc_engine_version") == QC_ENGINE_VERSION and manifest.get("template_version") == TEMPLATE_VERSION:

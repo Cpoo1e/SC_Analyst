@@ -76,7 +76,7 @@ class CheckpointCompatibilityTests(unittest.TestCase):
         saved = read_json(marker)
         saved.pop("compatibility")
         write_json(marker, saved)
-        with patch("sc_analyst.storage.environment", return_value={**self.recorded, "sc_analyst": "0.2.0-beta.2"}):
+        with patch("sc_analyst.storage.environment", return_value={**self.recorded, "sc_analyst": "0.2.0-beta.3"}):
             write_json(self.root / "run.json", {"qc_engine_version": "qc_rules_v1", "template_version": "qc_v2"})
             verify_checkpoint(stage)
             self.assertEqual(read_json(marker), saved)
