@@ -40,6 +40,7 @@
       "signExecutable": false
     },
     "mac": {
+      "icon": "build/icon.icns",
       "target": "dmg",
       "artifactName": "SC_Analyst-${version}-macOS-${arch}.${ext}",
       "category": "public.app-category.education",
@@ -48,6 +49,7 @@
       "notarize": false
     },
     "linux": {
+      "icon": "icon.png",
       "target": ["AppImage", "deb"],
       "category": "Science",
       "executableName": "sc-analyst",

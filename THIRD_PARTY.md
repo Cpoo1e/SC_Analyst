@@ -2,11 +2,11 @@
 
 SC_Analyst's [Apache-2.0 licence](LICENSE) covers its own code. Bundled components retain their respective licences. Keep their notices with redistributed copies.
 
-| Component | Notice in the Windows installation |
+| Component | Notices and versions |
 | --- | --- |
-| Electron and Chromium | `LICENSE.electron.txt` and `LICENSES.chromium.html` beside the application |
-| CPython | `resources/python/LICENSE.txt` |
-| Python packages, including AnnData, NumPy, SciPy, Pandas, h5py and Scanpy | Distribution metadata and licence files under `resources/python/Lib/site-packages`. The [version inventory](desktop/requirements-windows.lock) is also in `resources/python`. |
+| Electron and Chromium | See the [Electron licence](https://github.com/electron/electron/blob/v45.4.1/LICENSE) and notices distributed with the runtime. |
+| CPython | Windows uses the Python.org embedded runtime. macOS and Linux use [Python Build Standalone](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215). See the [Python licence](https://docs.python.org/3/license.html) and bundled runtime notices. |
+| Python packages, including AnnData, NumPy, SciPy, Pandas, h5py and Scanpy | See the [version inventory](desktop/requirements-desktop.lock) and the distribution metadata under the bundled Python environment's `site-packages` directory. |
 
 See the [desktop lockfile](desktop/package-lock.json) for the packaging toolchain. Ollama, model weights, user inputs and downloaded studies are separate from the installer. Check their own licences and data-use terms.
 

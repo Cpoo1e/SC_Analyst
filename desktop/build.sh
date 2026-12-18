@@ -37,6 +37,12 @@ cp requirements-desktop.lock build/python/
 "$python" -I -B -c 'import json, scanpy, sc_analyst.api, sc_analyst; assert sc_analyst.__version__ == json.load(open("package.json"))["version"]'
 npm ci --no-audit --no-fund
 if [[ $(uname -s) == Darwin ]]; then
+  mkdir -p build/icon.iconset
+  for size in 16 32 128 256 512; do
+    sips -z "$size" "$size" icon.png --out "build/icon.iconset/icon_${size}x${size}.png" >/dev/null
+    sips -z "$((size*2))" "$((size*2))" icon.png --out "build/icon.iconset/icon_${size}x${size}@2x.png" >/dev/null
+  done
+  iconutil -c icns build/icon.iconset
   ./node_modules/.bin/electron-builder --mac dmg --publish never
 else
   ./node_modules/.bin/electron-builder --linux AppImage deb --publish never

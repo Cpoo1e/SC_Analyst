@@ -63,7 +63,6 @@ jobs:
       - name: Test interface
         shell: bash
         run: |
-          shopt -s extglob
           units=()
           for file in tests/test_*.js; do
             if [[ "$file" != *browser* ]]; then units+=("$file"); fi
