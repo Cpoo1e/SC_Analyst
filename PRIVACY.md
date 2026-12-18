@@ -4,7 +4,7 @@ SC_Analyst processes count matrices on your computer. The core QC workflow needs
 
 ## What is stored
 
-- On Windows, `%APPDATA%\SC_Analyst` contains runs, downloads, caches and preferences. The installer and uninstaller preserve that directory. Docker uses independent `runs`, `datasets` and optional `models` volumes. Browser settings and pins can also remain in browser storage.
+- Desktop runs, downloads, caches and preferences live in the per-user folder shown under **Help → About SC_Analyst**. See [storage locations](desktop/README.md#storage-and-lifecycle). Removing the app can leave these files in place. Docker uses independent `runs`, `datasets` and optional `models` volumes. Browser settings and pins can also remain in browser storage.
 - A run can include a complete input count snapshot, original identifiers, sample and donor labels, filenames and local paths, user notes, QC tables, activity history, hashes, settings and exports. Revisions may share unchanged files.
 - **Permanently remove** deletes one run after confirmation. Other revisions, original files, downloaded studies, copies saved elsewhere, backups and caches remain. Windows may defer removal of locked files until restart. This is ordinary file deletion.
 - To remove all desktop data, close the app, back up any projects you need and remove only its application-data directory. For Docker, review the [volume deletion warning](docs/guide.md#results-and-persistence). Also check exported files and backups separately.

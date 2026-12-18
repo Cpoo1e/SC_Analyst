@@ -1,28 +1,28 @@
-# Windows desktop application
-
-The source tree targets `0.2.0-beta.2` for Windows x64. Always match the EXE and checksum to the same release. [Release notes](../CHANGELOG.md) distinguish local builds, drafts and earlier public artifacts.
-
-SC_Analyst bundles its existing interface, Electron and a private Python scientific environment. End users install the setup EXE from [GitHub Releases](https://github.com/Cpoo1e/SC_Analyst/releases); they do not install Docker, Python, Node or scientific packages. Windows 10/11 x64 is the initial target. macOS/Linux installers are not provided yet.
+# SC_Analyst desktop
 
 ## Download and open
 
-1. Open [Releases](https://github.com/Cpoo1e/SC_Analyst/releases) and look for **v0.2.0-beta.2**. If only beta.1 appears, the new installer has not been published yet.
-2. Under **Assets**, download `SC_Analyst-0.2.0-beta.2-windows-x64-setup.exe` and the adjacent `.exe.sha256` file. From that folder, verify the EXE in PowerShell before running it.
+Choose **one** application from the [beta.3 downloads](https://github.com/Cpoo1e/SC_Analyst/releases/tag/v0.2.0-beta.3). Ignore GitHub's source archives. Close the previous version and back up your project folder before upgrading. No separate Python, Node.js, Docker or AI installation is needed.
 
-   ```powershell
-   $file = "SC_Analyst-0.2.0-beta.2-windows-x64-setup.exe"
-   $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split "\s+")[0]
-   if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $expected) { throw "Checksum mismatch" }
-   ```
+| Computer | Download | How to open |
+| --- | --- | --- |
+| Windows 10/11 x64 | [Setup EXE](https://github.com/Cpoo1e/SC_Analyst/releases/download/v0.2.0-beta.3/SC_Analyst-0.2.0-beta.3-windows-x64-setup.exe) | Run setup, choose the install folder and launch from Start. Windows may warn about an unknown publisher. |
+| Mac with Apple M-series chip | [Apple silicon DMG](https://github.com/Cpoo1e/SC_Analyst/releases/download/v0.2.0-beta.3/SC_Analyst-0.2.0-beta.3-macOS-arm64.dmg) | Open the image, drag SC_Analyst to Applications, eject the disk image and open SC_Analyst from Applications. |
+| Mac with Intel processor | [Intel DMG](https://github.com/Cpoo1e/SC_Analyst/releases/download/v0.2.0-beta.3/SC_Analyst-0.2.0-beta.3-macOS-x64.dmg) | Follow the same steps. Check **Apple menu → About This Mac** to identify your processor. |
+| Ubuntu or Debian x64 | [DEB](https://github.com/Cpoo1e/SC_Analyst/releases/download/v0.2.0-beta.3/SC_Analyst-0.2.0-beta.3-linux-x64.deb) | Open in the software installer or use `sudo apt install ./SC_Analyst-0.2.0-beta.3-linux-x64.deb` in Downloads. Open SC_Analyst from the application menu. |
+| Other Linux x64 desktops | [AppImage](https://github.com/Cpoo1e/SC_Analyst/releases/download/v0.2.0-beta.3/SC_Analyst-0.2.0-beta.3-linux-x64.AppImage) | Save in a permanent folder, enable execution under file permissions or run `chmod +x SC_Analyst-0.2.0-beta.3-linux-x64.AppImage`, then double-click. |
 
-3. Run the installer, choose the installation folder, and open the Start menu or desktop shortcut.
-4. Choose **Browse → Count matrix file** or **10x matrix folder**. Configure QC and start the analysis.
+**Mac security** — These builds are ad hoc signed and lack Apple notarisation. macOS may prevent first launch. If you trust the verified download and local policy permits, follow [Apple's guidance for unidentified developers](https://support.apple.com/en-us/102445). Managed Macs may require IT approval. Stop if macOS reports malware or damage.
 
-The beta is unsigned. A matching checksum checks file integrity and does not authenticate the publisher. Use only trusted downloads and follow your organisation’s software policy. Check the installed version in the sidebar, window title or Help → About. [Optional advice](../docs/guide.md#optional-local-advice) requires Ollama with cloud features disabled.
+**Linux compatibility** — The AppImage requires [FUSE support](https://docs.appimage.org/user-guide/troubleshooting/fuse.html) and a desktop that permits the Chromium sandbox. On Ubuntu or Debian prefer the DEB if the AppImage fails to mount or start. Keep the sandbox enabled. Linux ARM builds are unavailable.
+
+**Verify the download** — Compare its SHA-256 with the matching filename in [SHA256SUMS.txt](https://github.com/Cpoo1e/SC_Analyst/releases/download/v0.2.0-beta.3/SHA256SUMS.txt). From the download folder, replace `FILE` with the full filename in `Get-FileHash "FILE" -Algorithm SHA256` (Windows PowerShell), `shasum -a 256 "FILE"` (macOS) or `sha256sum "FILE"` (Linux). Stop if they differ. A checksum verifies integrity only. Use trusted downloads and follow your organisation's policy.
+
+Check **Help → About SC_Analyst** for the installed version. Start with the [example analysis](../README.md#try-one-analysis). [Optional advice](../docs/guide.md#optional-local-advice) requires Ollama with cloud features disabled.
 
 ## Storage and lifecycle
 
-Projects, history, downloaded datasets and scientific caches live under `%APPDATA%\SC_Analyst`; installation files are separate. Updates and uninstalling preserve this directory. Docker volumes are separate and are not migrated automatically. Back up the complete desktop project directory to preserve checkpoints and history. Checkpoint environment validation still applies across application versions. Close SC_Analyst before copying this directory. Beta.1 checkpoints can transfer to beta.2 when engine, template, recorded Python and scientific dependencies match. Keep a backup of older environments for incompatible runs.
+Close SC_Analyst and copy the complete user data folder before upgrading. **Help → About SC_Analyst** shows its exact path. Default locations are `%APPDATA%\SC_Analyst` on Windows, `~/Library/Application Support/SC_Analyst` on macOS and `~/.config/SC_Analyst` on Linux unless XDG configuration overrides it. Docker volumes are independent. Reopening checkpoints requires compatible Python, scientific packages and QC engine versions. Keep your original environment for incompatible runs.
 
 Theme, sidebar, console and pinned-gene preferences are stored in `preferences.json`, independently of the private server's changing port.
 
@@ -32,13 +32,13 @@ Closing during an active analysis/download asks for confirmation. Analysis shutd
 
 ## Build and verify
 
-Maintainers need Windows x64, Python with pip and Node 24. Build dependencies and caches stay inside `desktop`; they are not needed on the user's machine.
+Use a clean checkout on the target architecture with Node 24. Windows builds also require Python with pip. Mac builds require Apple's command-line tools. Linux builds use a glibc x64 desktop environment. Run the appropriate command from the repository root.
 
-```powershell
-./desktop/build.ps1
-node --test tests/test_desktop.js tests/test_desktop_browser.js
-```
+| Platform | Command |
+| --- | --- |
+| Windows x64 (PowerShell) | `./desktop/build.ps1` |
+| macOS arm64 or x64, Linux x64 | `bash desktop/build.sh` |
 
-`-BuildPython 'C:/path/to/python.exe'` selects the build-time interpreter. The script verifies the official Python 3.14.10 embedded ZIP checksum, installs wheels from `requirements-windows.lock`, checks scientific imports/version agreement, and builds the NSIS installer and checksum into `desktop/dist`. Both Python and Node dependency versions are pinned. Update `package.json`, `package-lock.json`, `CITATION.cff` and `sc_analyst/__init__.py` together for a release; regenerate the dependency locks deliberately when upgrading them. Bundled packages retain their distribution metadata and licence files.
+The build verifies the Python archive digest, installs binary wheels from [requirements-desktop.lock](requirements-desktop.lock) and packages the app under `desktop/dist`. Windows uses embedded CPython 3.14.10. Apple silicon and Linux use Python Build Standalone 3.14.11. Intel Mac uses 3.13.18 with compatible NumPy, Numba and llvmlite pins. Checkpoint portability across these environments is limited.
 
-The desktop browser regression uses the packaged EXE with Python/Node removed from its search path, keeps test data under ignored `results/desktop-browser`, and checks private API access, QC, exports, shutdown and restored history. It does not install the EXE or write to the normal user profile. The **Windows desktop installer** workflow runs for relevant pull requests and manual dispatch. Only a manual run uploads installer artifacts. Publication is separate.
+The [Desktop installers workflow](../.github/workflows/desktop.yml) runs backend, interface and packaged application checks on standard native runners. Manual runs upload short-lived packages and checksums. See the [release checklist](../CONTRIBUTING.md#release-checklist) before publishing.

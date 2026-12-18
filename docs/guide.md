@@ -1,6 +1,6 @@
 # SC_Analyst user guide
 
-[Overview and example](../README.md) · [Windows setup](../desktop/README.md) · [Data handling](../PRIVACY.md) · [QC methods](../handover.md#4-scientific-qc-engine)
+[Overview and example](../README.md) · [Desktop downloads and setup](../desktop/README.md) · [Data handling](../PRIVACY.md) · [QC methods](../handover.md#4-scientific-qc-engine)
 
 ## Docker setup
 
@@ -92,7 +92,7 @@ Gene plots use original raw expression and input QC coordinates, including zero 
 
 ## Optional local advice
 
-On Windows, install a trusted local Ollama runtime and a local model separately. [Disable Ollama cloud features](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features) using `OLLAMA_NO_CLOUD=1` or the server setting `disable_ollama_cloud`, then restart Ollama. Discovery and each question require `GET /api/status` to report `cloud.disabled: true`. If the server cannot confirm this, advice stays unavailable. Core QC continues independently.
+For desktop advice, install a trusted local Ollama runtime and a local model separately. [Disable Ollama cloud features](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features) using `OLLAMA_NO_CLOUD=1` or the server setting `disable_ollama_cloud`, then restart Ollama. Discovery and each question require `GET /api/status` to report `cloud.disabled: true`. If the server cannot confirm this, advice stays unavailable. Core QC continues independently.
 
 Docker sets the local-only flag on the assistant. With an installed model, start it explicitly.
 
@@ -108,7 +108,7 @@ Advice cannot change settings, execute code or control a run. Apply any suggesti
 
 ## Results and persistence
 
-On Windows, close the app before backing up `%APPDATA%\SC_Analyst`. Updates and uninstallation preserve this directory. Desktop and Docker runs have independent storage.
+On desktop, close the app before backing up the complete [user data folder](../desktop/README.md#storage-and-lifecycle). Desktop and Docker runs have independent storage.
 
 Toggle **Console** at the bottom of setup or QC to read timestamped analysis activity. It shows imports, raw-count validation, metric calculations, threshold decisions, filtering/export, warnings, run controls and checkpoint reuse. Timestamps use UTC. Turn off **Follow latest** to read earlier entries; Escape closes the drawer when it has focus. Open/closed preference is remembered locally. The console is read-only and accepts no commands. Long algorithms report observable boundaries; older runs may have only stage-level history. Draft plot/filter exploration does not change saved data or add scientific processing events.
 
@@ -120,7 +120,7 @@ Runs save automatically after each completed stage. Interrupted stages rerun whe
 
 The Docker `runs` volume stores immutable checkpoints, input hashes, package versions, selected rules, measured adaptive statistics, validated rule files, exclusion tables, filtered `.h5ad` counts and HTML/JSON reports. Input files are preserved. Git backs up source and documentation, not datasets, analyses or model weights.
 
-Checkpoint reuse checks artifact hashes, the storage format, the QC engine and rule template, Python and recorded scientific package versions. Compatible app-only updates preserve reuse. Beta.1 checkpoints need matching run metadata to transfer to beta.2. For incompatible environments, keep the original version or start a new run from the source matrices.
+Checkpoint reuse checks artifact hashes, the storage format, the QC engine and rule template, Python and recorded scientific package versions. Compatible app-only updates preserve reuse. Beta.1 checkpoints need matching run metadata to transfer to beta.2 or beta.3. For incompatible environments, keep the original version or start a new run from the source matrices.
 
 Compose directs [Numba's compiled cache](https://numba.readthedocs.io/en/stable/reference/envvars.html#numba-cache-dir) and Matplotlib configuration to the writable `/tmp` mount. The application filesystem remains read-only. Caches are temporary; the first doublet run after container recreation may compile functions again.
 

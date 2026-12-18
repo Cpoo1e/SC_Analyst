@@ -1,6 +1,6 @@
 # QC validation and performance measurements
 
-These December 2026 measurements are historical. They describe the listed source revisions and datasets. They do not certify the beta.2 installer or its security changes. See the [release notes](../CHANGELOG.md).
+These December 2026 measurements describe the listed source revisions, platforms and datasets. They do not certify later desktop packages. See the [release notes](../CHANGELOG.md).
 
 ## December 16 refactor
 

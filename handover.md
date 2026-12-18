@@ -1,6 +1,6 @@
 # SC_Analyst handover
 
-Technical notes for [SC_Analyst](https://github.com/Cpoo1e/SC_Analyst) `0.2.0-beta.2`, QC engine `qc_rules_v1`, template `qc_v2` and checkpoint format `1`. See the [user guide](docs/guide.md) and [release notes](CHANGELOG.md).
+Technical notes for [SC_Analyst](https://github.com/Cpoo1e/SC_Analyst) `0.2.0-beta.3`, QC engine `qc_rules_v1`, template `qc_v2` and checkpoint format `1`. See the [user guide](docs/guide.md) and [release notes](CHANGELOG.md).
 
 ## 1. Purpose and scope
 
@@ -10,7 +10,7 @@ Implemented: count import, metrics, explicit/adaptive filtering, interactive cel
 
 ## 2. Operation and deployment
 
-The Windows installer bundles Electron, Python and scientific dependencies. Desktop data, history and caches live in `%APPDATA%\SC_Analyst`, separate from installation files and Docker volumes. Its authenticated server uses a random loopback port; open the desktop shortcut rather than a fixed URL. The Windows build produces the versioned EXE and SHA-256 file under `desktop/dist`. See [desktop/README.md](desktop/README.md). The Docker address remains [http://127.0.0.1:8000/](http://127.0.0.1:8000/); the following table describes Docker deployment.
+Windows, macOS and Linux desktop packages bundle Electron, Python and scientific dependencies. The authenticated server uses a random loopback port. Use the desktop launcher to start it. [Desktop setup](desktop/README.md) covers installers, platform-specific runtime pins, user data locations and packaging. The Docker address remains [http://127.0.0.1:8000/](http://127.0.0.1:8000/). The following table describes Docker deployment.
 
 | Component | Role |
 | --- | --- |
@@ -106,7 +106,7 @@ Permanent removal requires the exact run ID and `confirmed: true`. The manager l
 
 Compose sets `NUMBA_CACHE_DIR=/tmp/numba-cache` and `MPLCONFIGDIR=/tmp/matplotlib` on the existing writable `/tmp` tmpfs. This lets Scanpy/Numba import and compile as the nonroot user while keeping the application filesystem read-only. Cache state is temporary and is not scientific provenance or a dependency-version change. A failed doublet stage can retry from its saved import/metrics after the containers are recreated with this configuration.
 
-Revisions preserve parents and reuse verified import/metric checkpoints when the complete input list, single input path, metadata path, layer and mitochondrial prefix match. Doublet scores additionally reuse only when grouping and expected rate match; changing threshold or score/remove mode reuses scores. Off omits that stage. Reuse is path/settings-based; replacing input files at the same path requires a fresh run to guarantee reimport. Checkpoint validation verifies file hashes and recorded Python and scientific versions. Format 1 checks engine and template separately from the application and FastAPI versions. Legacy checkpoints still require an exact app version, except for beta.1 to beta.2 with matching engine and template recorded in run.json. Bump the compatibility fields when changing a scientific or persistence contract. Newly installed packages absent from an old checkpoint do not invalidate it by themselves. Genuine mismatches report recorded/current versions; saved checkpoints are never rewritten to bypass a mismatch.
+Revisions preserve parents and reuse verified import/metric checkpoints when the complete input list, single input path, metadata path, layer and mitochondrial prefix match. Doublet scores additionally reuse only when grouping and expected rate match; changing threshold or score/remove mode reuses scores. Off omits that stage. Reuse is path/settings-based; replacing input files at the same path requires a fresh run to guarantee reimport. Checkpoint validation verifies file hashes and recorded Python and scientific versions. Format 1 checks engine and template separately from the application and FastAPI versions. Legacy checkpoints still require an exact app version, except for beta.1 to beta.2 or beta.3 with matching engine and template recorded in run.json. Bump the compatibility fields when changing a scientific or persistence contract. Newly installed packages absent from an old checkpoint do not invalidate it by themselves. Genuine mismatches report recorded/current versions; saved checkpoints are never rewritten to bypass a mismatch.
 
 A warning pause allows review of unset adaptive rules. A no-filter policy is explicitly labelled; unchanged counts can be exported. An empty preview forces a pause regardless of checkpoint settings; coordinator and UI require revision before export. The worker also rejects exporting a matrix with no retained cells or no retained genes.
 
@@ -193,7 +193,7 @@ Hosts are restricted to localhost, 127.0.0.1 and testserver. Cross-origin mutati
 
 The December 16 review of the pre-beta.2 development snapshot passed 130 Python tests, 86 JavaScript unit tests, three Chrome workflows and the packaged Windows Electron workflow. These results predate beta.2 hardening. One live GEO/BioStudies test was skipped. Browser coverage included the loader fixture, multi-sample QC and revisions, responsive reports, exports and history. Both browser review tests accept a loopback fixture via `SC_BROWSER_API`. The layout test also requires `SC_GUI_BROWSER=1` and a saved single-sample preview.
 
-[Validation and benchmarks](benchmarks/README.md#december-16-refactor) cover count preservation, independently computed metrics, doublet reference results and resource use. Outstanding work includes a clean Windows installation and upgrade check, signed packages, reproducible Docker dependency resolution and evaluation on additional independently labelled captures.
+[Validation and benchmarks](benchmarks/README.md#december-16-refactor) cover count preservation, independently computed metrics, doublet reference results and resource use. Outstanding work includes clean-machine installation and upgrade checks on each platform, publisher signatures and Apple notarisation, reproducible Docker dependency resolution and evaluation on additional independently labelled captures.
 
 Console events are stored in each run's `activity.sqlite3`. The UI requests up to 250 events at a time by cursor while open. It follows new entries, cancels obsolete requests on run changes and preserves historical timestamps. The console is read-only. Setup exceptions are page-local until submission.
 

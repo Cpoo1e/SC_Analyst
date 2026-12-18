@@ -2,11 +2,21 @@
 
 **Explore single-cell RNA-seq quality control on your own computer.** Review cell and gene exclusions across samples, adjust thresholds and export retained counts with a record of every filtering decision.
 
-[Windows downloads](https://github.com/Cpoo1e/SC_Analyst/releases) · [User guide](docs/guide.md) · [QC methods](handover.md#4-scientific-qc-engine) · [Validation](benchmarks/README.md) · [Changes](CHANGELOG.md)
+[Desktop downloads](https://github.com/Cpoo1e/SC_Analyst/releases/tag/v0.2.0-beta.3) · [User guide](docs/guide.md) · [QC methods](handover.md#4-scientific-qc-engine) · [Validation](benchmarks/README.md) · [Changes](CHANGELOG.md)
 
 ## Get started
 
-**Windows x64** — Open [Releases](https://github.com/Cpoo1e/SC_Analyst/releases) and look for **v0.2.0-beta.2**. If only beta.1 appears, the updated installer is still awaiting publication. Download the asset ending in `windows-x64-setup.exe` and its `.sha256` file. [Verify the checksum and install](desktop/README.md#download-and-open). The installer is unsigned. Windows may show an unknown-publisher warning. The app includes its own Python environment. Local QC needs no Docker, account or AI model.
+**Download SC_Analyst 0.2.0-beta.3** for your computer. Python and the scientific packages are included. Local QC works offline without Docker, an account or an AI model.
+
+| Platform | Download | Install |
+| --- | --- | --- |
+| Windows 10/11 x64 | [Windows installer](https://github.com/Cpoo1e/SC_Analyst/releases/download/v0.2.0-beta.3/SC_Analyst-0.2.0-beta.3-windows-x64-setup.exe) | Run the EXE and open SC_Analyst from Start. |
+| Mac with Apple silicon (M series) | [Mac DMG · arm64](https://github.com/Cpoo1e/SC_Analyst/releases/download/v0.2.0-beta.3/SC_Analyst-0.2.0-beta.3-macOS-arm64.dmg) | Open the DMG and drag SC_Analyst to Applications. |
+| Mac with Intel processor | [Mac DMG · x64](https://github.com/Cpoo1e/SC_Analyst/releases/download/v0.2.0-beta.3/SC_Analyst-0.2.0-beta.3-macOS-x64.dmg) | Check **Apple menu → About This Mac** for your processor. Install as above. |
+| Ubuntu / Debian x64 | [Debian package](https://github.com/Cpoo1e/SC_Analyst/releases/download/v0.2.0-beta.3/SC_Analyst-0.2.0-beta.3-linux-x64.deb) | Open with your software installer and choose **Install**. |
+| Other Linux x64 desktops | [AppImage](https://github.com/Cpoo1e/SC_Analyst/releases/download/v0.2.0-beta.3/SC_Analyst-0.2.0-beta.3-linux-x64.AppImage) | Allow execution in the file's properties, then open it. Requires FUSE support. |
+
+These research builds have no verified publisher signature. Windows may warn and macOS may block the app because it is not notarised. See [installation, checksums and troubleshooting](desktop/README.md#download-and-open). Back up your projects before upgrading.
 
 **Docker** — From the repository root, put inputs in `data/`, run `docker compose up -d --build gateway` and open [127.0.0.1:8000](http://127.0.0.1:8000/). See [Docker and storage](docs/guide.md#docker-setup) for persistence and shutdown.
 

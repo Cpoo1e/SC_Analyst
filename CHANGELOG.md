@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0-beta.3
+
+[Desktop downloads](https://github.com/Cpoo1e/SC_Analyst/releases/tag/v0.2.0-beta.3) · [Install and verify](desktop/README.md#download-and-open)
+
+- Added macOS packages for Apple silicon and Intel, and Linux x64 AppImage and Debian packages alongside the Windows installer.
+- Adjust cell filters by dragging threshold lines, using a slider or entering a value. Open distributions and cell summaries preview the draft before gene filtering. Expand fills the desktop window.
+- Project history groups related filter versions. Reopen saved results and branch from an earlier version without replacing later work.
+- The QC rules and checkpoint format are unchanged. Intel Macs have a separate scientific dependency set. Checkpoint reuse requires compatible environments.
+
 ## 0.2.0-beta.2
 
 Windows x64 research preview. Check [GitHub Releases](https://github.com/Cpoo1e/SC_Analyst/releases) for published assets.

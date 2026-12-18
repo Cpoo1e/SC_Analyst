@@ -10,7 +10,9 @@ const executable = process.env.SC_PACKAGED_APP || path.join(root, "desktop/dist/
 
 test("packaged desktop runs QC privately and preserves history after reopening", {timeout: 240000}, async () => {
   assert.ok(fs.existsSync(executable), "Packaged app is missing: " + executable);
-  const output = path.join(root, "results/desktop-browser", String(Date.now()));
+  // Chromium creates its Linux singleton socket under TMPDIR, with a 108-byte path limit.
+  const output = process.platform === "linux" ? path.join(root, "results", "e-" + process.pid)
+    : path.join(root, "results/desktop-browser", String(Date.now()));
   const profile = path.join(output, "user-data-研究");
   fs.mkdirSync(profile, {recursive: true});
   const matrix = path.join(output, "counts.csv");
@@ -28,7 +30,7 @@ test("packaged desktop runs QC privately and preserves history after reopening",
     const until = Date.now() + 90000;
     let endpoint;
     while (Date.now() < until) {
-      if (child.exitCode !== null) throw new Error("Desktop stopped: " + diagnostics);
+      if (child.exitCode !== null || child.signalCode !== null) throw new Error("Desktop stopped: " + diagnostics);
       const match = diagnostics.match(/DevTools listening on (ws:\/\/[^\s]+)/);
       if (match) {
         const port = new URL(match[1]).port;
