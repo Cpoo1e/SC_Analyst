@@ -11,5 +11,5 @@ See the [technical handover](handover.md), [desktop build guide](desktop/README.
 1. Review history, release assets and workflow logs for sensitive content. Audit Python and desktop dependencies and preserve third-party notices.
 2. Synchronise the application, package, lockfile and citation versions. Update the changelog, download links and migration notes.
 3. Run **Desktop installers** on the intended commit. Verify offline QC, export and history on each architecture. Document any remaining gaps in clean installation, upgrade and scientific coverage.
-4. Attach verified packages and SHA256SUMS.txt to a draft prerelease. Verify digests, target commit and download links before publishing. Never move a published tag.
+4. Once the tested commit is on `main`, run **Stage desktop prerelease** with the successful run ID within one day. This checks the five package hashes and creates a draft. Add release notes and verify the digests, target commit and download links before publishing. Never move a published tag.
 5. On a public repository enable private vulnerability reporting and protect `main` against deletion and force pushes. Check the anonymous README and download links.

@@ -1,0 +1,59 @@
+name: Stage desktop prerelease
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Desktop installers run ID
+        required: true
+        type: string
+
+jobs:
+  stage:
+    if: github.ref == 'refs/heads/main' && !github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - name: Check build identity, native packages and checksums
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          run=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID")
+          sha=$(jq -er 'select(.event=="workflow_dispatch" and .path==".github/workflows/desktop.yml" and .conclusion=="success") | .head_sha' <<< "$run")
+          # Only stage commits already incorporated into main. No artifact is executed.
+          gh api "repos/$GH_REPO/compare/$sha...$GITHUB_SHA" --jq .status | grep -Ex 'ahead|identical'
+          version=$(gh api "repos/$GH_REPO/contents/desktop/package.json?ref=$sha" --jq .content | base64 -d | jq -er .version)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
+          mkdir packages
+          for platform in windows-x64 macOS-arm64 macOS-x64 linux-x64; do
+            gh run download "$RUN_ID" -n "SC_Analyst-$platform" -D packages
+          done
+          cd packages
+          for suffix in windows-x64-setup.exe macOS-arm64.dmg macOS-x64.dmg linux-amd64.deb linux-x86_64.AppImage; do
+            file="SC_Analyst-$version-$suffix"
+            test -s "$file" && test ! -L "$file" && test ! -L "$file.sha256" || exit 1
+            digest=$(sha256sum "$file")
+            [[ "$digest" == "$(tr -d '\r' < "$file.sha256")" ]]
+            # electron-builder uses distribution-specific architecture aliases for Linux.
+            public="${file/linux-amd64/linux-x64}"
+            public="${public/linux-x86_64/linux-x64}"
+            if [[ "$public" != "$file" ]]; then mv "$file" "$public"; fi
+            printf '%s  %s\n' "${digest%% *}" "$public" | tee -a SHA256SUMS.txt
+          done
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "BUILD_SHA=$sha" >> "$GITHUB_ENV"
+      - name: Create a draft for manual review
+        working-directory: packages
+        run: |
+          mapfile -t files < <(cut -c67- SHA256SUMS.txt)
+          gh release create "v$VERSION" --draft --prerelease --target "$BUILD_SHA" \
+            --title "SC_Analyst $VERSION · Windows, macOS and Linux" \
+            --notes "Built by https://github.com/$GH_REPO/actions/runs/$RUN_ID" \
+            SHA256SUMS.txt "${files[@]}"
