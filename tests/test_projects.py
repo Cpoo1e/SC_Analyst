@@ -48,6 +48,8 @@ class ProjectTests(TestCase):
         self.source.rename(self.root / "moved.csv")
         child = self.version(3, first.name, 2)
         sibling = self.version(6, first.name)
+        self.jobs.rename(first.name, "Initial rules")
+        self.assertEqual(api.list_projects()[0]["name"], "counts.csv")
         self.jobs.rename_project(first.name, "PBMC")
         self.jobs.rename(child.name, "With gene filtering")
         restarted = RunManager(self.jobs.root)
@@ -93,6 +95,32 @@ class ProjectTests(TestCase):
         with self.assertRaisesRegex(ValueError, "verification"):
             reconstruct(first, self.root)
         self.assertFalse((self.root / "filtered_counts.h5ad").exists())
+
+    def test_preview_tables_match_legacy_results_and_reject_missing_columns(self) -> None:
+        """Compare saved and reconstructed measurements under cell and gene filtering."""
+        for minimum, prevalence in [(1, 1), (2, 2), (3, 1), (3, 2)]:
+            with self.subTest(minimum=minimum, prevalence=prevalence):
+                compact = self.version(minimum, prevalence=prevalence)
+                request = RunRequest.model_validate(self.jobs.get(compact.name)["request"])
+                legacy = self.jobs.create(request, compact.name)
+                path = self.jobs.path(legacy["id"])
+                del legacy["snapshot_format"]
+                write_json(path / "run.json", legacy)
+                run_stage(path, "plan")
+                run_stage(path, "preview")
+                for kind in ("cells", "genes"):
+                    table = "preview/" + kind + ".tsv"
+                    actual = pd.concat(table_chunks(compact / table))
+                    expected = pd.concat(table_chunks(path / table))
+                    self.assertEqual(set(actual), set(expected))
+                    for column in expected:
+                        if column.startswith("final_"):
+                            np.testing.assert_allclose(pd.to_numeric(actual[column]), pd.to_numeric(expected[column]), equal_nan=True)
+                        else:
+                            self.assertEqual(actual[column].tolist(), expected[column].tolist())
+                (compact / "preview/cells.delta.tsv.gz").unlink()
+                with self.assertRaisesRegex(ValueError, "integrity"):
+                    api.qc_table(compact.name, offset=0, limit=20)
 
     def test_confirmation_is_scoped_and_deletion_is_recoverable_until_commit(self) -> None:
         """Protect active and changed histories and restore interrupted detachments."""

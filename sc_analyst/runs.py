@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from contextlib import suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -35,9 +36,9 @@ class RunManager:
                 self._restore(pending)
         for pending in self.root.glob(".sc-export-*"):
             if re.fullmatch(r"\.sc-export-[a-z0-9_]{8}", pending.name) and pending.is_dir() and not pending.is_symlink() and not pending.is_junction():
-                for name in ("filtered_counts.h5ad", "failure.json"):
-                    (pending / name).unlink(missing_ok=True)
-                if not any(pending.iterdir()):
+                with suppress(OSError):
+                    for name in ("filtered_counts.h5ad", "failure.json"):
+                        (pending / name).unlink(missing_ok=True)
                     pending.rmdir()
         for pending in self.root.glob(".deleting-*"):
             self._purge_removed(pending)
@@ -244,7 +245,8 @@ class RunManager:
                         data_root = Path(os.environ.get("SC_DATA_ROOT", "data")).resolve()
                         public = relative == "public" or relative.startswith("public/")
                         selected = (Path(os.environ.get("SC_DOWNLOAD_ROOT", str(data_root / "public"))) / relative[7:]) if public else data_root / relative
-                    if any(selected.resolve().is_relative_to(path) for path in paths):
+                    resolved = selected.resolve()
+                    if resolved != self.root and resolved.is_relative_to(self.root) and resolved.relative_to(self.root).parts[0] in selected_ids:
                         raise ValueError("Another run uses files from this run as inputs. Keep this run or remove the dependent run first.")
         if len(selected_ids) < len(project.versions):
             project.update(last_version=project.next_version - 1, name=project.summary()["name"])

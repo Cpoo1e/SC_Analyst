@@ -40,7 +40,8 @@ class Project:
         source = Path(inputs[0]["input_path"].replace("\\", "/")).name
         if len(inputs) > 1:
             source += f" + {len(inputs) - 1} more"
-        return {"id": self.id, "name": self.metadata.get("name") or first.get("name") or source,
+        legacy_name = first.get("name") if not first.get("snapshot_format") else None
+        return {"id": self.id, "name": self.metadata.get("name") or legacy_name or source, "latest_name": latest.get("name"),
                 "source": source, "latest_id": latest["id"], "version_count": len(self.versions),
                 "active": any(run["status"] in {"running", "pause_requested", "cancelling"} for run in self.versions),
                 **{key: latest.get(key) for key in ("created_at", "status", "completed", "version", "retention")}}

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Browse, rename or remove local projects. Compare filter versions and branch from the interactive project tree.
+- Share verified counts and measurements, store packed QC masks and generate filtered H5AD files on download. Existing saved exports stay in place.
+
 ## 0.2.0-beta.3
 
 [Desktop downloads](https://github.com/Cpoo1e/SC_Analyst/releases/tag/v0.2.0-beta.3) · [Install and verify](desktop/README.md#download-and-open)

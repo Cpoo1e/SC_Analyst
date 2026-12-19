@@ -38,7 +38,7 @@ If a change of matrix, metadata or sample labels would clear exceptions tied to 
 
 1. Start with metrics only, or select filtering rules. All rules initially start **Off**.
 2. At the default metrics pause, choose **Build QC rules** (or continue through optional doublet scoring first), then open the **QC report** when the build finishes.
-3. Set rules directly on that page and choose **Preview these filters in a revision**. The parent remains unchanged; compatible counts and metrics are reused.
+3. Edit filters and review the live draft. **Apply filters** saves a new version and keeps its parent unchanged.
 4. Review exclusions, per-sample retention and before/after diagnostics.
 5. Continue to export retained raw counts, reports and provenance.
 
@@ -62,7 +62,7 @@ Pause takes effect at a stage boundary. Continue uses saved settings; changes cr
 
 ## Interactive plots and genes
 
-The sidebar links to five QC views. Collapse it with the header button; on narrow screens, the same button opens navigation. **New analysis** starts a blank setup, and recent analyses open their report once rules are built. Earlier runs open progress. Input revisions use **Edit input settings** in the report.
+The sidebar links to five QC views. Collapse it with the header button. **New analysis** starts a blank setup. Select **SC Analyst** to return to saved projects. A project opens its latest QC report once rules are built, or its progress page before then. Use **Edit input settings** to revise settings.
 
 | View | Contents |
 | --- | --- |
@@ -118,11 +118,11 @@ Toggle **Console** at the bottom of setup or QC to read timestamped analysis act
 
 Console activity is stored in each run's `activity.sqlite3`, independently of immutable scientific checkpoints. If SQLite cannot record an event, analysis continues and the console flags incomplete history; `activity_error.json` preserves that warning after logging recovers.
 
-Open **Project history** in run progress or the QC report to see saved filters, sample exceptions and retention. Choose a version to reopen its results. **Apply filters** from an earlier version creates a branch and keeps the later versions. Starting a new analysis with the same file creates a separate history.
+Starting QC creates a project. Importing the same files again creates an independent project. On the home page use **…** to rename a dataset or permanently remove all its versions. The confirmation shows how many versions will be deleted.
 
-Runs save automatically after each completed stage. Interrupted stages rerun when resumed. Unsubmitted edits are not saved. Use **…** beside a history entry or the QC page's run name to rename it or remove it. Removal requires a separate **Permanently remove** confirmation and deletes that run's results, checkpoints and activity. Original dataset files and other revisions are kept. Active runs and runs whose files are used as another run's inputs cannot be removed. If Windows locks a result file, the app reports pending cleanup and retries on restart.
+Open **Project history** in progress or QC to inspect the current version, ancestors and branches. **Compare versions** shows settings and the change in retained cells and genes relative to another version. Open any version and apply new filters to branch from it. Live previews create no version. **Version options** renames or removes just the open version. Removal requires confirmation. Active jobs and inputs used by other projects are protected. Locked files may be cleaned up on restart.
 
-The Docker `runs` volume stores immutable checkpoints, input hashes, package versions, selected rules, measured adaptive statistics, validated rule files, exclusion tables, filtered `.h5ad` counts and HTML/JSON reports. Input files are preserved. Git backs up source and documentation, not datasets, analyses or model weights.
+Stages save automatically. Interrupted stages rerun on resume. New versions share immutable imported counts and compatible measurements using hard links. Keep the original source files for reimport, including any layers outside the selected count matrix. Compact cell and gene masks, changed columns, settings and reports persist locally. The filtered H5AD is recreated on download and needs temporary disk space. Older projects keep their existing files. Back up the entire project storage directory (Docker volume `runs`) with a tool that preserves hard links.
 
 Checkpoint reuse checks artifact hashes, the storage format, the QC engine and rule template, Python and recorded scientific package versions. Compatible app-only updates preserve reuse. Beta.1 checkpoints need matching run metadata to transfer to beta.2 or beta.3. For incompatible environments, keep the original version or start a new run from the source matrices.
 

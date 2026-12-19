@@ -9,6 +9,8 @@ let browseTarget = null;
 let polling = false;
 let submitting = false;
 let runRequest = 0, historyRequest = 0, historyKey = "";
+const initialPage = new URLSearchParams(location.search);
+let home = !initialPage.has("run") && !initialPage.has("new");
 const number = (value) => Number(value).toLocaleString(undefined, {maximumFractionDigits: 2});
 
 function message(text = "") {
@@ -39,35 +41,66 @@ function fillForm(request) {
 
 async function refreshHistory() {
   const version = ++historyRequest;
-  let runs;
-  try { runs = await api("/api/runs?summary=true"); }
+  let projects;
+  try { projects = await api("/api/projects"); }
   catch (error) { if (version === historyRequest) throw error; return; }
   if (version !== historyRequest) return;
-  const key = JSON.stringify([selected, runs]);
+  const key = JSON.stringify([selected, home, projects]);
   if (key === historyKey) return;
   historyKey = key;
   $("history").replaceChildren();
-  for (const run of runs) {
-    const row = document.createElement("div"); row.className = "history-row";
-    const link = document.createElement("a");
-    link.className = "history-item" + (run.id === selected ? " active" : "");
-    link.href = run.completed?.includes("plan") ? `/qc/${run.id}` : `/?run=${run.id}`;
-    const title = document.createElement("span");
-    title.textContent = run.name || inputLabel(run.request) + (run.parent_id ? " · revision" : "");
-    link.title = run.request.inputs?.length ? run.request.inputs.map(input => input.sample_id).join(", ") : run.request.input_path;
-    if (run.name) link.title = run.name + "\n" + link.title;
-    const detail = document.createElement("small");
-    detail.textContent = `${run.status.replaceAll("_", " ")} · ${new Date(run.created_at).toLocaleString()}`;
-    link.append(title, detail);
-    const actions = document.createElement("button"); actions.type = "button"; actions.className = "history-actions icon-button"; actions.textContent = "⋯";
-    actions.setAttribute("aria-label", "Options for " + title.textContent); actions.title = "Run options";
-    actions.setAttribute("aria-haspopup", "dialog"); actions.setAttribute("aria-controls", "run-options"); actions.dataset.runId = run.id;
-    actions.addEventListener("click", () => RunActions.open(run, actions));
-    row.append(link, actions); $("history").append(row);
+  $("project-list").replaceChildren();
+  if (home) {
+    if (!projects.length) {
+      home = false;
+      return;
+    }
+    $("setup-card").hidden = true;
+    $("project-library").hidden = false;
+    $("workspace-label").textContent = "LOCAL WORKSPACE";
+    $("setup-heading").textContent = $("workspace-context").textContent = "Projects";
+    $("setup-description").textContent = "Open a dataset to continue from its latest version or explore earlier branches.";
+  }
+  for (const project of projects) {
+    const id = project.latest_id;
+    const url = project.completed?.includes("plan") ? `/qc/${id}` : `/?run=${id}`;
+    const count = project.version_count + (project.version_count === 1 ? " version" : " versions");
+    const status = project.status.replaceAll("_", " ");
+    const date = new Date(project.created_at).toLocaleString();
+    for (const main of home ? [true, false] : [false]) {
+      const row = document.createElement("div");
+      row.className = "history-row";
+      const link = document.createElement("a");
+      link.className = "history-item" + (project.id === (currentRun?.project_id || selected) || id === selected ? " active" : "");
+      link.href = url;
+      link.title = project.source;
+      const title = document.createElement("span");
+      title.textContent = project.name;
+      const detail = document.createElement("small");
+      const latest = project.latest_name ? project.latest_name + " · " : "";
+      detail.textContent = main ? `${project.source} · ${count} · ${date}` : `${latest}${count} · ${status}`;
+      link.append(title, detail);
+      if (main) {
+        const result = document.createElement("span");
+        const stats = project.retention;
+        const retention = stats?.cells_retained == null ? "" : ` · ${number(stats.cells_retained)} / ${number(stats.cells_before)} cells`;
+        result.textContent = `V${project.version} · ${latest}${status}${retention}`;
+        link.append(result);
+      }
+      const actions = document.createElement("button");
+      actions.type = "button"; actions.className = "history-actions icon-button"; actions.textContent = "⋯";
+      actions.setAttribute("aria-label", "Project options for " + project.name); actions.title = "Project options";
+      actions.setAttribute("aria-haspopup", "dialog"); actions.setAttribute("aria-controls", "run-options"); actions.dataset.runId = project.id;
+      actions.addEventListener("click", () => RunActions.open(project, actions));
+      row.append(link, actions);
+      $(main ? "project-list" : "history").append(row);
+    }
   }
 }
 
 function renderRun(run) {
+  home = false;
+  $("project-library").hidden = true;
   QCConsole.selectRun(run);
   ProjectHistory.update(run);
   currentRun = run;
@@ -173,7 +206,11 @@ for (const action of ["pause", "resume", "cancel"]) $(action).addEventListener("
   try { message(); await api(`/api/runs/${selected}/${action}`, {}); await loadRun(selected); SetupFlow.started(currentRun); }
   catch (error) { message(error.message); }
 });
+$("import-project").addEventListener("click", () => $("new-run").click());
 $("new-run").addEventListener("click", () => {
+  home = false;
+  $("project-library").hidden = true;
+  $("workspace-label").textContent = "QUALITY CONTROL";
   selected = null;
   currentRun = null;
   runRequest++;
@@ -204,6 +241,8 @@ $("browser-up").addEventListener("click", () => browse(browsing.split("/").slice
 $("use-folder").addEventListener("click", () => { const target = browseTarget || $("input-path"); target.value = browsing || "."; target.dispatchEvent(new Event("input", {bubbles: true})); $("file-dialog").close(); });
 renderThresholdControls();
 SetupFlow.initialize();
+if (initialPage.has("new")) history.replaceState(null, "", "/");
+document.addEventListener("project-renamed", () => refreshHistory().catch(error => message(error.message)));
 document.addEventListener("run-renamed", event => {
   if (currentRun?.id === event.detail.id) { currentRun.name = event.detail.name; renderRun(currentRun); }
   refreshHistory().then(() => document.querySelector(`[data-run-id="${event.detail.id}"]`)?.focus()).catch(error => message(error.message));

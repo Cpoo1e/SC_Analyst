@@ -27,6 +27,8 @@ These research builds have no verified publisher signature. Windows may warn and
 3. Examine the distributions in **Overview**. In **Cell QC → Edit filters**, try a threshold and inspect the affected cells. **Apply filters** creates a separate revision.
 4. Review retention by sample, check the exclusion reasons and continue to export. **Methods & export** provides `filtered_counts.h5ad`, a standalone report and `provenance.json`.
 
+**Current source build** — The home page lists saved projects. Open **Project history** to compare versions or branch from any earlier one. QC versions share the original count checkpoint and save compact filter selections. The filtered H5AD is generated when downloaded. These changes are newer than the beta.3 installers.
+
 ## What you can analyse
 
 | Input | Requirements |

@@ -115,6 +115,9 @@ function renderRun() {
     const link = document.createElement("a");
     link.href = `/api/runs/${run.id}/artifacts/${artifact.split("/").map(encodeURIComponent).join("/")}`;
     link.textContent = downloads[artifact] || artifact;
+    if (run.snapshot_format === 1 && artifact === "export/filtered_counts.h5ad") {
+      link.textContent += " · generated on download";
+    }
     link.download = artifact.split("/").at(-1);
     $(downloads[artifact] ? "files" : "technical-files").append(link);
   }

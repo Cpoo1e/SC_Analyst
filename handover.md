@@ -93,20 +93,22 @@ The durable sequence is `import → metrics → [doublets] → plan → preview 
 | metrics | cells.tsv, genes.tsv, summary.json, report.json |
 | doublets (optional) | Per-cell scores in cells.tsv and capture summaries in summary.json |
 | plan | generated_qc.py, template.py.txt, decision.json |
-| preview | Exclusion/retention tables, final metrics, summary, JSON and HTML reports |
-| export | filtered_counts.h5ad, portable HTML report and provenance.json |
+| preview | Packed cell and gene masks, compressed changes, summary and reports |
+| export | Portable HTML report and provenance.json. Filtered H5AD generated on download |
 
 New manifests record `qc_engine_version`. Decision JSON records engine, null model, context, formula explanations, rule rationales, measured evidence, warnings and no-filter status. New runs have no model-attempt artifacts.
 
 Checkpoints are atomically published with artifact hashes and package versions. New checkpoints also fingerprint the QC source modules. Exported provenance includes the upstream manifests. Source hashes document code differences within a version without changing compatibility rules. Resume verifies the stage, artifact inventory, hashes and compatible versions. Recovered stages honour the same review pauses as newly completed stages. Pause finishes a stage; cancel terminates the worker. One scientific job runs at a time. Interrupted work becomes paused after restart.
 
-History is derived from UUID run directories and their atomic `run.json` manifests; there is no duplicate history database. Optional top-level `name` is display metadata, separate from immutable requests and checkpoints. Names are trimmed, printable and limited to 120 characters. Completed stages autosave; unsubmitted UI drafts do not. `static/run-actions.js` provides shared rename/removal dialogs on setup and QC.
+`projects.py` groups UUID manifests by `project_id` and derives legacy families from compatible parent links. `version` is the stable project sequence, `parent_id` identifies the predecessor, `dataset_id` identifies the shared count snapshot and `operation` identifies the processing step. A future analysis can refer to its input version and keep separate result artifacts. `.project-<id>.json` holds an optional name and numbering information after removals. Names are independent of scientific settings. UI drafts stay in memory.
 
-Permanent removal requires the exact run ID and `confirmed: true`. The manager lock excludes active jobs and protects other runs referencing the target's files as input/metadata. A validated directory is atomically renamed to `.deleting-<id>` before recursive cleanup; pending removals stay out of history and retry at startup after file-lock failures. Redirected roots/nested symlinks or junctions are not traversed. Original datasets/downloads are outside run removal. Revisions retain their own hard-linked/copied checkpoints; deleting a parent hides its report link while retaining lineage IDs. Names do not rewrite scientific exports.
+Deletion checks the selected ID and confirmation. Project deletion also checks the latest version ID and version count. Active runs and external input dependencies block removal. Under the manager lock, files move into `.detaching-<id>` before an atomic rename to `.deleting-<id>`. Startup restores interrupted staging and retries committed removals. Other versions retain hard links even if their parent is removed.
 
 Compose sets `NUMBA_CACHE_DIR=/tmp/numba-cache` and `MPLCONFIGDIR=/tmp/matplotlib` on the existing writable `/tmp` tmpfs. This lets Scanpy/Numba import and compile as the nonroot user while keeping the application filesystem read-only. Cache state is temporary and is not scientific provenance or a dependency-version change. A failed doublet stage can retry from its saved import/metrics after the containers are recreated with this configuration.
 
-Revisions preserve parents and reuse verified import/metric checkpoints when the complete input list, single input path, metadata path, layer and mitochondrial prefix match. Doublet scores additionally reuse only when grouping and expected rate match; changing threshold or score/remove mode reuses scores. Off omits that stage. Reuse is path/settings-based; replacing input files at the same path requires a fresh run to guarantee reimport. Checkpoint validation verifies file hashes and recorded Python and scientific versions. Format 1 checks engine and template separately from the application and FastAPI versions. Legacy checkpoints still require an exact app version, except for beta.1 to beta.2 or beta.3 with matching engine and template recorded in run.json. Bump the compatibility fields when changing a scientific or persistence contract. Newly installed packages absent from an old checkpoint do not invalidate it by themselves. Genuine mismatches report recorded/current versions; saved checkpoints are never rewritten to bypass a mismatch.
+New revisions hard-link verified immutable checkpoints or stop if links are unavailable. A changed mitochondrial prefix reuses counts and invalidates measurements. Changing source paths, sample inputs or the counts layer starts a new project. Use New analysis to reimport changed files at identical paths. Compatible doublet scores are reusable when capture grouping and expected rate match.
+
+`snapshots.py` stores bit-packed selection masks aligned to the immutable cell and gene order plus compressed changes. Table downloads join shared metrics and changes in blocks. H5AD download verifies upstream checkpoints and provenance, re-evaluates the saved rules, checks both masks and generates the matrix in a temporary directory. The response cleans it up after transfer. Legacy exports and tables are still served from disk.
 
 A warning pause allows review of unset adaptive rules. A no-filter policy is explicitly labelled; unchanged counts can be exported. An empty preview forces a pause regardless of checkpoint settings; coordinator and UI require revision before export. The worker also rejects exporting a matrix with no retained cells or no retained genes.
 
@@ -146,7 +148,7 @@ Gene inspector searches literal feature IDs/symbols and displays up to 12 sugges
 
 Retained/removed gene-inspector views require a preview. Gene-colour changes reuse the loaded data and preserve that map's viewport; sample/gene/population changes refresh the profile. Obsolete asynchronous responses and failures are discarded. Exploration uses no external chart asset, model call or checkpoint mutation; Scrublet adds the scientific runtime dependency described above.
 
-“Preview these filters in a revision” reuses compatible metrics, creates a child analysis and pauses before export. Polling never overwrites pending edits. Metrics and model summaries include all cells; bounded plots/tables limit display only.
+Applying filters creates a child version and pauses before export unless the user chooses to apply and export. The project tree compares saved settings and outcomes. Polling preserves pending edits.
 
 Saved legacy reports and completed filtering policies remain readable, with model explanations labelled as legacy. The old planner, action/proposal contracts, evidence-tool executor and planner tests have been removed. The report reader retains only compatibility handling for saved evidence/rationales.
 
@@ -172,7 +174,11 @@ The page displays replies as text, never executable HTML. Chat history is kept o
 | GET /api/datasets/downloads/{id} | Transfer status and prepared matrix choices |
 | POST /api/datasets/downloads/{id}/cancel | Request transfer cancellation |
 | GET /api/models | Installed local advice models or connection error |
-| GET /api/runs; POST /api/runs | List/create analyses |
+| GET /api/projects | List datasets with latest version, status and retention |
+| POST /api/projects/{id}/rename | Rename a project |
+| POST /api/projects/{id}/remove | Delete all versions with project_id, latest_id, version_count and confirmed |
+| GET /api/runs/{id}/history | Return version lineage, filters and retention |
+| GET /api/runs, POST /api/runs | List analyses or import a new project |
 | GET /api/runs/{id} | Status, completed summaries, rules and artifact names |
 | POST /api/runs/{id}/revise | Create an explicit child revision |
 | POST /api/runs/{id}/rename | Set a display name with `{name}` |
@@ -206,7 +212,7 @@ Console events are stored in each run's `activity.sqlite3`. The UI requests up t
 | exploration.py | Read-only gene lookup, aligned raw expression and binned profiles |
 | workspace.py; static/workspace.js | Exact selections, draft previews, cell plots and metadata comparisons |
 | doublets.py | Library-wise Scrublet scoring, score alignment and explicit calls/unknown states |
-| worker.py; runs.py; storage.py | Stages, coordination, revisions and sealed persistence |
+| worker.py, runs.py, storage.py, projects.py, snapshots.py | Stages, coordination, project lineage, compact snapshots and sealed persistence |
 | activity.py; static/console.js | Durable event history and read-only bottom console |
 | api.py | Local UI, reports, controls and optional advice endpoint |
 | datasets.py; dataset_service.py; dataset_client.py | Accession adapters, safe local preparation, isolated downloader and internal relay |
@@ -216,7 +222,7 @@ Console events are stored in each run's `activity.sqlite3`. The UI requests up t
 | static/plots.js | Local SVG charts, viewport controls, hover, fullscreen and export |
 | static/app.js; static/qc.js | Setup and dedicated QC/advice UI |
 | static/setup-flow.js | Step navigation, validation and launch review |
-| static/run-actions.js | Shared history, rename and removal dialogs |
+| static/run-actions.js, static/project-history.js | Project and version actions, tree and comparisons |
 | static/version.js | Visible app version |
 | desktop/main.cjs, preload.cjs, sc_analyst/desktop.py | Electron lifecycle, restricted native bridge and private loopback server |
 | static/inputs.js | Multiple-source sample editor, per-source options and typed request assembly |

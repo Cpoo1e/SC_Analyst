@@ -3,7 +3,8 @@
 const RunActions = (() => {
   const el = id => document.getElementById(id);
   let selected = null, opener = null, busy = false;
-  const active = run => ["running", "pause_requested", "cancelling"].includes(run.status);
+  const active = run => run.active || ["running", "pause_requested", "cancelling"].includes(run.status);
+  const resource = () => `/api/${selected.latest_id ? "projects" : "runs"}/${selected.id}`;
   const label = run => run.name || inputLabel(run.request) + (run.parent_id ? " · revision" : "");
 
   function setBusy(value) {
@@ -24,8 +25,21 @@ const RunActions = (() => {
     el("run-name").value = label(run);
     el("run-options-error").textContent = "";
     const last = run.completed?.at(-1);
-    el("run-save-status").textContent = `Run ${run.id.slice(0, 8)} · ` + (last ? `Latest completed checkpoint: ${last}. Stages are saved automatically.` : "Analysis settings are saved. No scientific stage has completed yet.");
-    el("run-removal-note").textContent = active(run) ? "Pause or stop this run before removing it." : "Removing a run permanently deletes its stored results.";
+    const project = Boolean(run.latest_id);
+    const kind = project ? "project" : "version";
+    const title = project ? "Project" : "Version";
+    el("run-options-title").textContent = title + " options";
+    el("rename-run").querySelector("label").textContent = title + " name";
+    el("open-run-removal").textContent = "Remove " + kind + "…";
+    el("run-removal-title").textContent = "Permanently remove this " + kind + "?";
+    el("cancel-run-removal").textContent = "Keep " + kind;
+    el("remove-run-name").nextElementSibling.textContent = project
+      ? "This deletes the saved counts, all branches, results and activity history. External source files are kept. This cannot be undone."
+      : "This deletes this version and its results. Other versions and external source files are kept. This cannot be undone.";
+    el("run-save-status").textContent = project ? `${run.source} · ${run.version_count} saved ${run.version_count === 1 ? "version" : "versions"}`
+      : (last ? `Last checkpoint · ${last}. Stages are saved automatically.` : "Settings saved. No stage has completed yet.");
+    el("run-removal-note").textContent = active(run) ? "Pause or stop the analysis before removal."
+      : project ? "Removes all versions in this project." : "Only this version will be removed.";
     setBusy(false);
     el("run-options").showModal();
     el("run-name").focus(); el("run-name").select();
@@ -40,16 +54,17 @@ const RunActions = (() => {
     if (!el("run-name").value.trim()) { el("run-options-error").textContent = "Enter an analysis name."; return; }
     setBusy(true); el("run-options-error").textContent = "";
     try {
-      const renamed = await api(`/api/runs/${selected.id}/rename`, {name: el("run-name").value.trim()});
+      const renamed = await api(resource() + "/rename", {name: el("run-name").value.trim()});
       selected = renamed;
       el("run-options").close();
-      document.dispatchEvent(new CustomEvent("run-renamed", {detail: {id: renamed.id, name: renamed.name}}));
+      document.dispatchEvent(new CustomEvent(renamed.latest_id ? "project-renamed" : "run-renamed", {detail: {id: renamed.id, name: renamed.name}}));
     } catch (error) { el("run-options-error").textContent = error.message; }
     finally { setBusy(false); }
   });
   el("open-run-removal").addEventListener("click", () => {
     if (busy || !selected || active(selected)) return;
-    el("remove-run-name").textContent = label(selected) + ` · Run ${selected.id.slice(0, 8)}`;
+    el("remove-run-name").textContent = label(selected) + (selected.latest_id
+      ? ` · ${selected.version_count} saved ${selected.version_count === 1 ? "version" : "versions"} · ${selected.id.slice(0, 8)}` : ` · ${selected.id.slice(0, 8)}`);
     el("run-removal-error").textContent = "";
     el("run-options").close(); el("run-removal").showModal();
     el("cancel-run-removal").focus();
@@ -59,9 +74,12 @@ const RunActions = (() => {
     const id = selected.id;
     setBusy(true); el("run-removal-error").textContent = "";
     try {
-      const result = await api(`/api/runs/${id}/remove`, {run_id: id, confirmed: true});
+      const confirmation = selected.latest_id
+        ? {project_id: id, latest_id: selected.latest_id, version_count: selected.version_count}
+        : {run_id: id};
+      const result = await api(resource() + "/remove", {...confirmation, confirmed: true});
       el("run-removal").close();
-      if (location.pathname === `/qc/${id}` || new URLSearchParams(location.search).get("run") === id) {
+      if (selected.latest_id || location.pathname === `/qc/${id}` || new URLSearchParams(location.search).get("run") === id) {
         location.assign(result.cleanup_pending ? "/?cleanup_pending=1" : "/");
       } else document.dispatchEvent(new CustomEvent("run-removed", {detail: {id, cleanup_pending: result.cleanup_pending}}));
     } catch (error) { el("run-removal-error").textContent = error.message; }

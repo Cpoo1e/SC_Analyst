@@ -30,7 +30,7 @@ def selection(run: Path, kind: str) -> np.ndarray:
     preview = run / "preview"
     path = preview / "selection.npz"
     checkpoint = read_json(preview / "checkpoint.json")
-    if path.is_symlink() or sha256(path) != checkpoint["files"].get(path.name):
+    if path.is_symlink() or not path.is_file() or sha256(path) != checkpoint["files"].get(path.name):
         raise ValueError("The saved QC selection failed its integrity check.")
     summary = read_json(preview / "summary.json")
     size = summary[kind + "_before"]
@@ -47,16 +47,19 @@ def selection(run: Path, kind: str) -> np.ndarray:
 def table_chunks(path: Path) -> Iterator[pd.DataFrame]:
     """Read legacy tables or join aligned preview columns in bounded row blocks."""
     options = dict(sep="\t", dtype=str, keep_default_na=False, chunksize=10000)
-    if path.parent.name != "preview" or not (path.parent / "selection.npz").exists():
+    if path.parent.name != "preview" or path.is_file():
         with pd.read_csv(path, **options) as reader:
             yield from reader
         return
     run, kind = path.parent.parent, path.stem
     mask = selection(run, kind)
     delta = path.with_suffix(".delta.tsv.gz")
+    expected = read_json(path.parent / "checkpoint.json")["files"].get(delta.name)
+    if delta.is_symlink() or (expected is not None and (not delta.is_file() or sha256(delta) != expected)):
+        raise ValueError("The saved QC columns failed their integrity check.")
     with ExitStack() as stack:
         base = stack.enter_context(pd.read_csv(run / "metrics" / path.name, **options))
-        changes = stack.enter_context(pd.read_csv(delta, **options)) if delta.exists() else None
+        changes = stack.enter_context(pd.read_csv(delta, **options)) if expected is not None else None
         offset = 0
         for frame in base:
             keep = mask[offset:offset + len(frame)]
