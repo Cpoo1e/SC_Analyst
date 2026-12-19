@@ -330,7 +330,7 @@ class RunTests(unittest.TestCase):
             self.assertEqual(read_json(run / "run.json")["status"], "paused")
 
     def test_revision_reuses_only_compatible_upstream_stages(self) -> None:
-        """Parameter edits reuse counts and metrics while prefix edits invalidate them."""
+        """Prefix edits invalidate measurements but preserve the imported counts."""
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
             manager = RunManager(Path(directory))
             request = RunRequest(input_path="counts.csv")
@@ -348,7 +348,8 @@ class RunTests(unittest.TestCase):
                 self.assertEqual(child["completed"], ["import", "metrics"])
                 self.assertFalse((manager.path(child["id"]) / "plan").exists())
                 changed = manager.create(request.model_copy(update={"mt_prefix": "OTHER-"}), parent["id"])
-                self.assertEqual(changed["completed"], [])
+                self.assertEqual(changed["completed"], ["import"])
+                self.assertEqual(changed["project_id"], parent["id"])
 
     def test_context_requests_pause_before_filtering(self) -> None:
         """Pause unsupported adaptive rules and legacy review policies before filtering."""

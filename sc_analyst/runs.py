@@ -1,6 +1,7 @@
 """Coordinate scientific subprocesses with durable stage-boundary pause and resume."""
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -12,6 +13,7 @@ from uuid import uuid4
 
 from sc_analyst.contracts import DoubletSettings, INPUT_FIELDS, QC_ENGINE_VERSION, RunRequest, RunRename, TEMPLATE_VERSION
 from sc_analyst.activity import record_activity
+from sc_analyst.projects import Project, STATISTICS
 from sc_analyst.storage import STAGES, environment, now, read_json, verify_checkpoint, write_json
 
 
@@ -24,9 +26,19 @@ class RunManager:
         self.root.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
         self.active: str | None = None
+        self.exporting: str | None = None
         self.process: subprocess.Popen[bytes] | None = None
         self.thread: threading.Thread | None = None
         self.stopping = False
+        for pending in self.root.glob(".detaching-*"):
+            if re.fullmatch(r"\.detaching-[a-f0-9]{32}", pending.name):
+                self._restore(pending)
+        for pending in self.root.glob(".sc-export-*"):
+            if re.fullmatch(r"\.sc-export-[a-z0-9_]{8}", pending.name) and pending.is_dir() and not pending.is_symlink() and not pending.is_junction():
+                for name in ("filtered_counts.h5ad", "failure.json"):
+                    (pending / name).unlink(missing_ok=True)
+                if not any(pending.iterdir()):
+                    pending.rmdir()
         for pending in self.root.glob(".deleting-*"):
             self._purge_removed(pending)
         for path in self._run_paths():
@@ -91,11 +103,34 @@ class RunManager:
         with self.lock:
             return sorted((self.get(path.name) for path in self._run_paths()), key=lambda item: item["created_at"], reverse=True)
 
+    def prepare_matrix(self, run_id: str) -> TemporaryDirectory[str]:
+        """Rebuild one verified download in a disposable directory outside sealed checkpoints."""
+        with self.lock:
+            run = self.path(run_id)
+            if self.exporting or self.active or self.stopping:
+                raise ValueError("Wait for the current analysis or matrix export to finish.")
+            directory = TemporaryDirectory(dir=self.root, prefix=".sc-export-")
+            self.exporting = run_id
+        try:
+            result = subprocess.run([sys.executable, "-m", "sc_analyst.worker", str(run), "download", directory.name],
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+            if result.returncode:
+                failure = Path(directory.name) / "failure.json"
+                raise ValueError(read_json(failure)["message"] if failure.exists() else "Export failed. Check memory and free disk space.")
+            return directory
+        except Exception:
+            directory.cleanup()
+            raise
+        finally:
+            with self.lock:
+                self.exporting = None
+
     @staticmethod
-    def _same_inputs(first: dict[str, Any], second: dict[str, Any]) -> bool:
-        """Keep revisions using different data or metric definitions separate."""
+    def same_inputs(first: dict[str, Any], second: dict[str, Any]) -> bool:
+        """Identify the same imported counts independently of QC metric settings."""
         return all(first.get(key, [] if key == "inputs" else None) == second.get(key, [] if key == "inputs" else None)
-                   for key in INPUT_FIELDS)
+                   for key in INPUT_FIELDS if key != "mt_prefix")
 
     @staticmethod
     def _project_ids(runs: list[dict[str, Any]]) -> dict[str, str]:
@@ -114,32 +149,44 @@ class RunManager:
                 if not parent or parent not in records:
                     current = parent or current
                     break
-                if not RunManager._same_inputs(record["request"], records[parent]["request"]):
+                if not RunManager.same_inputs(record["request"], records[parent]["request"]):
                     break
                 current = parent
             if visited:
                 projects.update(dict.fromkeys(visited, projects.get(current, current)))
         return projects
 
-    def project_history(self, run_id: str) -> list[dict[str, Any]]:
-        """Return this analysis and its branches without reading matrices or changing runs."""
+    def projects(self) -> dict[str, Project]:
+        """Build the catalogue from durable manifests, including legacy branches."""
         with self.lock:
-            self.path(run_id)
             runs = self.list_runs()
             projects = self._project_ids(runs)
-            history = []
+            groups: dict[str, list[dict[str, Any]]] = {}
             for run in runs:
-                if projects[run["id"]] != projects[run_id]:
-                    continue
-                entry = {key: run.get(key) for key in ("id", "name", "parent_id", "created_at", "status")}
-                entry["ready"] = "plan" in run["completed"]
-                entry["filters"] = {key: run["request"].get(key) for key in (
-                    "thresholds", "adaptive", "mad_scope", "mad_multiplier", "mad_transform", "sample_overrides", "doublets")}
-                if "preview" in run["completed"]:
-                    summary = read_json(self.path(run["id"]) / "preview" / "summary.json")
-                    entry.update({key: summary.get(key) for key in ("cells_before", "cells_retained")})
-                history.append(entry)
-            return history
+                groups.setdefault(projects[run["id"]], []).append(run)
+            return {key: Project(self.root, key, versions) for key, versions in groups.items()}
+
+    def project_for_run(self, run_id: str) -> Project:
+        """Look up a version's family even if its original parent was removed."""
+        self.path(run_id)
+        for project in self.projects().values():
+            if any(run["id"] == run_id for run in project.versions):
+                return project
+        raise ValueError("Run not found.")
+
+    def project_history(self, run_id: str) -> list[dict[str, Any]]:
+        """Return this version and all its branches."""
+        with self.lock:
+            return self.project_for_run(run_id).history()
+
+    def rename_project(self, project_id: str, name: str) -> dict[str, Any]:
+        """Rename a dataset without changing version labels."""
+        with self.lock:
+            project = self.projects().get(project_id)
+            if not project:
+                raise ValueError("Project not found.")
+            project.update(name=RunRename(name=name).name)
+            return project.summary()
 
     def rename(self, run_id: str, name: str) -> dict[str, Any]:
         """Atomically rename the latest manifest while preserving checkpoints and progress."""
@@ -152,55 +199,85 @@ class RunManager:
             return manifest
 
     def remove(self, run_id: str) -> dict[str, bool]:
-        """Detach an inactive run atomically, then delete only its own stored files."""
+        """Remove one inactive version while preserving sibling identities and numbering."""
         with self.lock:
-            path = self.path(run_id)
-            manifest = self.get(run_id)
-            if self.active == run_id or manifest["status"] in {"running", "pause_requested", "cancelling"}:
-                raise ValueError("Pause or stop this run before removing it.")
-            runs = self.list_runs()
-            for other in runs:
-                if other["id"] == run_id:
-                    continue
-                request = other["request"]
-                for source in request.get("inputs") or [request]:
-                    for field in ("input_path", "metadata_path"):
-                        value = source.get(field)
-                        if not value:
-                            continue
-                        selected = Path(value)
-                        if not selected.is_absolute():
-                            relative = str(value).replace("\\", "/")
-                            data_root = Path(os.environ.get("SC_DATA_ROOT", "data")).resolve()
-                            public = relative == "public" or relative.startswith("public/")
-                            selected = (Path(os.environ.get("SC_DOWNLOAD_ROOT", str(data_root / "public"))) / relative[7:]) if public else data_root / relative
-                        if selected.resolve().is_relative_to(path):
-                            raise ValueError("Another run uses files from this run as inputs. Keep this run or remove the dependent run first.")
-            pending = self.root / (".deleting-" + run_id)
-            if pending.exists() or pending.is_symlink() or pending.is_junction() or pending.resolve().parent != self.root:
-                raise ValueError("This run has an unfinished removal. Restart the app before trying again.")
-            legacy_children = [run for run in runs if run.get("parent_id") == run_id and not run.get("project_id")]
-            if legacy_children:
-                projects = self._project_ids(runs)
-                for child in legacy_children:
-                    child["project_id"] = projects[child["id"]]
-                    write_json(self.path(child["id"]) / "run.json", child)
-            try:
-                path.rename(pending)
-            except OSError as error:
-                raise ValueError("Run files are currently in use. Wait for pending inspections to finish and try again.") from error
-            return {"removed": True, "cleanup_pending": not self._purge_removed(pending)}
+            project = self.project_for_run(run_id)
+            return self._detach(project, {run_id}, run_id)
+
+    def remove_project(self, project_id: str, latest_id: str, version_count: int) -> dict[str, bool]:
+        """Reject stale confirmations and remove a whole project in one transaction."""
+        with self.lock:
+            project = self.projects().get(project_id)
+            if not project or project.versions[0]["id"] != latest_id or len(project.versions) != version_count:
+                raise ValueError("Project history changed. Refresh and confirm removal again.")
+            return self._detach(project, {run["id"] for run in project.versions}, uuid4().hex)
+
+    def _restore(self, staging: Path) -> None:
+        """Roll back a partially detached project without overwriting live data."""
+        if staging.is_symlink() or staging.is_junction() or not staging.is_dir():
+            raise ValueError("Invalid project removal directory.")
+        for item in staging.iterdir():
+            target = self.root / item.name
+            if (not re.fullmatch(r"[a-f0-9]{32}|\.project-[a-f0-9]{32}\.json", item.name)
+                    or item.is_symlink() or item.is_junction() or target.exists() or target.is_symlink()):
+                raise ValueError("Cannot safely restore the interrupted project removal.")
+            item.rename(target)
+        staging.rmdir()
+
+    def _detach(self, project: Project, selected_ids: set[str], token: str) -> dict[str, bool]:
+        """Check all dependencies before committing a reversible group of moves."""
+        paths = [self.path(identifier) for identifier in selected_ids]
+        for other in self.list_runs():
+            if other["id"] in selected_ids:
+                if other["id"] in (self.active, self.exporting) or other["status"] in {"running", "pause_requested", "cancelling"}:
+                    raise ValueError("Pause or stop this run before removing it.")
+                continue
+            request = other["request"]
+            for source in request.get("inputs") or [request]:
+                for field in ("input_path", "metadata_path"):
+                    value = source.get(field)
+                    if not value:
+                        continue
+                    selected = Path(value)
+                    if not selected.is_absolute():
+                        relative = str(value).replace("\\", "/")
+                        data_root = Path(os.environ.get("SC_DATA_ROOT", "data")).resolve()
+                        public = relative == "public" or relative.startswith("public/")
+                        selected = (Path(os.environ.get("SC_DOWNLOAD_ROOT", str(data_root / "public"))) / relative[7:]) if public else data_root / relative
+                    if any(selected.resolve().is_relative_to(path) for path in paths):
+                        raise ValueError("Another run uses files from this run as inputs. Keep this run or remove the dependent run first.")
+        if len(selected_ids) < len(project.versions):
+            project.update(last_version=project.next_version - 1, name=project.summary()["name"])
+            for run in project.versions:
+                if run["id"] not in selected_ids and (not run.get("project_id") or "version" not in self.get(run["id"])):
+                    run["project_id"] = project.id
+                    write_json(self.path(run["id"]) / "run.json", run)
+        elif project.path.exists():
+            paths.append(project.path)
+        staging = self.root / (".detaching-" + token)
+        pending = self.root / (".deleting-" + token)
+        if pending.exists() or pending.is_symlink() or pending.is_junction():
+            raise ValueError("Unfinished removal. Restart the app before trying again.")
+        staging.mkdir()
+        try:
+            for path in paths:
+                path.rename(staging / path.name)
+            staging.rename(pending)
+        except OSError as error:
+            self._restore(staging)
+            raise ValueError("Run files are currently in use. Wait for inspections to finish and try again.") from error
+        return {"removed": True, "cleanup_pending": not self._purge_removed(pending)}
 
     def create(self, request: RunRequest, parent_id: str | None = None) -> dict[str, Any]:
         """Create a revision, reusing compatible immutable import and metric artifacts."""
         if request.model is not None:
             raise ValueError("New QC runs do not use model-based Auto settings. Refresh the page and choose explicit rules; local advice is separate.")
         with self.lock:
-            if self.active is not None or self.stopping:
+            if self.active is not None or self.exporting or self.stopping:
                 raise ValueError("Pause or finish the active analysis before starting another run.")
             run_id = uuid4().hex
             manifest: dict[str, Any] = {"id": run_id, "parent_id": parent_id, "created_at": now(), "request": request.model_dump(), "template_version": TEMPLATE_VERSION, "qc_engine_version": QC_ENGINE_VERSION, "environment": environment(), "status": "paused", "stage": None, "completed": [], "error": None, "pause_reason": None, "events": []}
-            manifest["project_id"] = run_id
+            manifest.update(project_id=run_id, version=1, operation="qc", snapshot_format=1, dataset_id=run_id)
             with TemporaryDirectory(dir=self.root) as staging:
                 path = Path(staging) / run_id
                 path.mkdir()
@@ -212,14 +289,19 @@ class RunManager:
             return self.get(run_id)
 
     def _reuse_checkpoints(self, path: Path, manifest: dict[str, Any], request: RunRequest, parent_id: str) -> None:
-        """Copy only compatible verified stages into an unpublished revision."""
+        """Link compatible verified stages into an unpublished revision."""
         original = self.get(parent_id)
-        if not self._same_inputs(original["request"], manifest["request"]):
+        if not self.same_inputs(original["request"], manifest["request"]):
+            manifest["parent_id"] = None
             return
-        manifest["project_id"] = original.get("project_id") or self._project_ids(self.list_runs())[parent_id]
+        project = self.project_for_run(parent_id)
+        manifest.update(project_id=project.id, version=project.next_version,
+                        dataset_id=original.get("dataset_id", project.id) if "import" in original["completed"] else manifest["id"])
         parent = self.path(parent_id)
         for stage in ("import", "metrics", "doublets"):
             if stage not in original["completed"]:
+                break
+            if stage == "metrics" and request.mt_prefix != original["request"].get("mt_prefix"):
                 break
             if stage == "doublets":
                 previous = DoubletSettings.model_validate(original["request"].get("doublets", {}))
@@ -232,15 +314,15 @@ class RunManager:
             for file in (parent / stage).iterdir():
                 try:
                     os.link(file, target / file.name)
-                except OSError:
-                    shutil.copy2(file, target / file.name)
+                except OSError as error:
+                    raise ValueError("Cannot share this checkpoint. Use project storage with hard-link support. No matrix was copied.") from error
             manifest["completed"].append(stage)
             manifest["events"].append({"stage": stage, "event": "checkpoint_reused", "at": now(), "message": f"Reused verified {stage} checkpoint from {parent_id}; this stage was not rerun."})
 
     def start(self, run_id: str) -> None:
         """Resume a paused or failed run without changing its original parameters."""
         with self.lock:
-            if self.active is not None or self.stopping:
+            if self.active is not None or self.exporting or self.stopping:
                 raise ValueError("Another job is active or the application is stopping.")
             path = self.path(run_id)
             manifest = read_json(path / "run.json")
@@ -284,6 +366,9 @@ class RunManager:
             return False
         manifest["completed"].append(stage)
         event = {"stage": stage, "event": "checkpoint_recovered" if recovered else "checkpoint_saved", "at": now()}
+        if stage == "preview":
+            summary = read_json(path / "preview" / "summary.json")
+            manifest["retention"] = {key: summary.get(key) for key in STATISTICS}
         if recovered:
             event["message"] = f"Verified an existing {stage} checkpoint after interruption; this stage was not rerun."
         manifest["events"].append(event)
@@ -293,7 +378,7 @@ class RunManager:
             manifest.update(status="cancelled", stage=None)
         elif stage == "doublets":
             reason = "Doublet scoring complete. Build QC rules to review library scores, thresholds and unassessed cells."
-        elif stage == "preview" and read_json(path / "preview" / "summary.json").get("empty_result"):
+        elif stage == "preview" and summary.get("empty_result"):
             reason = "These filters leave no cells or genes. Create a revision before exporting."
         elif stage == "plan":
             decision = read_json(path / "plan" / "decision.json")

@@ -9,6 +9,7 @@ import pandas as pd
 from scipy import sparse
 
 from sc_analyst.reporting import distribution
+from sc_analyst.snapshots import selection
 from sc_analyst.storage import read_genes
 
 
@@ -58,16 +59,18 @@ def gene_profile(run: Path, sample: str, gene_id: str, stage: str, state: str) -
     if state != "all" and stage != "preview":
         raise ValueError("Cell retention is available after the filtering preview.")
     columns = ["cell_id", "sample", "total_counts", "n_genes"]
-    if state != "all":
+    compact = stage == "preview" and (run / stage / "selection.npz").exists()
+    if state != "all" and not compact:
         columns.append("retained")
-    cells = pd.read_csv(run / stage / "cells.tsv", usecols=columns, sep="\t", index_col="cell_id", dtype={"cell_id": str, "sample": str}, keep_default_na=False)
+    source = "metrics" if compact else stage
+    cells = pd.read_csv(run / source / "cells.tsv", usecols=columns, sep="\t", index_col="cell_id", dtype={"cell_id": str, "sample": str}, keep_default_na=False)
     selected_sample = cells["sample"].eq(sample).to_numpy() if sample else np.ones(len(cells), dtype=bool)
     if not selected_sample.any():
         raise ValueError("Select a sample present in this QC checkpoint.")
     values, symbol = read_gene_values(run, cells, gene_id, selected_sample)
     selected = selected_sample.copy()
     if state != "all":
-        retained = cells["retained"].astype(str).eq("True").to_numpy()
+        retained = selection(run, "cells") if compact else cells["retained"].astype(str).eq("True").to_numpy()
         selected &= retained if state == "retained" else ~retained
     x = np.log10(cells["total_counts"].to_numpy(dtype=float) + 1)
     y = np.log10(cells["n_genes"].to_numpy(dtype=float) + 1)
@@ -81,7 +84,10 @@ def gene_profile(run: Path, sample: str, gene_id: str, stage: str, state: str) -
     log_counts = np.log1p(values)
     edges = np.histogram_bin_edges(log_counts[selected_sample], bins=48)
     exported = None
-    if stage == "preview":
+    if compact:
+        genes = read_genes(run / "metrics" / "genes.tsv")
+        exported = bool(selection(run, "genes")[genes.index.get_loc(gene_id)])
+    elif stage == "preview":
         genes = pd.read_csv(run / "preview" / "genes.tsv", usecols=["gene_id", "retained"], sep="\t", index_col="gene_id", dtype={"gene_id": str}, keep_default_na=False)
         exported = str(genes.loc[gene_id, "retained"]) == "True"
     population = values[selected]

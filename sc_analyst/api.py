@@ -4,8 +4,8 @@ import os
 import re
 import secrets
 from copy import deepcopy
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -13,12 +13,13 @@ from urllib.parse import urlencode
 import pandas as pd
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from sc_analyst import __version__
-from sc_analyst.contracts import AdviceRequest, DownloadRequest, RunRequest, RunRename, RunRemoval, WorkspaceRequest, validate_code
+from sc_analyst.contracts import AdviceRequest, DownloadRequest, ProjectRemoval, RunRequest, RunRename, RunRemoval, WorkspaceRequest, validate_code
 from sc_analyst.doublets import attach_doublets
 from sc_analyst.dataset_client import dataset_request
 from sc_analyst.activity import read_activity
@@ -26,7 +27,8 @@ from sc_analyst.exploration import find_genes, gene_profile
 from sc_analyst.llm import ask_adviser, local_models
 from sc_analyst.runs import RunManager
 from sc_analyst.reporting import build_report, threshold_rows
-from sc_analyst.storage import STAGES, read_cells, read_genes, read_json
+from sc_analyst.storage import STAGES, read_cells, read_genes, read_json, verify_checkpoint
+from sc_analyst.snapshots import table_chunks
 from sc_analyst.worker import input_path
 from sc_analyst.workspace import sample_comparison, workspace_view, workspace_metrics
 
@@ -147,6 +149,28 @@ def dataset_download_cancel(identifier: str) -> dict[str, Any]:
     return dataset_request(f"/downloads/{identifier}/cancel", {})
 
 
+@app.get("/api/projects")
+def list_projects() -> list[dict[str, Any]]:
+    """Show one entry per independent dataset."""
+    return [project.summary() for project in jobs().projects().values()]
+
+
+@app.post("/api/projects/{project_id}/rename")
+def rename_project(project_id: str, request: RunRename) -> dict[str, Any]:
+    """Rename a project independently of its versions."""
+    return jobs().rename_project(project_id, request.name)
+
+
+@app.post("/api/projects/{project_id}/remove")
+def remove_project(project_id: str, request: ProjectRemoval) -> dict[str, bool]:
+    """Delete a complete project only after explicit confirmation."""
+    if not request.confirmed or request.project_id != project_id:
+        raise ValueError("Confirm permanent removal of this project first.")
+    result = jobs().remove_project(project_id, request.latest_id, request.version_count)
+    workspace_metrics.cache_clear()
+    return result
+
+
 @app.get("/api/runs")
 def list_runs(summary: bool = False) -> list[dict[str, Any]]:
     """List projects, optionally omitting settings and event history for the sidebar."""
@@ -184,7 +208,12 @@ def get_run(run_id: str) -> dict[str, Any]:
         code = (path / "plan" / "generated_qc.py").read_text(encoding="utf-8")
         manifest["code"] = code
         manifest["resolved_thresholds"] = validate_code(code, list(manifest["metrics"]["samples"]), RunRequest.model_validate(manifest["request"]).thresholds, manifest["metrics"]["mt_genes"] > 0, manifest["request"].get("disabled", []), manifest["request"].get("sample_overrides", {}))
-    manifest["artifacts"] = [f"{stage}/{file.name}" for stage in STAGES if stage in manifest["completed"] for file in (path / stage).iterdir() if file.is_file()]
+    manifest["artifacts"] = [f"{stage}/{file.name}" for stage in STAGES if stage in manifest["completed"] for file in (path / stage).iterdir() if file.is_file() and not file.name.endswith(".delta.tsv.gz")]
+    if manifest.get("snapshot_format") == 1:
+        if "preview" in manifest["completed"]:
+            manifest["artifacts"].extend(["preview/cells.tsv", "preview/genes.tsv"])
+        if "export" in manifest["completed"]:
+            manifest["artifacts"].append("export/filtered_counts.h5ad")
     return manifest
 
 
@@ -203,10 +232,9 @@ def run_activity(run_id: str, after: int = Query(default=0, ge=0)) -> dict[str, 
 @app.post("/api/runs/{run_id}/revise", status_code=201)
 def revise_run(run_id: str, request: RunRequest) -> dict[str, Any]:
     """Branch an analysis while preserving its parent and compatible checkpoints."""
-    for source in request.inputs or [request]:
-        input_path(source.input_path)
-        if source.metadata_path:
-            input_path(source.metadata_path)
+    parent = jobs().get(run_id)
+    if "import" not in parent["completed"] or not jobs().same_inputs(parent["request"], request.model_dump()):
+        return create_run(request)
     return jobs().create(request, parent_id=run_id)
 
 
@@ -233,12 +261,28 @@ def control_run(run_id: str, action: str) -> dict[str, Any]:
 
 
 @app.get("/api/runs/{run_id}/artifacts/{stage}/{name}")
-def artifact(run_id: str, stage: str, name: str) -> FileResponse:
+def artifact(run_id: str, stage: str, name: str) -> Response:
     """Download a completed stage artifact without exposing arbitrary files."""
     manifest = jobs().get(run_id)
     if stage not in STAGES or stage not in manifest["completed"] or Path(name).name != name or name.startswith("."):
         raise HTTPException(404, "Artifact not found.")
     path = jobs().path(run_id) / stage / name
+    if manifest.get("snapshot_format") == 1:
+        if stage == "export" and name == "filtered_counts.h5ad":
+            directory = jobs().prepare_matrix(run_id)
+            return FileResponse(Path(directory.name) / name, filename=name, media_type="application/octet-stream",
+                                background=BackgroundTask(directory.cleanup))
+        if stage == "preview" and name in {"cells.tsv", "genes.tsv"}:
+            verify_checkpoint(path.parent)
+            verify_checkpoint(path.parent.parent / "metrics")
+
+            def rows() -> Iterator[str]:
+                """Stream reconstructed table blocks without another copy on disk."""
+                for index, frame in enumerate(table_chunks(path)):
+                    yield frame.to_csv(index=False, header=index == 0, sep="\t")
+
+            return StreamingResponse(rows(), media_type="text/tab-separated-values",
+                                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
     if not path.is_file() or path.is_symlink():
         raise HTTPException(404, "Artifact not found.")
     return FileResponse(path, filename=name, media_type="application/octet-stream")
@@ -354,7 +398,7 @@ def qc_table(run_id: str, kind: str = "cells", state: str = "all", sample: str =
     records: list[dict[str, str]] = []
     skipped = 0
     columns: list[str] = []
-    with pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False, chunksize=10000) as reader:
+    with closing(table_chunks(path)) as reader:
         for frame in reader:
             columns = list(frame.columns)
             if state != "all":

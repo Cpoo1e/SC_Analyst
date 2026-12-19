@@ -71,7 +71,7 @@ def seal_checkpoint(directory: Path, stage: str, env: dict[str, str]) -> None:
     """Write hashes only after every stage artifact has been produced."""
     files = {file.name: sha256(file) for file in directory.iterdir() if file.is_file()}
     source = Path(__file__).parent
-    modules = ("contracts", "doublets", "qc", "reporting", "science", "worker")
+    modules = ("contracts", "doublets", "qc", "reporting", "science", "snapshots", "worker")
     implementation = {name: sha256(source / (name + ".py")) for name in modules}
     write_json(directory / "checkpoint.json", {"stage": stage, "created_at": now(), "environment": env,
                                                "compatibility": CHECKPOINT_COMPATIBILITY,

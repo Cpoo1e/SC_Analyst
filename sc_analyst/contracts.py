@@ -46,6 +46,16 @@ class RunRemoval(BaseModel):
         return self
 
 
+class ProjectRemoval(BaseModel):
+    """Bind permanent deletion to the project and history the user reviewed."""
+
+    model_config = ConfigDict(extra="forbid")
+    project_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    latest_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    version_count: int = Field(strict=True, gt=0)
+    confirmed: bool = Field(strict=True)
+
+
 class DownloadRequest(BaseModel):
     """Select server-discovered files without accepting arbitrary URLs."""
 

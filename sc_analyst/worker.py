@@ -18,8 +18,9 @@ from sc_analyst.doublets import attach_doublets, score_doublets
 from sc_analyst.qc import TEMPLATE, build_policy
 from sc_analyst.reporting import METRICS, build_report, html_report, threshold_rows
 from sc_analyst.science import FilterContext, calculate_metrics, cell_metrics, prepare_combined_counts, prepare_counts, sha256
-from sc_analyst.storage import environment, read_cells, read_genes, read_json, seal_checkpoint, write_json
+from sc_analyst.storage import environment, read_cells, read_genes, read_json, seal_checkpoint, verify_checkpoint, write_json
 from sc_analyst.activity import record_activity, record_activities
+from sc_analyst.snapshots import save_selection, selection
 
 
 def input_path(relative: str) -> Path:
@@ -114,14 +115,18 @@ def preview_filters(run: Path, work: Path, request: RunRequest, progress: Callab
     for column in METRICS:
         context.cells["final_" + column] = np.nan
         context.cells.loc[final_cells.index, "final_" + column] = final_cells[column]
-    context.cells.to_csv(work / "cells.tsv", sep="\t")
     genes["n_cells_after_cell_filter"] = context.gene_prevalence
     genes["total_counts_after_cell_filter"] = context.gene_counts
     genes["retained"] = context.gene_mask
     genes["exclusion_reason"] = np.where(context.gene_mask, "", "min_cells_per_gene")
-    genes.to_csv(work / "genes.tsv", sep="\t")
+    compact = read_json(run / "run.json").get("snapshot_format") == 1
+    if compact:
+        save_selection(work, context.cells, genes)
+    else:
+        context.cells.to_csv(work / "cells.tsv", sep="\t")
+        genes.to_csv(work / "genes.tsv", sep="\t")
     samples = {str(sample): {"before": len(frame), "retained": int(frame["retained"].sum())} for sample, frame in context.cells.groupby("sample")}
-    write_json(work / "summary.json", {"cells_before": len(context.cell_mask), "cells_retained": int(context.cell_mask.sum()), "genes_before": len(context.gene_mask), "genes_retained": int(context.gene_mask.sum()), "samples": samples, "empty_result": not context.cell_mask.any() or not context.gene_mask.any()})
+    write_json(work / "summary.json", {"cells_before": len(context.cell_mask), "cells_retained": int(context.cell_mask.sum()), "genes_before": len(context.gene_mask), "genes_retained": int(context.gene_mask.sum()), "samples": samples, "empty_result": not context.cell_mask.any() or not context.gene_mask.any(), "qc_columns": export_columns(context)})
     report = build_report(context.cells, genes, metrics_summary["mt_genes"] > 0)
     decision = read_json(run / "plan" / "decision.json")
     report["doublets"] = decision.get("doublets", {"mode": "off", "groups": {}, "warnings": [], "requires_review": False})
@@ -133,10 +138,25 @@ def preview_filters(run: Path, work: Path, request: RunRequest, progress: Callab
     (work / "report.html").write_text(html_report(run.name, report, report["thresholds"], decision["explanation"], code), encoding="utf-8")
 
 
-def export_counts(run: Path, work: Path, request: RunRequest, manifest: dict[str, Any], progress: Callable[[str], None]) -> None:
-    """Write the retained raw matrix with QC annotations and provenance."""
-    progress("Exporting retained raw counts, QC annotations, reports and provenance. No library-size normalisation or expression log transformation is applied to exported counts.")
+def export_columns(context: FilterContext) -> dict[str, str]:
+    """Reserve a collision-free namespace for the saved revision's QC annotations."""
+    columns = ("total_counts", "n_genes", "pct_mt", "doublet_group", "doublet_score",
+               "doublet_threshold", "doublet_status", "predicted_doublet")
+    keys = [key for key in columns if key in context.cells] + ["final_" + key for key in METRICS]
+    prefix = "qc_"
+    revision = 1
+    while any(prefix + key in context.data.obs for key in keys):
+        prefix = "sc_analyst_qc_" if revision == 1 else f"sc_analyst_{revision}_qc_"
+        revision += 1
+    return {key: prefix + key for key in keys}
+
+
+def materialize_counts(run: Path, work: Path, request: RunRequest) -> dict[str, str]:
+    """Reconstruct the matrix from verified raw counts and check against the saved selection."""
     context = filter_context(run, request)
+    if (run / "preview" / "selection.npz").exists():
+        if not np.array_equal(context.cell_mask, selection(run, "cells")) or not np.array_equal(context.gene_mask, selection(run, "genes")):
+            raise ValueError("Recomputed filters disagree with the saved QC selection. Export stopped.")
     if not context.cell_mask.any() or not context.gene_mask.any():
         raise ValueError("Filtering leaves no cells or genes. Revise thresholds before exporting.")
     data = context.data
@@ -152,21 +172,24 @@ def export_counts(run: Path, work: Path, request: RunRequest, manifest: dict[str
         final_cells = cell_metrics(result.X, genes["gene_group"].to_numpy()[context.gene_mask], result.obs_names)
     else:
         final_cells, _, _ = calculate_metrics(result, request.mt_prefix)
-    columns = ("total_counts", "n_genes", "pct_mt", "doublet_group", "doublet_score",
-               "doublet_threshold", "doublet_status", "predicted_doublet")
-    metrics = {key: context.cells.loc[result.obs_names, key].to_numpy() for key in columns if key in context.cells}
-    metrics.update({"final_" + key: final_cells[key].to_numpy() for key in METRICS})
-    prefix = "qc_"
-    revision = 1
-    while any(prefix + key in result.obs for key in metrics):
-        prefix = "sc_analyst_qc_" if revision == 1 else f"sc_analyst_{revision}_qc_"
-        revision += 1
-    qc_columns = {key: prefix + key for key in metrics}
-    for key, values in metrics.items():
-        result.obs[qc_columns[key]] = values
+    qc_columns = export_columns(context)
+    for key, column in qc_columns.items():
+        result.obs[column] = (final_cells[key[6:]] if key.startswith("final_") else context.cells.loc[result.obs_names, key]).to_numpy()
     result.uns["sc_analyst"] = json.dumps({"run_id": run.name, "template": TEMPLATE_VERSION, "request": request.model_dump(), "environment": environment(), "qc_columns": qc_columns})
     result.write_h5ad(work / "filtered_counts.h5ad")
+    return qc_columns
+
+
+def export_counts(run: Path, work: Path, request: RunRequest, manifest: dict[str, Any], progress: Callable[[str], None]) -> None:
+    """Seal the export recipe and preserve direct exports for legacy checkpoints."""
     summary = read_json(run / "preview" / "summary.json")
+    if summary.get("empty_result"):
+        raise ValueError("Filtering leaves no cells or genes. Revise thresholds before exporting.")
+    if manifest.get("snapshot_format") == 1:
+        progress("Saving the QC selection and provenance. The filtered H5AD is generated on download.")
+        qc_columns = summary["qc_columns"]
+    else:
+        qc_columns = materialize_counts(run, work, request)
     decision = read_json(run / "plan" / "decision.json")
     code = (run / "plan" / "generated_qc.py").read_text(encoding="utf-8")
     report_data = read_json(run / "preview" / "report.json") if (run / "preview" / "report.json").exists() else None
@@ -177,7 +200,7 @@ def export_counts(run: Path, work: Path, request: RunRequest, manifest: dict[str
     write_json(work / "provenance.json", {"run": manifest, "inputs": read_json(run / "import" / "inputs.json"),
                                           "decision": decision, "generated_code": code, "retention": summary,
                                           "environment": environment(), "checkpoints": checkpoints, "qc_columns": qc_columns})
-    progress(f"Export files written: {result.n_obs:,} cells and {result.n_vars:,} genes. Sealing hashes before publishing the checkpoint.")
+    progress(f"Export ready: {summary['cells_retained']:,} cells and {summary['genes_retained']:,} genes. Sealing checkpoint hashes.")
 
 
 def run_stage(run: Path, stage: str) -> None:
@@ -245,13 +268,34 @@ def run_stage(run: Path, stage: str) -> None:
     work.rename(destination)
 
 
+def reconstruct(run: Path, destination: Path) -> None:
+    """Check the saved recipe and its complete dependencies before serving a matrix."""
+    verify_checkpoint(run / "export")
+    provenance = read_json(run / "export" / "provenance.json")
+    if provenance["run"]["id"] != run.name:
+        raise ValueError("The export belongs to a different version.")
+    for name in ("import", "metrics", "doublets", "plan", "preview"):
+        if name == "doublets" and name not in provenance["checkpoints"]:
+            continue
+        verify_checkpoint(run / name)
+        if read_json(run / name / "checkpoint.json") != provenance["checkpoints"][name]:
+            raise ValueError("This checkpoint differs from the saved export.")
+    columns = materialize_counts(run, destination, RunRequest.model_validate(provenance["run"]["request"]))
+    if columns != provenance["qc_columns"]:
+        raise ValueError("The reconstructed annotations differ from the saved export.")
+
+
 def main() -> None:
     """Run one coordinator-supplied stage and persist a concise failure artifact."""
     run, stage = Path(sys.argv[1]), sys.argv[2]
     try:
-        run_stage(run, stage)
+        if stage == "download":
+            reconstruct(run, Path(sys.argv[3]))
+        else:
+            run_stage(run, stage)
     except Exception as error:
-        write_json(run / "failure.json", {"stage": stage, "type": type(error).__name__, "message": str(error)})
+        target = Path(sys.argv[3]) if stage == "download" else run
+        write_json(target / "failure.json", {"stage": stage, "type": type(error).__name__, "message": str(error)})
         raise SystemExit(1) from None
 
 

@@ -15,6 +15,7 @@ from sc_analyst.qc import build_policy
 from sc_analyst.reporting import METRICS, distribution
 from sc_analyst.science import cell_failures
 from sc_analyst.storage import read_cells, read_json
+from sc_analyst.snapshots import selection
 
 POINT_LIMIT = 12000
 PALETTE = ["#559896", "#6c7b88", "#6078cb", "#bd8b31", "#985dae", "#2488a3", "#75843a", "#ad687f"]
@@ -233,7 +234,9 @@ def sample_comparison(run: Path, group_by: str, sample: str) -> dict[str, Any]:
         raise ValueError("Choose a supplied metadata column for comparison.")
     frame = cells.copy(deep=False)
     filtered = "preview" in manifest["completed"]
-    if filtered:
+    if filtered and (run / "preview" / "selection.npz").exists():
+        frame["retained"] = selection(run, "cells")
+    elif filtered:
         saved = pd.read_csv(run / "preview" / "cells.tsv", sep="\t", usecols=["cell_id", "retained"], index_col="cell_id", dtype={"cell_id": str}, keep_default_na=False)
         if not saved.index.is_unique or set(saved.index) != set(frame.index):
             raise ValueError("Preview cell IDs do not match input metrics.")
