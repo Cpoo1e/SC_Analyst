@@ -199,11 +199,6 @@ const QCReview = (() => {
     });
     $("sample-group").addEventListener("change", loadComparisons);
     $("overview-metric").addEventListener("change", renderOverviewDistribution);
-    $("export-results").addEventListener("click", () => {
-      const artifact = currentRun.artifacts.find((name) => name === "export/filtered_counts.h5ad");
-      if (artifact) { const link = document.createElement("a"); link.href = `/api/runs/${currentRun.id}/artifacts/export/filtered_counts.h5ad`; link.download = "filtered_counts.h5ad"; link.click(); }
-      else if (!$("export-results").disabled) $("resume").click();
-    });
     document.addEventListener("toggle", (event) => { if (event.target.tagName === "DETAILS" && event.target.open) window.dispatchEvent(new Event("resize")); }, true);
     const fromHash = () => { const key = location.hash.slice(1); show(key, sections[key] ? key : null, false); };
     window.addEventListener("hashchange", fromHash);

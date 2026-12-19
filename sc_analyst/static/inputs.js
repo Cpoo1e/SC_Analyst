@@ -95,6 +95,16 @@ const SampleInputs = (() => {
     QCConsole.recordSetup(`Removed exception for ${sample} — ${description}. Shared rule restored.`);
   }
 
+  function confirmLabelChange() {
+    const groups = Object.entries(legacyOverrides).filter(([, rules]) => Object.keys(rules).length);
+    if (!groups.length) return true;
+    const count = groups.reduce((total, [, rules]) => total + Object.keys(rules).length, 0);
+    if (!window.confirm(`This change clears ${count} QC ${count === 1 ? "exception" : "exceptions"} tied to embedded sample labels. Shared filters and the saved run are unchanged. Continue?`)) return false;
+    for (const [sample, rules] of groups) for (const rule of Object.keys(rules)) removeException(sample, rules, rule);
+    legacyOverrides = {};
+    return true;
+  }
+
   function renderExceptions() {
     const entry = entries.find(item => item.key === active);
     const chosen = entries.filter(item => item.selected), preserve = chosen.length === 1 && chosen[0].preserve;
@@ -161,6 +171,7 @@ const SampleInputs = (() => {
 
   function add(items) {
     saveEditor();
+    if (items.some(item => item.input_path !== entries[0]?.input_path) && !confirmLabelChange()) return false;
     entries = entries.filter(entry => entry.input_path);
     let first = null;
     const byPath = new Map(entries.map(entry => [entry.input_path, entry]));
@@ -180,6 +191,7 @@ const SampleInputs = (() => {
     active = first || active;
     if (entries.filter(entry => entry.selected).length > 1 && el("doublet-batch")?.value === "sample") el("doublet-batch").value = "capture";
     render();
+    return true;
   }
 
   function settings() {
@@ -220,7 +232,13 @@ const SampleInputs = (() => {
   }
 
   for (const [field, id] of Object.entries(fields)) el(id).addEventListener("input", event => {
-    const hadPath = Boolean(entries.find(item => item.key === active)?.input_path);
+    const entry = entries.find(item => item.key === active);
+    const hadPath = Boolean(entry?.input_path);
+    if (entry?.preserve && ["input_path", "metadata_path"].includes(field) &&
+        el(id).value.trim() !== entry[field] && !confirmLabelChange()) {
+      el(id).value = entry[field];
+      return;
+    }
     saveEditor();
     if (field === "sample_id") el("sample-capture").value = entries.find(entry => entry.key === active)?.capture_id || "";
     if (field === "input_path") {
@@ -230,6 +248,10 @@ const SampleInputs = (() => {
   });
   el("preserve-sample-labels").addEventListener("change", () => {
     const entry = entries.find(item => item.key === active);
+    if (!el("preserve-sample-labels").checked && !confirmLabelChange()) {
+      el("preserve-sample-labels").checked = true;
+      return;
+    }
     if (el("preserve-sample-labels").checked && entry && (Object.keys(entry.overrides).length || entry.donor || entry.condition)) {
       el("preserve-sample-labels").checked = false;
       message("Clear this sample's QC exceptions and assigned donor/condition fields before switching to embedded sample labels.");
@@ -240,7 +262,17 @@ const SampleInputs = (() => {
   for (const id of ["sample-edit-select", "input-sample-select"]) el(id).addEventListener("change", () => { saveEditor(); active = el(id).value; renderList(); renderEditor(); if (id === "input-sample-select") el("sample-metadata-options").open = true; });
   el("sample-input-search").addEventListener("input", renderList);
   el("sample-select-all").addEventListener("change", () => { saveEditor(); for (const entry of entries) entry.selected = el("sample-select-all").checked; render(); });
-  el("add-sample-input").addEventListener("click", () => { saveEditor(); const entry = {key: String(++serial), selected: true, preserve: !entries.some(entry => entry.input_path), sample_id: "sample_" + serial, capture_id: "sample_" + serial, input_path: "", metadata_path: "", counts_layer: "", donor: "", condition: "", overrides: {}}; entries.push(entry); if (!entry.preserve && el("doublet-batch")?.value === "sample") el("doublet-batch").value = "capture"; active = entry.key; render(); el("sample-metadata-options").open = true; el("input-path").focus(); });
+  el("add-sample-input").addEventListener("click", () => {
+    saveEditor();
+    if (!confirmLabelChange()) return;
+    const entry = {key: String(++serial), selected: true, preserve: !entries.some(entry => entry.input_path), sample_id: "sample_" + serial, capture_id: "sample_" + serial, input_path: "", metadata_path: "", counts_layer: "", donor: "", condition: "", overrides: {}};
+    entries.push(entry);
+    if (!entry.preserve && el("doublet-batch")?.value === "sample") el("doublet-batch").value = "capture";
+    active = entry.key;
+    render();
+    el("sample-metadata-options").open = true;
+    el("input-path").focus();
+  });
   el("remove-sample-input").addEventListener("click", () => {
     const entry = entries.find(item => item.key === active);
     if (entry) for (const rule of Object.keys(entry.overrides)) removeException(entry.sample_id, entry.overrides, rule);

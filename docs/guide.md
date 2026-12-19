@@ -34,6 +34,8 @@ Optional metadata needs unique `cell_id` rows and a `sample` column matching the
 
 The QC **Viewing** selector switches between a sample and **All samples (combined)**. Combined distributions use every cell, not averages of sample summaries. **Edit filters → Shared rules & doublets** sets defaults. Choose a **View / exception sample** to select **Inherit**, **Off**, **Value** or **Adaptive MAD within this sample** for each cell rule. Exceptions take precedence; **Inherit global rules** clears them. Applying creates a revision. Samples lists source matrices, supplied metadata, retention and resolved thresholds, with links to inspect/edit each sample. Gene prevalence remains shared across all retained cells.
 
+If a change of matrix, metadata or sample labels would clear exceptions tied to embedded labels, setup asks first. Cancel to keep the original selection and exceptions.
+
 1. Start with metrics only, or select filtering rules. All rules initially start **Off**.
 2. At the default metrics pause, choose **Build QC rules** (or continue through optional doublet scoring first), then open the **QC report** when the build finishes.
 3. Set rules directly on that page and choose **Preview these filters in a revision**. The parent remains unchanged; compatible counts and metrics are reused.
@@ -79,6 +81,8 @@ The sidebar's **Dark mode** toggle initially follows the operating system, then 
 In **Explore cells**, choose a threshold and use the slider, enter a value or drag an amber line in Pan mode. Selecting a metric brings it onto the plot. These edits set a fixed value, including when replacing an adaptive rule. Combined edits change the shared rule and preserve exceptions. Single-sample edits create exceptions. **Off** disables the chosen rule in that scope. **Expand** fills the app window and Escape returns to the report.
 
 Retention, exclusions and open distributions preview the draft across the full sample scope using input metrics before gene filtering. A zoom, selection or sampled display does not change that population. Large plots use density or up to 12,000 sampled points. **Discard changes** restores the saved rules. **Apply filters** creates a revision and pauses before export.
+
+With unapplied changes, **Export** offers **Apply changes and export**, **Export saved version** or **Cancel**. Applying creates a revision and continues to export unless QC pauses for review. The saved option uses the existing revision and leaves the draft in place. Download the completed matrix from **Methods & export**.
 
 The selection panel reports QC medians and overlapping failures. Gene QC provides exact gene search, expression inspection and colouring the cell plot by a chosen gene.
 

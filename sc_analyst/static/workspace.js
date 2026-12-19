@@ -659,5 +659,5 @@ const QCWorkspace = (() => {
 
   document.addEventListener("qc-view-change", () => { el("plot-settings").open = false; requestAnimationFrame(() => { draw(); }); });
   document.addEventListener("sc-theme-change", () => requestAnimationFrame(draw));
-  return {update, settings, selectGene, focusRule};
+  return {update, settings, selectGene, focusRule, get dirty() { return dirty; }};
 })();

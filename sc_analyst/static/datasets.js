@@ -193,7 +193,8 @@ function renderDatasetTransfer(state) {
     search.addEventListener("input", () => { const query = search.value.trim().toLowerCase(); for (const label of list.children) label.hidden = !label.textContent.toLowerCase().includes(query); });
     all.addEventListener("change", () => { for (const item of state.candidates.filter(item => item.format !== "Table candidate")) { if (all.checked) selected.add(item.path); else selected.delete(item.path); } for (const input of list.querySelectorAll("input")) input.checked = selected.has(input.value); update(); });
     add.addEventListener("click", () => {
-      SampleInputs.add(state.candidates.filter(item => selected.has(item.path)).map(item => ({sample_id: item.name, input_path: item.path})));
+      const inputs = state.candidates.filter(item => selected.has(item.path)).map(item => ({sample_id: item.name, input_path: item.path}));
+      if (!SampleInputs.add(inputs)) return;
       const study = state.source.studies.find(study => study.files.some(file => state.files.some(chosen => chosen.id === file.id)));
       if (study?.organism && !$("context-species").value) $("context-species").value = study.organism.slice(0, 120);
       $("dataset-status").textContent = `${selected.size} sample${selected.size === 1 ? "" : "s"} added. Review the sample settings and shared filters, then start QC.`;

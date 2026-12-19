@@ -388,9 +388,51 @@ async function refresh() {
   finally { busy = false; }
 }
 
-for (const action of ["pause", "resume", "cancel"]) $(action).addEventListener("click", async () => {
+async function controlRun(action) {
   try { message(); await api(`/api/runs/${runId}/${action}`, {}); await refresh(); }
   catch (error) { message(error.message); }
+}
+
+function exportSaved() {
+  if (revising || $("export-results").disabled) return;
+  if (!run.artifacts.includes("export/filtered_counts.h5ad")) return controlRun("resume");
+  const link = document.createElement("a");
+  link.href = `/api/runs/${runId}/artifacts/export/filtered_counts.h5ad`;
+  link.download = "filtered_counts.h5ad";
+  link.click();
+}
+
+function requestExport() {
+  if (!QCWorkspace.dirty) return exportSaved();
+  $("export-saved-description").textContent = `Saved run ${runId.slice(0, 8)} retains ${number(run.preview.cells_retained)} of ${number(run.preview.cells_before)} cells. Exporting it excludes your draft changes.`;
+  $("apply-export").disabled = $("ws-apply").disabled || !$("qc-settings").checkValidity();
+  $("export-draft-status").textContent = $("apply-export").disabled ? "Finish previewing a valid draft before applying it." : "";
+  $("export-choice").showModal();
+}
+
+$("export-results").addEventListener("click", requestExport);
+$("cancel-export").addEventListener("click", () => $("export-choice").close());
+$("saved-export").addEventListener("click", () => { $("export-choice").close(); exportSaved(); });
+$("apply-export").addEventListener("click", () => {
+  $("export-choice").close();
+  if (QCWorkspace.dirty && !$("ws-apply").disabled && $("qc-settings").checkValidity()) createRevision(true);
+});
+for (const id of ["files", "technical-files"]) $(id).addEventListener("click", event => {
+  const link = event.target.closest("a[download]");
+  if (!link || !QCWorkspace.dirty) return;
+  if (link.download === "filtered_counts.h5ad") {
+    event.preventDefault();
+    requestExport();
+  } else if (!window.confirm(`Download ${link.download} from saved run ${runId.slice(0, 8)} without your draft changes?`)) {
+    event.preventDefault();
+  }
+});
+for (const action of ["pause", "resume", "cancel"]) $(action).addEventListener("click", () => {
+  if (action === "resume" && QCWorkspace.dirty) {
+    if (run.completed.includes("preview")) return requestExport();
+    if (!window.confirm("Continue with saved filters? Your draft changes will stay unapplied.")) return;
+  }
+  controlRun(action);
 });
 $("sample-select").addEventListener("change", () => { renderDistributions(); renderDoublets(); clearAdvice(); if (run) renderRun(); if (selectedGene) loadGeneProfile().catch(geneError); });
 $("record-filters").addEventListener("submit", (event) => { event.preventDefault(); offset = 0; loadRecords().catch((error) => message(error.message)); });
@@ -418,18 +460,22 @@ function clearAdvice() {
   $("advice-status").textContent = "Chat cleared. New questions use the selected sample and latest saved checkpoint.";
 }
 
-$("qc-settings").addEventListener("submit", async (event) => {
-  event.preventDefault();
+async function createRevision(exportAfterPreview) {
   if (revising) return;
   if ($("filter-dialog").open) $("filter-dialog").close();
   revising = true;
   renderRun();
   try {
     message();
-    const revision = await api(`/api/runs/${runId}/revise`, {...run.request, model: null, ...thresholdSettings(), ...QCWorkspace.settings(), pause_after_metrics: false, pause_after_preview: true});
+    const revision = await api(`/api/runs/${runId}/revise`, {...run.request, model: null, ...thresholdSettings(), ...QCWorkspace.settings(), pause_after_metrics: false, pause_after_preview: !exportAfterPreview});
     location.assign(`/?run=${revision.id}`);
   } catch (error) { message(error.message); }
   finally { revising = false; renderRun(); }
+}
+
+$("qc-settings").addEventListener("submit", event => {
+  event.preventDefault();
+  createRevision(false);
 });
 $("load-advice-models").addEventListener("click", async () => {
   try {

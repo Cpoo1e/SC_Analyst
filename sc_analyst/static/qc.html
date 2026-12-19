@@ -137,5 +137,16 @@
       </details></section><div class="drawer-footer"><p id="drawer-status" class="hint" role="status"></p><button id="drawer-apply" type="button" class="primary" disabled>Apply filters</button><p class="hint">Creates a new revision.</p><details><summary>Revision details</summary><p id="ws-draft-note" class="hint">No saved results are changed by exploration.</p></details></div></dialog>
   <dialog id="run-options" class="run-dialog" aria-labelledby="run-options-title"><h2 id="run-options-title">Run options</h2><p id="run-save-status" class="hint"></p><form id="rename-run"><label for="run-name">Analysis name</label><input id="run-name" required maxlength="120" autocomplete="off"><p id="run-options-error" class="error" role="alert"></p><div class="actions"><button type="submit" class="primary">Rename</button><button id="close-run-options" type="button">Cancel</button></div></form><div class="removal-section"><button id="open-run-removal" type="button" class="text-button danger">Remove run…</button><p id="run-removal-note" class="hint"></p></div></dialog>
   <dialog id="run-removal" class="run-dialog" aria-labelledby="run-removal-title"><h2 id="run-removal-title">Permanently remove this run?</h2><p id="remove-run-name"></p><p>This deletes its checkpoints, results and activity history. It cannot be undone. Original dataset files and other runs are kept.</p><p id="run-removal-error" class="error" role="alert"></p><div class="actions"><button id="cancel-run-removal" type="button" autofocus>Keep run</button><button id="confirm-run-removal" type="button" class="danger">Permanently remove</button></div></dialog>
+  <dialog id="export-choice" class="run-dialog" aria-labelledby="export-title" aria-describedby="export-description">
+    <h2 id="export-title">Which filters should be exported?</h2>
+    <p id="export-description">You have unapplied changes. Applying them creates a new revision and continues to export unless QC requires review.</p>
+    <p id="export-saved-description" class="hint"></p>
+    <p id="export-draft-status" class="hint"></p>
+    <div class="actions">
+      <button id="apply-export" type="button" class="primary">Apply changes and export</button>
+      <button id="saved-export" type="button">Export saved version</button>
+      <button id="cancel-export" type="button" autofocus>Cancel</button>
+    </div>
+  </dialog>
 </body>
 </html>

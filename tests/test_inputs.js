@@ -13,7 +13,7 @@ test("literal sample IDs and repeated input paths keep the correct overrides", (
   assert.deepEqual(plain(inputs.settings()).sample_overrides, {["__proto__"]: {min_genes: 12}});
 });
 
-function sampleEditor() {
+function sampleEditor(confirm = () => true) {
   const fields = {}, messages = [];
   function element() {
     return {children: [], dataset: {}, attributes: {}, events: {}, classList: {toggle() {}}, checked: false, hidden: false, scrollTop: 0, _value: "",
@@ -25,6 +25,7 @@ function sampleEditor() {
   }
   const get = id => fields[id] ||= element();
   const context = vm.createContext({QCConsole: {recordSetup: message => messages.push(message)}, document: {getElementById: get, createElement: element, dispatchEvent() {}}, Option: class { constructor(text, value) { this.text = text; this.value = value; } }, Event: class { constructor(type) { this.type = type; } }, structuredClone, qcFields: {min_genes: "Minimum genes", max_genes: "Maximum genes", min_counts: "Minimum counts", max_counts: "Maximum counts", max_pct_mt: "Maximum mitochondrial %", min_cells_per_gene: "Gene prevalence"}});
+  context.window = {confirm};
   new vm.Script(fs.readFileSync(path.join(__dirname, "../sc_analyst/static/inputs.js"), "utf8")).runInContext(context);
   const inputs = vm.runInContext("SampleInputs", context);
   const set = (id, value) => { get(id).value = value; get(id).dispatchEvent({type: ["sample-exception-rule", "sample-exception-mode", "sample-edit-select", "input-sample-select"].includes(id) ? "change" : "input"}); };
@@ -38,6 +39,38 @@ test("one annotated matrix keeps its existing labels and saved per-sample except
   const {inputs, plain} = sampleEditor();
   inputs.fill({input_path: "annotated.h5ad", metadata_path: "labels.csv", counts_layer: "counts", sample_overrides: {donor_1: {max_pct_mt: 12}}});
   assert.deepEqual(plain(inputs.settings()), {input_path: "annotated.h5ad", inputs: [], metadata_path: "labels.csv", counts_layer: "counts", sample_overrides: {donor_1: {max_pct_mt: 12}}});
+});
+
+test("cancelling a change of labels, inputs or metadata preserves saved embedded exceptions", () => {
+  const prompts = [];
+  const {inputs, get, plain, set, messages} = sampleEditor(text => { prompts.push(text); return false; });
+  inputs.fill({input_path: "A.h5ad", sample_overrides: {A: {max_pct_mt: 12}, B: {min_counts: null}}});
+  const before = plain(inputs.settings());
+  inputs.add([{input_path: "A.h5ad"}]);
+  assert.equal(prompts.length, 0);
+  get("preserve-sample-labels").checked = false;
+  get("preserve-sample-labels").dispatchEvent({type: "change"});
+  assert.equal(get("preserve-sample-labels").checked, true);
+  get("add-sample-input").dispatchEvent({type: "click"});
+  assert.equal(inputs.add([{input_path: "B.csv"}]), false);
+  set("input-path", "new.h5ad");
+  set("metadata-path", "new.csv");
+  assert.equal(prompts.length, 5);
+  assert.match(prompts[0], /2 QC/);
+  assert.deepEqual(plain(inputs.settings()), before);
+  assert.equal(messages.length, 0);
+});
+
+test("confirmed change to assigned IDs cannot restore discarded embedded rules", () => {
+  const {inputs, get, plain, messages} = sampleEditor();
+  inputs.fill({input_path: "A.h5ad", sample_overrides: {A: {max_pct_mt: 12}}});
+  assert.equal(inputs.add([{input_path: "B.csv"}]), true);
+  assert.deepEqual(plain(inputs.settings()).sample_overrides, {});
+  assert.match(messages[0], /Removed exception for A/);
+  get("remove-sample-input").dispatchEvent({type: "click"});
+  get("preserve-sample-labels").checked = true;
+  get("preserve-sample-labels").dispatchEvent({type: "change"});
+  assert.deepEqual(plain(inputs.settings()).sample_overrides, {});
 });
 
 test("switching the single sample editor preserves independent metadata and exceptions", () => {
