@@ -145,11 +145,6 @@ def export_counts(run: Path, work: Path, request: RunRequest, manifest: dict[str
         matrix = matrix[:, context.gene_mask]
     result = ad.AnnData(matrix, obs=data.obs.loc[context.cell_mask].copy(),
                         var=data.var.loc[context.gene_mask].copy(), uns=dict(data.uns))
-    for column in ("total_counts", "n_genes", "pct_mt"):
-        result.obs["qc_" + column] = context.cells.loc[result.obs_names, column].to_numpy()
-    for column in ("doublet_group", "doublet_score", "doublet_threshold", "doublet_status", "predicted_doublet"):
-        if column in context.cells:
-            result.obs["qc_" + column] = context.cells.loc[result.obs_names, column].to_numpy()
     genes = read_genes(run / "metrics" / "genes.tsv")
     if not genes.index.equals(context.data.var_names):
         raise ValueError("QC gene IDs do not match the imported matrix.")
@@ -157,9 +152,19 @@ def export_counts(run: Path, work: Path, request: RunRequest, manifest: dict[str
         final_cells = cell_metrics(result.X, genes["gene_group"].to_numpy()[context.gene_mask], result.obs_names)
     else:
         final_cells, _, _ = calculate_metrics(result, request.mt_prefix)
-    for column in METRICS:
-        result.obs["qc_final_" + column] = final_cells[column].to_numpy()
-    result.uns["sc_analyst"] = json.dumps({"run_id": run.name, "template": TEMPLATE_VERSION, "request": request.model_dump(), "environment": environment()})
+    columns = ("total_counts", "n_genes", "pct_mt", "doublet_group", "doublet_score",
+               "doublet_threshold", "doublet_status", "predicted_doublet")
+    metrics = {key: context.cells.loc[result.obs_names, key].to_numpy() for key in columns if key in context.cells}
+    metrics.update({"final_" + key: final_cells[key].to_numpy() for key in METRICS})
+    prefix = "qc_"
+    revision = 1
+    while any(prefix + key in result.obs for key in metrics):
+        prefix = "sc_analyst_qc_" if revision == 1 else f"sc_analyst_{revision}_qc_"
+        revision += 1
+    qc_columns = {key: prefix + key for key in metrics}
+    for key, values in metrics.items():
+        result.obs[qc_columns[key]] = values
+    result.uns["sc_analyst"] = json.dumps({"run_id": run.name, "template": TEMPLATE_VERSION, "request": request.model_dump(), "environment": environment(), "qc_columns": qc_columns})
     result.write_h5ad(work / "filtered_counts.h5ad")
     summary = read_json(run / "preview" / "summary.json")
     decision = read_json(run / "plan" / "decision.json")
@@ -171,7 +176,7 @@ def export_counts(run: Path, work: Path, request: RunRequest, manifest: dict[str
                    if (run / stage / "checkpoint.json").is_file()}
     write_json(work / "provenance.json", {"run": manifest, "inputs": read_json(run / "import" / "inputs.json"),
                                           "decision": decision, "generated_code": code, "retention": summary,
-                                          "environment": environment(), "checkpoints": checkpoints})
+                                          "environment": environment(), "checkpoints": checkpoints, "qc_columns": qc_columns})
     progress(f"Export files written: {result.n_obs:,} cells and {result.n_vars:,} genes. Sealing hashes before publishing the checkpoint.")
 
 

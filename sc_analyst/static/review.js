@@ -38,23 +38,31 @@ const QCReview = (() => {
     const selected = report.samples[sample];
     const input = selected ? selected.before : report.totals.cells_before;
     const retained = report.filtered ? selected ? selected.retained : report.totals.cells_retained : null;
-    let rules = (report.thresholds || []).filter((rule) => rule.parameter !== "min_cells_per_gene" &&
-      (rule.sample === sample || rule.parameter === "doublet" && report.doublets?.batch_key === "sample" && rule.sample === "Library " + sample));
+    const active = (report.thresholds || []).filter(rule => rule.parameter === "doublet"
+      ? report.doublets?.mode === "remove" : rule.parameter !== "min_cells_per_gene" && rule.value !== null);
+    let rules = active.filter(rule => rule.sample === sample && rule.parameter !== "doublet");
     if (!sample) {
       const combined = new Map();
-      for (const rule of (report.thresholds || []).filter(rule => rule.parameter !== "min_cells_per_gene")) {
+      for (const rule of active) {
         const existing = combined.get(rule.parameter);
-        if (!existing) combined.set(rule.parameter, {...rule});
-        else for (const key of ["failed_cells", "unique_failures", "sample_cells"]) existing[key] = existing[key] == null || rule[key] == null ? null : existing[key] + rule[key];
+        if (!existing) combined.set(rule.parameter, {...rule, contributors: [rule.sample]});
+        else {
+          existing.contributors.push(rule.sample);
+          for (const key of ["failed_cells", "unique_failures", "sample_cells"]) {
+            existing[key] = existing[key] == null || rule[key] == null ? null : existing[key] + rule[key];
+          }
+        }
       }
       rules = [...combined.values()];
     }
-    if (sample && selected?.doublet_rule) rules = [...rules.filter(rule => rule.parameter !== "doublet"), selected.doublet_rule];
+    if (selected?.doublet_rule && report.doublets?.mode === "remove") rules.push(selected.doublet_rule);
     const notAssessed = ["Ambient RNA", "Empty-droplet calling", "Inferred cell types"];
     if (!report.doublets || report.doublets.mode === "off") notAssessed.unshift(run.request.doublets?.mode && run.request.doublets.mode !== "off" ? "Doublets (pending)" : "Doublets");
     else {
-      const unresolved = Object.values(report.doublets.groups).reduce((sum, group) => sum + group.unassessed_cells, 0);
-      if (unresolved) notAssessed.unshift(`Doublet calls for ${number(unresolved)} cells`);
+      const unresolved = selected ? selected.unassessed_cells :
+        Object.values(report.doublets.groups).reduce((sum, group) => sum + group.unassessed_cells, 0);
+      if (unresolved == null) notAssessed.unshift("Sample doublet coverage unavailable");
+      else if (unresolved) notAssessed.unshift(`Doublet calls for ${number(unresolved)} cells`);
     }
     return {input, retained, removed: retained === null ? null : input - retained, rules, notAssessed: notAssessed.join(" · ")};
   }
@@ -68,7 +76,14 @@ const QCReview = (() => {
     $("retention").innerHTML = model.retained === null ? empty("Preview your filters in Cells to see retention.") : `<div class="retention-value">${escapeHtml(percent(model.retained, model.input))}<span>of input cells retained</span></div><div class="retention-track"><svg viewBox="0 0 100 12" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(percent(model.retained, model.input))} retained"><rect width="100" height="12" fill="#6c7b88"/><rect width="${model.input ? 100 * model.retained / model.input : 0}" height="12" fill="#559896"/></svg></div><div class="retention-labels"><span><i class="swatch retained"></i>Retained <strong>${number(model.retained)}</strong></span><span><i class="swatch removed"></i>Removed <strong>${number(model.removed)}</strong></span></div>`;
     const leadingRules = [...model.rules].sort((left, right) => (right.failed_cells ?? -1) - (left.failed_cells ?? -1)).slice(0, 3);
     const ruleScale = model.removed > 0 ? model.removed : model.input;
-    $("overview-rules").innerHTML = leadingRules.length ? leadingRules.map((rule) => `<button class="rule-bar" type="button" title="Inspect this rule" data-overview-rule="${escapeHtml(rule.parameter)}"><span>${escapeHtml(rule.label)}</span><strong>${number(rule.failed_cells)}</strong><span class="rule-track"><svg viewBox="0 0 100 5" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="5" fill="var(--border)"/><rect width="${ruleScale && rule.failed_cells !== null ? Math.min(100, 100 * rule.failed_cells / ruleScale) : 0}" height="5" fill="#6c7b88"/></svg></span><small>${rule.failed_cells === null ? "Preview pending" : `${number(rule.unique_failures)} fail this rule alone`}</small></button>`).join("") + (model.rules.length > 3 ? `<button class="text-button" type="button" data-view="cell-qc">All ${model.rules.length} rules →</button>` : "") : empty("No saved filtering decisions yet.");
+    $("overview-rules").innerHTML = leadingRules.length ? leadingRules.map(rule => {
+      const title = rule.contributors ? "Applied to " + rule.contributors.join(", ") : "Inspect this rule";
+      const detail = rule.failed_cells == null ? "Preview pending" : `${number(rule.unique_failures)} fail this rule alone`;
+      const coverage = rule.contributors && rule.parameter !== "doublet" && rule.contributors.length < Object.keys(currentReport.samples).length
+        ? ` · ${rule.contributors.length} of ${Object.keys(currentReport.samples).length} samples` : "";
+      const width = ruleScale ? Math.min(100, 100 * (rule.failed_cells ?? 0) / ruleScale) : 0;
+      return `<button class="rule-bar" type="button" title="${escapeHtml(title)}" data-overview-rule="${escapeHtml(rule.parameter)}"><span>${escapeHtml(rule.label)}</span><strong>${number(rule.failed_cells)}</strong><span class="rule-track"><svg viewBox="0 0 100 5" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="5" fill="var(--border)"/><rect width="${width}" height="5" fill="#6c7b88"/></svg></span><small>${detail}${coverage}</small></button>`;
+    }).join("") + (model.rules.length > 3 ? `<button class="text-button" type="button" data-view="cell-qc">All ${model.rules.length} rules →</button>` : "") : empty(currentReport?.thresholds ? "No active cell filters." : "No saved filtering decisions yet.");
     $("rule-scale-note").textContent = `Bars scaled to ${number(ruleScale)} ${model.removed > 0 ? "removed" : "input"} cells. Rules overlap.`;
     $("not-assessed").textContent = model.notAssessed;
     const warnings = (currentRun.metrics?.warnings || []).length + (currentReport?.flags || []).length + (currentRun.decision?.warnings || []).length;

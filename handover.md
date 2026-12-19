@@ -110,7 +110,7 @@ Revisions preserve parents and reuse verified import/metric checkpoints when the
 
 A warning pause allows review of unset adaptive rules. A no-filter policy is explicitly labelled; unchanged counts can be exported. An empty preview forces a pause regardless of checkpoint settings; coordinator and UI require revision before export. The worker also rejects exporting a matrix with no retained cells or no retained genes.
 
-Exports preserve input `qc_*` metrics and include recalculated `qc_final_*` metrics. Provenance records the request, engine/template, package versions, rules, code, input hashes and retention. These are raw counts, not a downstream analysis object.
+Exports add input `qc_*` and recalculated `qc_final_*` metrics. If any new column would overwrite an existing annotation, the entire new set uses a free prefix such as `sc_analyst_qc_` or `sc_analyst_2_qc_`. Read `qc_columns` in `provenance.json` or the JSON string in `uns["sc_analyst"]` for the exact names. Provenance records the request, engine/template, package versions, rules, code, input hashes and retention.
 
 ## 6. UI and legacy compatibility
 

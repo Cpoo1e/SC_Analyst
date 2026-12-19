@@ -25,10 +25,10 @@ test("overview counts describe the selected sample and preserve pending state", 
 
 test("assessed doublets are not labelled as wholly unassessed", () => {
   const run = {request: {doublets: {mode: "score"}}};
-  const report = {filtered: false, samples: {a: {before: 10}}, totals: {}, thresholds: [], doublets: {mode: "score", groups: {library: {unassessed_cells: 0}}}};
+  const report = {filtered: false, samples: {a: {before: 10, unassessed_cells: 0}, b: {before: 8, unassessed_cells: 2}}, totals: {}, thresholds: [], doublets: {mode: "score", groups: {library: {unassessed_cells: 2}}}};
   assert.doesNotMatch(overview(run, report).notAssessed, /Doublet/);
-  report.doublets.groups.library.unassessed_cells = 2;
-  assert.match(overview(run, report).notAssessed, /Doublet calls for 2 cells/);
+  assert.match(overview(run, report, "b").notAssessed, /Doublet calls for 2 cells/);
+  assert.match(overview(run, report, "").notAssessed, /Doublet calls for 2 cells/);
   delete report.doublets;
   assert.match(overview(run, report).notAssessed, /Doublets \(pending\)/);
 });
@@ -50,6 +50,23 @@ test("combined overview sums disjoint sample rule counts and preserves pending v
   assert.equal(result.rules[0].failed_cells, 8);
   assert.equal(result.rules[0].unique_failures, 6);
   report.thresholds[1].failed_cells = null;
+  assert.equal(overview(run, report, "").rules[0].failed_cells, null);
+});
+
+test("combined impact skips disabled bounds while retaining measured zeros and pending active bounds", () => {
+  const run = {request: {}};
+  const report = {filtered: true, totals: {}, samples: {a: {}, b: {}, c: {}}, thresholds: [
+    {sample: "a", parameter: "max_pct_mt", value: null, failed_cells: null, unique_failures: null},
+    {sample: "b", parameter: "max_pct_mt", value: 10, failed_cells: 7, unique_failures: 4},
+    {sample: "c", parameter: "max_pct_mt", value: 15, failed_cells: 0, unique_failures: 0},
+    {sample: "b", parameter: "min_counts", value: null, failed_cells: null},
+  ]};
+  const {rules} = overview(run, report, "");
+  assert.equal(rules.length, 1);
+  assert.deepEqual(rules[0].contributors, ["b", "c"]);
+  assert.deepEqual([rules[0].failed_cells, rules[0].unique_failures], [7, 4]);
+  assert.equal(overview(run, report, "a").rules.length, 0);
+  report.thresholds[2].failed_cells = null;
   assert.equal(overview(run, report, "").rules[0].failed_cells, null);
 });
 

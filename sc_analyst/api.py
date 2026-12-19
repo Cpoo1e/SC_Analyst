@@ -269,8 +269,10 @@ def qc_report(run_id: str) -> dict[str, Any]:
     settings = RunRequest.model_validate(manifest["request"])
     if settings.doublets.mode != "off" and "doublets" in manifest["completed"]:
         doublet_cells, report["doublets"] = attach_doublets(path, read_cells(path / "metrics" / "cells.tsv"), settings.doublets)
-        for sample, sample_report in report["samples"].items():
-            sample_report["doublet_groups"] = sorted(doublet_cells.loc[doublet_cells["sample"].eq(sample), "doublet_group"].unique().tolist())
+        for sample, frame in doublet_cells.groupby("sample", sort=False):
+            sample_report = report["samples"][sample]
+            sample_report["doublet_groups"] = sorted(frame["doublet_group"].unique().tolist())
+            sample_report["unassessed_cells"] = int(frame["doublet_status"].ne("called").sum())
     return {"report": report, "run": manifest}
 
 

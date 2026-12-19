@@ -1,5 +1,6 @@
 """End-to-end artifact checks for manual QC without a local model."""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -43,6 +44,31 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(doublet_rule["failed_cells"], 1)
             self.assertEqual(report["thresholds"][-1]["parameter"], "min_cells_per_gene")
             self.assertEqual(report["thresholds"][-1]["failed_genes"], 1)
+
+    def test_export_preserves_existing_qc_annotations(self) -> None:
+        """Keep previous annotations aligned and identify the new columns in both provenance records."""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            root = Path(directory)
+            obs = pd.DataFrame({"qc_total_counts": [31, 41], "qc_final_pct_mt": [25, 50],
+                                "sc_analyst_qc_n_genes": [11, 12]}, index=["A", "B"])
+            ad.AnnData(np.array([[0], [7]]), obs=obs).write_h5ad(root / "counts.h5ad")
+            run = root / "run"
+            run.mkdir()
+            request = RunRequest(input_path="counts.h5ad", thresholds=Thresholds(min_counts=1))
+            write_json(run / "run.json", {"request": request.model_dump(), "qc_engine_version": QC_ENGINE_VERSION})
+            with patch.dict("os.environ", {"SC_DATA_ROOT": str(root)}):
+                for stage in STAGES:
+                    if stage != "doublets":
+                        run_stage(run, stage)
+            result = ad.read_h5ad(run / "export" / "filtered_counts.h5ad")
+            self.assertEqual(list(result.obs_names), ["B"])
+            for key in obs:
+                self.assertEqual(result.obs.at["B", key], obs.at["B", key])
+            columns = json.loads(result.uns["sc_analyst"])["qc_columns"]
+            self.assertEqual(columns, read_json(run / "export" / "provenance.json")["qc_columns"])
+            self.assertEqual(result.obs.at["B", columns["total_counts"]], 7)
+            self.assertEqual(result.obs.at["B", columns["final_pct_mt"]], 0)
+            self.assertEqual(result.obs.at["B", columns["n_genes"]], 1)
 
     def test_manual_workflow_preserves_retained_raw_counts(self) -> None:
         """Run manual stages and check identifiers, counts, reasons and provenance."""
